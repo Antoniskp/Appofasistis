@@ -12,6 +12,7 @@ const { LawStore, fold } = require('../src/localLaw/store');
 const { graphSettings } = require('../src/localLaw/runtime');
 const { createLawApp, officialPdfUrl } = require('../src/localLaw/app');
 const { buildGreekLawDocument } = require('../src/legal/document');
+const { exportYear } = require('../scripts/publish-law-release');
 const graphTest = process.env.NEO4J_TESTS === 'true' ? test : test.skip;
 
 function graph(number = '100', text = 'Άρθρο 1\n1. Σύμφωνα με τον ν. 200/2020.', title = 'Προστασία περιβάλλοντος') {
@@ -96,6 +97,54 @@ graphTest('graph placeholders resolve later and support incoming and multi-hop l
   assert.equal((await store.stats()).documents, 3);
 }));
 
+graphTest('contribution imports fill metadata-only records and reject concurrent source replacements', async () => withStore(async store => {
+  const original = graph();
+  await store.saveGraphs([original]);
+  await store.saveAnnotation(original.document.canonical_id, { summary: 'Keep this note', notes: '', tags: [], revision: 0 });
+  const candidates = [graph('100', 'Άρθρο 1\n1. Πρώτο κείμενο.'), graph('100', 'Άρθρο 1\n1. Δεύτερο κείμενο.')];
+  const file = 'a'.repeat(64) + '.pdf';
+  for (const candidate of candidates) candidate.attachments = [{ url: 'https://api.et.gr/apiFEK/1/2020/1/pdf', local_file: file }];
+
+  const results = await Promise.allSettled(candidates.map(candidate => store.saveGraphs([candidate], 'source_text', { requireMissingSource: true })));
+  const winner = results.findIndex(result => result.status === 'fulfilled');
+  assert.notEqual(winner, -1);
+  assert.equal(results[1 - winner].reason?.statusCode, 409);
+  const saved = await store.get(original.document.canonical_id);
+  assert.equal(saved.sourceText, candidates[winner].document.source_text);
+  assert.equal(saved.annotation.summary, 'Keep this note');
+  assert.equal(saved.attachments.find(attachment => attachment.url === candidates[winner].attachments[0].url).local_file, file);
+}));
+
+graphTest('public release export and updates preserve local notes and independently edited laws', async () => withStore(async store => {
+  const makePublic = (number, text) => {
+    const result = graph(number, 'Άρθρο 1\n1. ' + text);
+    Object.assign(result.document, { source_url: 'https://api.et.gr/apiFEK/1/2020/1/pdf', text_provenance: 'official_gazette_pdf_extraction' });
+    return result;
+  };
+  const local = makePublic('100', 'Τοπικό κείμενο.');
+  const first = makePublic('101', 'Πρώτη έκδοση.');
+  const options = { release: { publisher: 'publisher', year: '2020', revision: 1 } };
+  await store.saveGraphs([local, graph('102')], 'source_text');
+  assert.deepEqual(await store.saveGraphs([makePublic('100', 'Δημοσιευμένο κείμενο.'), first], 'source_text', options),
+    { created: 1, updated: 0, skipped: 1, total: 2 });
+  await store.saveAnnotation(first.document.canonical_id, { summary: 'Personal note', notes: '', tags: [], revision: 0 });
+  const exported = await exportYear(store, '2020');
+  assert.deepEqual(exported.map(item => item.document.canonical_id), ['law:100:2020', 'law:101:2020']);
+  assert.ok(!JSON.stringify(exported).includes('Personal note'));
+  const edited = makePublic('101', 'Τοπική διόρθωση.');
+  const second = makePublic('101', 'Δεύτερη έκδοση.');
+  const third = makePublic('101', 'Τρίτη έκδοση.');
+  await store.saveGraphs([second], 'source_text', { release: { ...options.release, revision: 2 } });
+  assert.equal((await store.get(first.document.canonical_id)).sourceText, second.document.source_text);
+  await store.saveGraphs([edited], 'source_text');
+  await store.saveGraphs([third], 'source_text', { release: { ...options.release, revision: 3 } });
+  await store.saveGraphs([first], 'source_text', options);
+  const saved = await store.get(first.document.canonical_id);
+  assert.equal(saved.sourceText, edited.document.source_text);
+  assert.equal(saved.annotation.summary, 'Personal note');
+  assert.deepEqual(await store.releaseRevisions('publisher'), { '2020': 3 });
+}));
+
 graphTest('failed batches roll back and concurrent stale notes cannot overwrite edits', async () => withStore(async store => {
   await assert.rejects(store.saveGraphs([graph(), { document: {} }]));
   assert.equal((await store.stats()).documents, 0);
@@ -170,6 +219,10 @@ graphTest('local HTTP app uses Neo4j and rejects cross-origin writes', async () 
     const status = await (await fetch(base + '/api/laws/status')).json();
     assert.equal(status.worker.enabled, false);
     assert.equal(status.storageEngine, 'Neo4j');
+    const releases = await (await fetch(base + '/api/laws/releases')).json();
+    assert.equal(releases.peerSharing, false);
+    assert.deepEqual(releases.collections, []);
+    assert.equal((await fetch(base + '/api/laws/releases?scope=source')).status, 404);
     const gazettes = await (await fetch(base + '/api/laws/gazettes')).json();
     assert.equal(gazettes.summary.saved, 0);
     assert.equal(gazettes.years.find(group => group.year === 1833).total, 42);
@@ -193,6 +246,8 @@ graphTest('local HTTP app uses Neo4j and rejects cross-origin writes', async () 
 
 test('PDF downloads restrict redirects to official HTTPS sources', () => {
   assert.equal(officialPdfUrl('https://www.hellenicparliament.gr/UserFiles/law.pdf').protocol, 'https:');
+  assert.equal(officialPdfUrl('https://api.et.gr/apiFEK/1/2026/1/pdf').hostname, 'api.et.gr');
+  assert.throws(() => officialPdfUrl('https://api.et.gr/elsewhere.pdf'));
   for (const url of ['http://www.hellenicparliament.gr/law.pdf', 'https://127.0.0.1/law.pdf', 'https://hellenicparliament.gr.evil.example/law.pdf', 'https://www.hellenicparliament.gr:444/law.pdf']) assert.throws(() => officialPdfUrl(url));
 });
 

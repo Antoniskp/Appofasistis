@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "collection": "recent_2026_original_gazettes",
-  "verified_at": "2026-11-21",
+  "verified_at": "2026-11-24",
   "entries": [
     {
       "number": "5265",
@@ -1805,6 +1805,39 @@
       "topics": [
         "1",
         "2"
+      ]
+    },
+    {
+      "number": "5360",
+      "year": "2026",
+      "published_at": "2026-11-23",
+      "fek_number": "196",
+      "article_count": 9,
+      "pdf_sha256": "ee22f02661ac966b3048568373bec85c739ca3bd019a22be03c648614fd92bfa",
+      "category": "Φορολογία",
+      "short_title": "Ανταλλαγή πληροφοριών GloBE · Ν. 5360/2026",
+      "summary": "Κύρωση της Πολυμερούς Συμφωνίας Αρμόδιων Αρχών για την ανταλλαγή πληροφοριών GloBE και εθνικές διατάξεις εφαρμογής.",
+      "topics": ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+      "articles_before_structural_headings": ["8"],
+      "reviewed_citations": [
+        {
+          "from_article": "4",
+          "raw_text": "άρθρου έβδομου",
+          "target": "law:5360:2026:article:7",
+          "target_source_page": 30
+        },
+        {
+          "from_article": "8",
+          "raw_text": "άρθρου έβδομου",
+          "target": "law:5360:2026:article:7",
+          "target_source_page": 30
+        },
+        {
+          "from_article": "9",
+          "raw_text": "άρθρο πρώτο",
+          "target": "law:5360:2026:article:1",
+          "target_source_page": 2
+        }
       ]
     }
   ]

@@ -4,6 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const manifest=require('../config/recent-laws.json');
 const {loadIncorporatedCodes,appendIncorporatedCodes}=require('./incorporated-codes');
 const {buildFoundationGraph}=require('./import-basic-laws');
+const {parseGreekLegalCitations,resolveGreekLegalReferences}=require('../src/legal/citations');
 const {LawStore}=require('../src/localLaw/store');
 const {graphSettings}=require('../src/localLaw/runtime');
 function parseExplicitOwnReferences(text,documentId,currentArticle){
@@ -21,7 +22,7 @@ function addReviewedCitations(graph, sections, reviews) {
  const sourceId=graph.document.canonical_id;
  for(const {from_article,raw_text,target,target_source_page} of reviews) {
   const section=sections.get(from_article);
-  const identity=target.match(/^(law|presidential_decree|eu_regulation):(\d+):(\d{4}):(?:(?:article:(\d+[a-zα-ω]?))|body:annex)(?::paragraph:(\d+))?$/u);
+  const identity=target.match(/^(law|presidential_decree|eu_regulation):(\d+):(\d{4}):(?:(?:(?:agreement:[a-z_]+:)?article:(\d+[a-zα-ω]?))|body:annex)(?::paragraph:(\d+))?$/u);
   if(!raw_text || !section?.text.includes(raw_text) || !identity || !Number.isInteger(target_source_page) || target_source_page<1) throw Error('Invalid reviewed citation in '+sourceId);
   const [,document_type,document_number,document_year,article=null,paragraph=null]=identity;
   const document_canonical_id=identity.slice(1,4).join(':');
@@ -63,6 +64,14 @@ function buildRecentGraph(source,entry,known=[],codes=[]){
  }
  addReviewedCitations(graph,sections,entry.reviewed_citations||[]);
  for(const r of graph.references){const unit=graph.units.find(u=>u.id===r.from_unit_id),s=sections.get(unit.article_number);if(Number.isInteger(r.start))r.source_page=pageAt(s,r.start);r.evidence_source_url=source.source_url;}
+ if(source.annex){
+  const {label,text,source_page,source_pages}=source.annex;
+  const annexId=id+':body:annex';
+  graph.units.push({id:annexId,document_id:id,parent_id:null,unit_type:'body',navigation_number:'annex',label,original_label:label,article_number:null,paragraph_number:null,title:null,text,position:graph.units.length+1,source_page,source_pages});
+  for(const ref of resolveGreekLegalReferences(parseGreekLegalCitations(text,{modernConstitution:true}),known)){
+   graph.references.push({...ref,from_document_id:id,from_unit_id:annexId,source_page:pageAt(source.annex,ref.start),evidence_source_url:source.source_url});
+  }
+ }
  graph.units.push({id:id+':body:closing',document_id:id,parent_id:null,unit_type:'body',navigation_number:'closing',label:'Δημοσίευση και υπογραφές',original_label:'Δημοσίευση και υπογραφές',article_number:null,paragraph_number:null,title:null,text:source.closing.text,position:graph.units.length+1,source_page:source.closing.source_page,source_pages:source.closing.source_pages});
  return codes.length?appendIncorporatedCodes(graph,codes,known,parseExplicitOwnReferences):graph;
 }
@@ -77,6 +86,17 @@ function prepareRecent(directory,entries=manifest.entries,known=[]){
   if(entry.pdf_only_pages && (JSON.stringify(source.pdf_only_pages)!==JSON.stringify(entry.pdf_only_pages)||entry.pdf_only_pages.some(page=>!Number.isInteger(page)||page<1||page>source.page_count)))throw Error('Recent PDF-only coverage mismatch');
   if(source.sections.length!==entry.article_count||source.sections.some((s,i)=>s.number!==String(i+1)||!s.text.trim()||!Number.isInteger(s.source_page)||s.source_page<1||s.source_page>source.page_count||!s.page_spans?.length||s.page_spans.some(p=>p.start<0||p.end>s.text.length||p.start>=p.end||p.page<1||p.page>source.page_count)))throw Error('Incomplete recent article sequence or source ranges');
   if(!source.closing?.text.trim()||source.closing.source_page<1||source.closing.source_page>source.page_count)throw Error('Recent publication closing missing');
+  const annex=source.annex,review=entry.reviewed_annex;
+  if(Boolean(annex)!==Boolean(review))throw Error('Required reviewed annex missing or unexpected');
+  if(annex){
+   const {first_page,last_page,label,text_sha256}=review;
+   const pages=Array.from({length:last_page-first_page+1},(_,i)=>first_page+i);
+   if(!pages.length||first_page<=source.sections.at(-1).source_pages.at(-1)||last_page>=source.closing.source_page||annex.label!==label||annex.source_page!==first_page||
+    !annex.text?.startsWith(label+'\n')||crypto.createHash('sha256').update(annex.text).digest('hex')!==text_sha256||
+    JSON.stringify(annex.source_pages)!==JSON.stringify(pages)||annex.page_spans?.length!==pages.length||
+    annex.page_spans.some((span,i)=>span.page!==pages[i]||!Number.isInteger(span.start)||!Number.isInteger(span.end)||span.start<0||span.end>annex.text.length||span.start>=span.end||i>0&&span.start<annex.page_spans[i-1].end)||
+    annex.page_spans[0].start!==0||annex.page_spans.at(-1).end!==annex.text.length)throw Error('Reviewed annex text or source ranges changed');
+  }
   const codes=loadIncorporatedCodes(directory,source,entry),graph=buildRecentGraph(source,entry,knownDocs,codes);
   if(entry.topics.some(n=>!graph.units.some(u=>!u.parent_id&&(u.navigation_number||u.article_number)===n)))throw Error('Missing recent-law guide target');
   return {entry,source,pdf,codes,graph};
@@ -107,7 +127,7 @@ async function main(){
  });
  if(positionals.length>1 || values.only?.length>1 || values.year?.length>1)throw Error('Repeated recent-law option');
  const year=values.year?.[0]||'2026';
- const batch=year==='2026'?manifest:year==='2025'?require('../config/recent-laws-2025.json'):null;
+ const batch=year==='2026'?manifest:['2024','2025'].includes(year)?require(`../config/recent-laws-${year}.json`):null;
  if(!batch)throw Error('Unknown recent-law publication year');
  const entries=selectRecentEntries(batch.entries,values.only?.[0]);
  const directory=path.resolve(positionals[0]||path.join(__dirname,'../output/laws-'+year));

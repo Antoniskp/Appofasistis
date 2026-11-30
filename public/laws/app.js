@@ -80,7 +80,7 @@ function renderEditorPicks(category = '') {
 async function api(path, options = {}) {
   const response = await fetch('/api/laws/' + path, { ...options, headers: { 'content-type': 'application/json', 'x-local-request': '1', ...options.headers } });
   const body = await response.json();
-  if (!response.ok) throw Object.assign(new Error(body.error || 'Δεν ήταν δυνατή η ολοκλήρωση.'), { status: response.status });
+  if (!response.ok) throw Object.assign(new Error(body.error || body.message || 'Δεν ήταν δυνατή η ολοκλήρωση.'), { status: response.status });
   return body;
 }
 
@@ -151,6 +151,7 @@ async function refreshStatus() {
   $('#nav-count').textContent = number(result.stats.documents);
   $('#database-path').textContent = result.storageEngine + ' · ' + result.databasePath + ' · ' + result.dataDirectory;
   $('#worker-status').textContent = result.worker.enabled ? (result.worker.connected ? 'Συνδεδεμένο · η βιβλιοθήκη αποθηκεύεται τοπικά' : 'Ενεργοποιημένη, χωρίς σύνδεση · η τοπική εφαρμογή λειτουργεί') : 'Απενεργοποιημένη · ανεξάρτητη τοπική λειτουργία';
+  state.releaseEnabled = Boolean(result.databasePath);
   $('#open-import').disabled = result.importing;
   $('#open-import').textContent = result.importing ? 'Εισαγωγή σε εξέλιξη…' : '＋ Εισαγωγή από τη Βουλή';
   state.importing = result.importing;
@@ -192,6 +193,7 @@ function switchView(view, updateUrl = true) {
     $('#page-description').textContent = 'Παράλογα, κατάχρηση εξουσίας και χρήσιμοι νόμοι — με το σκεπτικό κάθε επιλογής.';
     renderEditorPicks(state.picksCategory || '');
   }
+  if (view === 'settings' && state.releaseEnabled) loadReleases().catch(error => { $('#release-status').textContent = error.message; });
   if (view === 'library' && state.type === 'law') {
     $('#page-title').textContent = 'Νόμοι';
     $('#page-description').textContent = 'Όλοι οι εισαγμένοι νόμοι (Ν.) με αναζήτηση, θέματα και πρόσβαση στις πηγές.';
@@ -335,7 +337,7 @@ async function openDocument(id, replace = false, target = {}) {
         else if (childTarget) state.readerMessage = 'Η παράγραφος ' + childTarget + ' δεν έχει εντοπιστεί στο αποθηκευμένο κείμενο. Εμφανίζεται το άρθρο.';
       } else {
         const label = target.provision ? 'Παράγραφος ' : 'Άρθρο ';
-        const requestedLabel = primaryTarget === 'annex' ? 'Παράρτημα' : label + String(primaryTarget).replace(/^code-/, '');
+        const requestedLabel = primaryTarget === 'annex' ? 'Παράρτημα' : label + String(primaryTarget).replace(/^(?:code|agreement)-/, '');
         state.readerMessage = requestedLabel + ' · Η διάταξη δεν έχει εντοπιστεί στο αποθηκευμένο κείμενο.';
       }
     }
@@ -357,9 +359,11 @@ state.loadingDoc = 0;
 
 function sourcePublicationNote(doc) {
   if (doc.historical) return '<div class="source-note publication-note"><strong>Ιστορικό τεκμήριο · ' + esc(doc.publication_label) + '</strong><br>' + esc(doc.transcription_note) + (doc.source_edition_note ? '<br>' + esc(doc.source_edition_note) : '') + ' ' + sourceLink(doc.source_url, 'Πρωτότυπο PDF ↗') + '</div>';
-  if (doc.text_provenance === 'official_gazette_transcription' || doc.text_provenance === 'eu_official_journal') {
+  const aiAssisted = doc.text_provenance === 'ai_assisted_official_gazette_transcription';
+  if (aiAssisted || doc.text_provenance === 'official_gazette_transcription' || doc.text_provenance === 'eu_official_journal') {
     const origin = doc.text_provenance === 'eu_official_journal' ? 'Επίσημη Εφημερίδα της Ευρωπαϊκής Ένωσης' : 'Αρχική δημοσίευση · ' + doc.publication_label;
     return '<div class="source-note publication-note"><strong>' + esc(origin) + '</strong><br>' +
+      (aiAssisted ? 'Μεταγραφή άρθρων με βοήθεια AI. ' : '') +
       esc(doc.coverage_note) + ' ' + sourceLink(doc.source_url, 'Πρωτότυπο PDF ↗') + '</div>';
   }
   if (doc.text_provenance === 'official_gazette_pdf_extraction') {
@@ -421,7 +425,8 @@ function showTopicGuide(id) {
       <section>
         <h4>${esc(section.title)}</h4>
         <p>${esc(section.text)}</p>
-        <ul>${section.sources.map(([label, url]) => `<li>${sourceLink(url, label + '\u00a0↗')}</li>`).join('')}</ul>
+        <ul>${(section.provisions || []).map(([label, law, article]) => `
+          <li><a href="#${esc(new URLSearchParams({ law, article }).toString())}" data-inline-doc="${esc(law)}">${esc(label)} →</a></li>`).join('')}${section.sources.map(([label, url]) => `<li>${sourceLink(url, label + '\u00a0↗')}</li>`).join('')}</ul>
       </section>`).join('')}</div>
     <p class="topic-guide-review">Έλεγχος πηγών στις <time datetime="${esc(guide.reviewedOn)}">${esc(reviewDate)}</time>. Έλεγξε τις πιο πρόσφατες ρυθμίσεις για την περίπτωσή σου.</p>`;
   $('#topic-guide-title').focus({ preventScroll: true });
@@ -494,6 +499,100 @@ function scrollToParagraph() {
   if (unit) document.getElementById('unit-' + unit.id)?.scrollIntoView({ block: 'center' });
 }
 
+function feedbackLink(data, unit = null) {
+  const label = unit ? unit.label : 'όλο το τεκμήριο';
+  const action = 'Ψήφος ή αναφορά';
+  const ariaLabel = esc(action + ' · ' + label);
+  if (data.participation) {
+    return $('#feedback-dialog') ? `<button type="button" class="feedback-link text-link" data-feedback="${esc(unit?.id || '')}" aria-label="${ariaLabel}">${action}</button>` : '';
+  }
+  const target = new URLSearchParams({ law: data.document.canonical_id });
+  if (unit) target.set('unit', unit.id);
+  return `<a class="feedback-link" href="https://appofasi.gr/laws?${esc(target.toString())}" target="_blank" rel="noopener noreferrer" aria-label="${ariaLabel} στο Appofa">${action} στο Appofa ↗</a>`;
+}
+
+let activeFeedback;
+
+function renderFeedback(result) {
+  $('#feedback-vote').hidden = false;
+  $('#feedback-tallies').textContent = 'Υπέρ ' + number(result.totals.support) + ' · Κατά ' + number(result.totals.oppose);
+  $('#feedback-ineligible').hidden = result.canVote;
+  for (const button of document.querySelectorAll('[data-feedback-vote]')) {
+    if (button.dataset.feedbackVote) {
+      button.hidden = !result.canVote;
+      button.setAttribute('aria-pressed', String(button.dataset.feedbackVote === result.choice));
+    }
+    else button.hidden = !result.choice;
+  }
+  $('#feedback-vote-options').hidden = !result.canVote && !result.choice;
+  $('#feedback-report-form').hidden = result.reportPending;
+  $('#feedback-report-pending').hidden = !result.reportPending;
+}
+
+async function openFeedback(unitId) {
+  const data = state.selected;
+  const unit = data.units.find(item => item.id === unitId);
+  const parent = unit?.parent_id && data.units.find(item => item.id === unit.parent_id);
+  const selection = { documentId: data.document.canonical_id, unitId };
+  activeFeedback = selection;
+  $('#feedback-target').textContent = [citation(data.document), parent?.scope_title || unit?.scope_title, parent?.label, unit?.label].filter(Boolean).join(' · ');
+  $('#feedback-vote-question').textContent = unit ? 'Υποστηρίζεις αυτή τη διάταξη;' : 'Υποστηρίζεις αυτό το νομοθέτημα;';
+  $('#feedback-vote').hidden = true;
+  $('#feedback-report-form').hidden = true;
+  $('#feedback-report-form').reset();
+  $('#feedback-report-pending').hidden = true;
+  $('#feedback-error').textContent = '';
+  $('#feedback-status').textContent = 'Φόρτωση…';
+  const dialog = $('#feedback-dialog');
+  dialog.querySelectorAll('[data-feedback-vote], #feedback-report-form button').forEach(control => { control.disabled = false; });
+  dialog.showModal();
+  try {
+    const result = await api('feedback?' + new URLSearchParams(selection));
+    if (!dialog.open || activeFeedback !== selection) return;
+    renderFeedback(result);
+    $('#feedback-status').textContent = '';
+  } catch (error) {
+    if (dialog.open && activeFeedback === selection) {
+      $('#feedback-status').textContent = '';
+      $('#feedback-error').textContent = error.message;
+    }
+  }
+}
+
+async function saveFeedback(resource, method, fields, success) {
+  const selection = activeFeedback;
+  const dialog = $('#feedback-dialog');
+  const controls = dialog.querySelectorAll('[data-feedback-vote], #feedback-report-form button');
+  const focused = document.activeElement;
+  controls.forEach(control => { control.disabled = true; });
+  $('#feedback-error').textContent = '';
+  $('#feedback-status').textContent = '';
+  const headers = () => ({ 'x-csrf-token': document.cookie.match(/(?:^|;\s*)csrf_token=([a-f0-9]+)/)?.[1] || '' });
+  const save = () => api('feedback/' + resource, { method, headers: headers(), body: JSON.stringify({ ...selection, ...fields }) });
+  try {
+    let result;
+    try { result = await save(); }
+    catch (error) {
+      if (error.status !== 403 || error.message !== 'Invalid CSRF token.') throw error;
+      const response = await fetch('/api/auth/csrf', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Δεν ήταν δυνατή η επιβεβαίωση της σύνδεσης.');
+      result = await save();
+    }
+    if (dialog.open && activeFeedback === selection) {
+      renderFeedback(result);
+      $('#feedback-status').textContent = success;
+      if (resource === 'report' || fields.choice === null) $('#close-feedback').focus();
+    }
+  } catch (error) {
+    if (dialog.open && activeFeedback === selection) $('#feedback-error').textContent = error.message;
+  } finally {
+    if (activeFeedback === selection) {
+      controls.forEach(control => { control.disabled = false; });
+      if (dialog.open && document.activeElement === document.body && focused.closest('dialog') === dialog) focused.focus();
+    }
+  }
+}
+
 function renderArticleText(data) {
   const provisions = data.units.filter(unit => !unit.parent_id);
   const selected = provisions.filter(unit => !state.focusArticle || primaryNumber(unit) === state.focusArticle);
@@ -504,7 +603,7 @@ function renderArticleText(data) {
   const mixedHistoricalArticles = data.document.historical && !primaryParagraphs && articles.length > 0 && articles.length < provisions.length;
   const numbered = primaryParagraphs ? provisions.filter(unit => unit.unit_type === 'paragraph') : data.document.incorporated_code_article_count || mixedHistoricalArticles ? articles : provisions;
   const allProvisionsLabel = primaryParagraphs ? 'Όλες οι παράγραφοι' : mixedHistoricalArticles ? 'Όλο το κείμενο' : 'Όλα τα άρθρα';
-  const positionLabel = current?.scope_key ? 'Κώδικας · Άρθρο ' + current.article_number + ' · 1–' + data.document.incorporated_code_article_count + ' διαθέσιμα' : current ? (numbered.includes(current) ? (numbered.indexOf(current) + 1) + ' από ' + numbered.length : current.label) : allProvisionsLabel;
+  const positionLabel = current?.scope_key ? current.label + ' · 1–' + data.document.incorporated_code_article_count + ' διαθέσιμα' : current ? (numbered.includes(current) ? (numbered.indexOf(current) + 1) + ' από ' + numbered.length : current.label) : allProvisionsLabel;
   const children = current ? data.units.filter(unit => unit.parent_id === current.id && Number.isInteger(unit.start_offset)) : [];
   const paragraphChooser = children.length ? '<label class="paragraph-jump">Παράγραφος<select id="paragraph-jump"><option value="">Ολόκληρο το άρθρο</option>' + children.map(unit => '<option value="' + esc(unit.paragraph_number) + '" ' + (state.focusParagraph === unit.paragraph_number ? 'selected' : '') + '>' + esc(unit.label) + '</option>').join('') + '</select></label>' : '';
   const chooser = provisions.length > 1 ? '<div class="article-controls"><label class="article-jump">' + (primaryParagraphs ? 'Διάλεξε παράγραφο' : mixedHistoricalArticles ? 'Διάλεξε ενότητα' : 'Διάλεξε άρθρο') + '<select id="article-jump"><option value="">' + allProvisionsLabel + ' (' + numbered.length + (mixedHistoricalArticles ? ' άρθρα' : '') + ')</option>' + provisions.map((unit, index) => (data.document.incorporated_code_article_count && (!index || provisions[index - 1].scope_key !== unit.scope_key) ? (index ? '</optgroup>' : '') + '<optgroup label="' + esc(unit.scope_title || 'Κυρωτικός νόμος') + '">' : '') + '<option value="' + esc(primaryNumber(unit) || '') + '" ' + (state.focusArticle === primaryNumber(unit) ? 'selected' : '') + '>' + esc(unit.label) + (unit.title ? ' — ' + esc(unit.title) : '') + '</option>').join('') + (data.document.incorporated_code_article_count ? '</optgroup>' : '') + '</select></label>' + paragraphChooser + '<div class="article-pagination"><button class="button secondary small" data-article="' + esc(primaryNumber(provisions[currentIndex - 1] || {}) || '') + '" ' + (currentIndex <= 0 ? 'disabled' : '') + '>' + (primaryParagraphs ? '← Προηγούμενη' : '← Προηγούμενο') + '</button><span>' + esc(positionLabel) + '</span><button class="button secondary small" data-article="' + esc(primaryNumber(provisions[currentIndex + 1] || {}) || '') + '" ' + (currentIndex < 0 || currentIndex >= provisions.length - 1 ? 'disabled' : '') + '>' + (primaryParagraphs ? 'Επόμενη →' : 'Επόμενο →') + '</button></div></div>' : paragraphChooser;
@@ -520,17 +619,17 @@ function renderArticleText(data) {
     const ranges = LawCitationText.citationRanges(unit, data);
     const body = paragraphs.length ? prose(unit.text.slice(titleOffset, paragraphs[0].start_offset), titleOffset, ranges) + paragraphs.map(paragraph => {
       const offset = unit.text.indexOf(paragraph.text, Math.max(0, paragraph.start_offset || 0));
-      return '<div id="unit-' + esc(paragraph.id) + '" class="numbered-paragraph' + (state.focusArticle === primaryNumber(unit) && state.focusParagraph === paragraph.paragraph_number ? ' target-paragraph' : '') + '"><p class="legal-paragraph' + (paragraph.text.split('\n').filter(line => line.includes('|')).length > 1 ? ' source-table-lines' : '') + '"><button type="button" class="paragraph-label" data-article="' + esc(primaryNumber(unit)) + '" data-paragraph="' + esc(paragraph.paragraph_number) + '" aria-label="Σύνδεσμος στην παράγραφο ' + esc(paragraph.paragraph_number) + '">' + esc(paragraph.paragraph_number) + '.</button> ' + LawCitationText.renderCitationText(paragraph.text, ranges, offset, paragraph.text.split('\n').filter(line => line.includes('|')).length > 1) + '</p></div>';
+      return '<div id="unit-' + esc(paragraph.id) + '" class="numbered-paragraph' + (state.focusArticle === primaryNumber(unit) && state.focusParagraph === paragraph.paragraph_number ? ' target-paragraph' : '') + '"><p class="legal-paragraph' + (paragraph.text.split('\n').filter(line => line.includes('|')).length > 1 ? ' source-table-lines' : '') + '"><button type="button" class="paragraph-label" data-article="' + esc(primaryNumber(unit)) + '" data-paragraph="' + esc(paragraph.paragraph_number) + '" aria-label="Σύνδεσμος στην παράγραφο ' + esc(paragraph.paragraph_number) + '">' + esc(paragraph.paragraph_number) + '.</button> ' + LawCitationText.renderCitationText(paragraph.text, ranges, offset, paragraph.text.split('\n').filter(line => line.includes('|')).length > 1) + '</p>' + feedbackLink(data, paragraph) + '</div>';
     }).join('') : prose(unit.text.slice(titleOffset), titleOffset, ranges);
     const pages = unit.source_pages?.length > 1 ? 'Σελίδες ' + LawCitationText.formatPageRanges(unit.source_pages) : (unit.unit_type === 'article' ? 'Έναρξη άρθρου: σελίδα ' : 'Σελίδα ') + unit.source_page;
-    return '<section class="legal-article" id="unit-' + esc(unit.id) + '">' + (unit.unit_type !== 'body' ? '<h3 class="article-title">' + esc(unit.label) + (unit.title ? ' — ' + (unit.text.startsWith(unit.title) ? LawCitationText.renderCitationText(unit.title, ranges) : esc(unit.title)) : '') + '</h3>' : '') + (unit.source_page ? '<p class="source-page">' + pages + (data.document.fek_raw && !data.document.historical ? ' του πρωτότυπου ΦΕΚ</p>' : ' του πρωτοτύπου</p>') : '') + body + '</section>';
+    return '<section class="legal-article" id="unit-' + esc(unit.id) + '">' + (unit.unit_type !== 'body' ? '<h3 class="article-title">' + esc(unit.label) + (unit.title ? ' — ' + (unit.text.startsWith(unit.title) ? LawCitationText.renderCitationText(unit.title, ranges) : esc(unit.title)) : '') + '</h3>' : '') + (unit.source_page ? '<p class="source-page">' + pages + (data.document.fek_raw && !data.document.historical ? ' του πρωτότυπου ΦΕΚ</p>' : ' του πρωτοτύπου</p>') : '') + (unit.unit_type !== 'body' ? feedbackLink(data, unit) : '') + body + '</section>';
   }).join('');
 }
 
 function provisionCountLabel(doc, units) {
   const count = units.filter(unit => !unit.parent_id && (doc.primary_unit_type !== 'paragraph' || unit.unit_type === 'paragraph')).length;
   if (doc.text_kind === 'archival_scan') return 'Σάρωση · χωρίς ελεγμένη μεταγραφή';
-  if (doc.incorporated_code_article_count) return doc.original_provision_count + ' κυρωτικά άρθρα · ' + doc.incorporated_code_article_count + ' άρθρα Κώδικα';
+  if (doc.incorporated_code_article_count) return doc.original_provision_count + ' κυρωτικά άρθρα · ' + doc.incorporated_code_article_count + ' ' + (doc.incorporated_scope_count_label || (doc.incorporated_agreement ? 'άρθρα Συμφωνίας' : 'άρθρα Κώδικα'));
   if (doc.primary_unit_type === 'paragraph') return count + ' ελεγμένες παράγραφοι' + (doc.original_provision_count ? ' από ' + doc.original_provision_count : '') + (doc.text_coverage === 'excerpt' ? ' · απόσπασμα' : '');
   return count + (doc.text_coverage === 'excerpt' ? (count === 1 ? ' ενότητα αποσπάσματος' : ' ενότητες αποσπάσματος') : ' άρθρα / ενότητες');
 }
@@ -605,6 +704,7 @@ function renderReader() {
   const tabs = [['overview', 'Με μια ματιά'], ['text', doc.text_kind === 'archival_scan' ? 'Πρωτότυπο PDF' : doc.text_coverage === 'excerpt' ? 'Απόσπασμα' : 'Κείμενο & άρθρα'], ['links', 'Παραπομπές (' + data.references.length + ')'], ['notes', 'Οι σημειώσεις μου']];
   $('#reader').innerHTML = '<div class="doc-heading"><p class="eyebrow">' + esc(citation(doc)) + (guide ? ' · ' + esc(guide.category) : '') + '</p><h2>' + esc(guide?.short_title || doc.title) + '</h2><div class="doc-subtitle">' + (doc.fek_raw ? 'ΦΕΚ ' + esc(doc.fek_raw) : esc(doc.ministry || 'Ελληνική νομοθεσία')) + ' · ' + provisionCountLabel(doc, data.units) + '</div>' + (guide ? '<details class="official-title"><summary>' + (doc.title_is_editorial ? 'Επιγραφή στο πρωτότυπο' : 'Πλήρης τίτλος') + '</summary><p>' + esc(doc.title_official || doc.title) + '</p></details>' : '') + '</div><div class="doc-tabs" role="tablist" aria-label="Ενότητες νόμου">' + tabs.map(([key, label]) => '<button role="tab" id="tab-' + key + '" aria-controls="doc-body" tabindex="' + (state.tab === key ? '0' : '-1') + '" aria-selected="' + (state.tab === key) + '" class="doc-tab' + (state.tab === key ? ' active' : '') + '" data-tab="' + key + '">' + esc(label) + '</button>').join('') + '</div><div class="doc-body" id="doc-body" role="tabpanel" aria-labelledby="tab-' + state.tab + '"></div>';
   const body = $('#doc-body');
+  $('.doc-heading').insertAdjacentHTML('beforeend', feedbackLink(data));
   if (doc.text_kind !== 'parliament_metadata' && doc.text_kind !== 'archival_scan' && data.units.some(unit => !unit.parent_id && unit.text)) {
     body.insertAdjacentHTML('beforebegin', `<div class="reader-search" role="search" aria-label="Αναζήτηση στο ανοιχτό κείμενο">
       <label class="visually-hidden" for="reader-search">Λέξη ή φράση στο ανοιχτό κείμενο</label>
@@ -670,7 +770,7 @@ async function loadJobs() {
   const result = await api('jobs');
   renderLatestImport(result.jobs);
   const labels = { completed: 'Ολοκληρώθηκε', running: 'Σε εξέλιξη', failed: 'Απέτυχε', interrupted: 'Διακόπηκε' };
-  $('#job-list').innerHTML = result.jobs.length ? result.jobs.map(job => '<div class="job-row"><div><strong>' + (job.query.source === 'official_historical_archives' ? 'Ιστορική συλλογή · επίσημες πηγές' : job.query.source === 'national_printing_office' ? 'Εθνικό Τυπογραφείο · βασική συλλογή' : 'Βουλή των Ελλήνων · σελίδα ' + job.query.pageNo) + '</strong><p>' + date(job.started_at) + (job.query.lawNum ? ' · Ν. ' + esc(job.query.lawNum) : '') + (job.query.title ? ' · ' + esc(job.query.title) : '') + '</p>' + (job.result ? '<p>' + number(job.result.created) + ' νέα · ' + number(job.result.updated) + ' ενημερωμένα' + (job.result.page ? ' · ' + number(job.result.page.total_records) + ' διαθέσιμα στην πηγή' : '') + '</p>' : '') + (job.error ? '<p class="form-error">' + esc(job.error) + '</p>' : '') + '</div><span class="status-chip ' + job.status + '">' + labels[job.status] + '</span></div>').join('') : '<div class="empty-list">Οι εισαγωγές σου θα εμφανιστούν εδώ.</div>';
+  $('#job-list').innerHTML = result.jobs.length ? result.jobs.map(job => '<div class="job-row"><div><strong>' + (job.query.collection === 'property_auctions' ? 'Πλειστηριασμοί ακινήτων · Εθνικό Τυπογραφείο' : job.query.source === 'official_historical_archives' ? 'Ιστορική συλλογή · επίσημες πηγές' : job.query.source === 'national_printing_office' ? 'Εθνικό Τυπογραφείο · βασική συλλογή' : 'Βουλή των Ελλήνων · σελίδα ' + job.query.pageNo) + '</strong><p>' + date(job.started_at) + (job.query.lawNum ? ' · Ν. ' + esc(job.query.lawNum) : '') + (job.query.title ? ' · ' + esc(job.query.title) : '') + '</p>' + (job.result ? '<p>' + number(job.result.created) + ' νέα · ' + number(job.result.updated) + ' ενημερωμένα' + (job.result.page ? ' · ' + number(job.result.page.total_records) + ' διαθέσιμα στην πηγή' : '') + '</p>' : '') + (job.error ? '<p class="form-error">' + esc(job.error) + '</p>' : '') + '</div><span class="status-chip ' + job.status + '">' + labels[job.status] + '</span></div>').join('') : '<div class="empty-list">Οι εισαγωγές σου θα εμφανιστούν εδώ.</div>';
   const previous = new Map(state.jobs.map(job => [job.id, job.status]));
   for (const job of result.jobs) {
     if (previous.get(job.id) === 'running' && job.status !== 'running') {
@@ -793,6 +893,11 @@ document.addEventListener('click', async event => {
       await loadList();
     }
     if (button.dataset.close) $('#' + button.dataset.close).close();
+    if (button.hasAttribute('data-feedback')) await openFeedback(button.dataset.feedback);
+    if (button.hasAttribute('data-feedback-vote')) {
+      const choice = button.dataset.feedbackVote || null;
+      await saveFeedback('vote', 'PUT', { choice }, choice ? 'Η ψήφος σου αποθηκεύτηκε.' : 'Η ψήφος σου αποσύρθηκε.');
+    }
     if (button.hasAttribute('data-open-import')) $('#import-dialog').showModal();
     if (button.dataset.doc) await openDocument(button.dataset.doc, false, { article: button.dataset.targetArticle, paragraph: button.dataset.targetParagraph, unit: button.dataset.targetUnit, query: button.closest('#document-list') ? state.q : '' });
     if (button.dataset.readerHit && allowNavigation()) {
@@ -849,6 +954,11 @@ document.addEventListener('click', async event => {
 });
 
 $('#open-import').addEventListener('click', () => { $('#import-error').textContent = ''; $('#import-dialog').showModal(); });
+$('#feedback-report-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const fields = Object.fromEntries(new FormData(event.currentTarget));
+  await saveFeedback('report', 'POST', fields, 'Η αναφορά σου υποβλήθηκε για εξέταση.');
+});
 $('#open-text').addEventListener('click', () => textDialog());
 $('#import-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -878,6 +988,76 @@ $('#text-form').addEventListener('submit', async event => {
     notice('Ο νόμος και οι παραπομπές αποθηκεύτηκαν τοπικά.');
   } catch (error) { $('#text-error').textContent = error.message; }
   finally { button.disabled = false; }
+});
+
+function renderReleases(status) {
+  $('#release-panel').hidden = false;
+  $('#release-publisher').textContent = status.publisher ? new URL(status.url).host + ' · ' + status.publisher.slice(0, 16) : '';
+  $('#release-check').hidden = !status.publisher;
+  $('#release-download-all').hidden = status.collections.length < 2;
+  $('#release-download-all').disabled = status.busy || status.collections.every(collection => collection.installed >= collection.revision);
+  $('#release-preferences').hidden = !status.publisher;
+  $('#release-auto').checked = status.autoUpdate;
+  $('#release-peers').checked = status.peerSharing;
+  $('#release-upload').value = status.uploadKiB;
+  $('#release-cache').value = status.cacheMiB;
+  $('#release-collections').innerHTML = status.collections.map(collection => {
+    const current = collection.installed >= collection.revision;
+    const label = current ? 'Ενημερωμένο' : collection.installed ? 'Λήψη ενημέρωσης' : 'Λήψη';
+    return '<div class="backup-card"><div><strong>' + esc(collection.year) + '</strong><p>' + number(collection.documents) + ' τεκμήρια · ' +
+      (collection.bytes / 1048576).toFixed(1) + ' MiB · έκδοση ' + number(collection.revision) + '</p></div>' +
+      '<button type="button" class="button secondary" data-release-year="' + esc(collection.year) + '" ' +
+      (current || status.busy ? 'disabled' : '') + '>' + label + '</button></div>';
+  }).join('');
+  $('#release-status').textContent = status.message || (status.seeding ? 'Ο διαμοιρασμός είναι ενεργός.' : '');
+}
+
+async function loadReleases() {
+  renderReleases(await api('releases'));
+}
+
+let releaseRequest = false;
+async function changeReleases(input) {
+  if (releaseRequest) return;
+  releaseRequest = true;
+  $('#release-panel').setAttribute('aria-busy', 'true');
+  $('#release-status').textContent = 'Σε εξέλιξη…';
+  try {
+    const result = await api('releases', { method: 'POST', body: JSON.stringify(input) });
+    renderReleases(result.status);
+    const changed = result.results.filter(sync => sync.transport !== 'current');
+    if (changed.length === 1) {
+      const [sync] = changed;
+      const transport = { peers: 'BitTorrent', https: 'HTTPS', cache: 'τοπικό πακέτο' }[sync.transport];
+      $('#release-status').textContent = 'Έτος ' + sync.year + ' · λήψη μέσω ' + transport + ' · ' + number(sync.created) +
+        ' νέα, ' + number(sync.updated) + ' ενημερωμένα, ' + number(sync.skipped) + ' διατηρήθηκαν τοπικά.';
+    } else if (changed.length) {
+      $('#release-status').textContent = 'Ολοκληρώθηκε η λήψη για ' + number(changed.length) + ' έτη.';
+    }
+    if (changed.length) await Promise.all([loadList(), refreshStatus()]);
+  } catch (error) { $('#release-status').textContent = error.message; }
+  finally { releaseRequest = false; $('#release-panel').removeAttribute('aria-busy'); }
+}
+
+$('#release-subscription').addEventListener('change', async event => {
+  const file = event.currentTarget.files[0];
+  if (!file) return;
+  event.currentTarget.value = '';
+  try {
+    if (file.size > 3 * 1024 * 1024) throw new Error('Το αρχείο συνδρομής είναι πολύ μεγάλο.');
+    await changeReleases({ action: 'subscribe', subscription: JSON.parse(await file.text()) });
+  } catch (error) { $('#release-status').textContent = error.message; }
+});
+$('#release-check').addEventListener('click', () => changeReleases({ action: 'check' }));
+$('#release-download-all').addEventListener('click', () => changeReleases({ action: 'sync-all' }));
+$('#release-collections').addEventListener('click', event => {
+  const button = event.target.closest('[data-release-year]');
+  if (button) changeReleases({ action: 'sync', year: button.dataset.releaseYear });
+});
+$('#release-preferences').addEventListener('submit', event => {
+  event.preventDefault();
+  changeReleases({ action: 'preferences', autoUpdate: $('#release-auto').checked, peerSharing: $('#release-peers').checked,
+    uploadKiB: $('#release-upload').valueAsNumber, cacheMiB: $('#release-cache').valueAsNumber });
 });
 
 $('#backup').addEventListener('click', async event => {
@@ -950,12 +1130,22 @@ window.addEventListener('beforeunload', event => { if (state.dirty) { event.prev
 window.addEventListener('hashchange', () => {
   const route = location.hash;
   if (route.startsWith('#law=')) openReaderRoute(route).catch(error => notice(error.message, true));
+  else if (route.startsWith('#topic=')) {
+    switchView('sources', false);
+    showTopicGuide(new URLSearchParams(route.slice(1)).get('topic'));
+  }
   else if (route === '#laws') switchView('library', false);
   else if (['#sources', '#library', '#gazettes', '#picks', '#justice', '#jobs', '#settings'].includes(route)) switchView(route.slice(1), false);
 });
 
 async function init() {
   renderTopicCards();
+  const sharedTarget = new URLSearchParams(location.search);
+  if (!location.hash && sharedTarget.get('law')) {
+    const target = new URLSearchParams({ law: sharedTarget.get('law') });
+    if (sharedTarget.get('unit')) target.set('unit', sharedTarget.get('unit'));
+    history.replaceState(null, '', location.pathname + '#' + target);
+  }
   const route = location.hash;
   if (route.startsWith('#topic=')) showTopicGuide(new URLSearchParams(route.slice(1)).get('topic'));
   state.type = location.hash === '#laws' ? 'law' : '';

@@ -4,6 +4,23 @@ const {parseCodeReferences}=require('../src/legal/codeReferences');
 const {citationRanges,renderCitationText,referenceLink}=require('../public/laws/citationText');
 const {parseGreekLegalCitations}=require('../src/legal/citations');
 
+test('indirect-tax citations distinguish the incorporated code from the ratifying law',()=>{
+ const target='law:5177:2025:code:indirect_tax:article:49:paragraph:2';
+ const [numbered]=parseGreekLegalCitations('Η παρ. 2 του άρθρου 49 του ν. 5177/2025');
+ const [named]=parseCodeReferences('Η παρ. 2 του άρθρου 49 του Κώδικα εμμέσων φόρων','law:5314:2026');
+ assert.equal(numbered.target_canonical_id,target);
+ assert.equal(named.target_canonical_id,target);
+ assert.match(referenceLink({...named,target_resolved:true},named.raw_text),/article=code-49&amp;paragraph=2/);
+});
+
+test('named Customs Code references follow the printed law number and original publication date',()=>{
+ const text='Η παρ. 8 του άρθρου 121 του Εθνικού Τελωνειακού Κώδικα';
+ const parse=(phrase,publishedAt)=>parseCodeReferences(phrase,'law:5177:2025',{publishedAt})[0].target_canonical_id;
+ assert.equal(parse(text,'2025-02-14'),'law:2960:2001:article:121:paragraph:8');
+ assert.equal(parse(text,'2026-02-14'),'law:5222:2025:article:121:paragraph:8');
+ assert.equal(parse(text+' (ν. 2960/2001, Α’ 265)','2026-02-14'),'law:2960:2001:article:121:paragraph:8');
+});
+
 test('Property Tax and Customs Code citations preserve the exact in-app destination',()=>{
  const property='law:5219:2025:code:property_tax:article:2:paragraph:5';
  const [named]=parseCodeReferences('Στην παρ. 5 του άρθρου 2 του Κώδικα Φορολογίας Περιουσίας','law:5313:2026');

@@ -7,6 +7,7 @@ const { LawStore } = require('./store');
 const { graphSettings } = require('./runtime');
 const { importParliamentLaws } = require('../adapters/hellenicParliamentLaws');
 const { buildGreekLawDocument } = require('../legal/document');
+const { createReleaseSync } = require('./releaseSync');
 
 const assets = path.join(__dirname, '..', '..', 'public', 'laws');
 const json = (res, status, body) => {
@@ -21,8 +22,10 @@ const safeUrl = value => {
 
 function officialPdfUrl(value) {
   const url = new URL(value);
-  if (url.protocol !== 'https:' || (url.hostname !== 'hellenicparliament.gr' && !url.hostname.endsWith('.hellenicparliament.gr')) || (url.port && url.port !== '443') || url.username || url.password) {
-    throw badRequest('PDF downloads currently support HTTPS sources from the Hellenic Parliament only.');
+  const parliament = url.hostname === 'hellenicparliament.gr' || url.hostname.endsWith('.hellenicparliament.gr');
+  const gazette = url.hostname === 'api.et.gr' && /^\/api(?:FEK|LAW)\/\d{1,2}\/\d{4}\/\d{1,7}\/pdf$/.test(url.pathname);
+  if (url.protocol !== 'https:' || !(parliament || gazette) || url.port || url.username || url.password) {
+    throw badRequest('Use an HTTPS PDF from the Hellenic Parliament or National Printing House.');
   }
   return url;
 }
@@ -68,6 +71,7 @@ async function readBody(req) {
 
 function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: false, connected: false }), importer = importParliamentLaws } = {}) {
   const store = new LawStore({ ...graphSettings(), ...storeOptions });
+  const releases = createReleaseSync(store);
   const dataDir = store.dataDirectory;
   let closed = false;
   let importing = false;
@@ -135,6 +139,15 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
         json(res, 200, require('../../config/law-collection.json'));
       } else if (req.method === 'GET' && pathname === '/api/laws/gazettes') {
         json(res, 200, await store.gazetteIndex());
+      } else if (pathname === '/api/laws/releases' && url.searchParams.get('scope') !== 'source' && req.method === 'GET') {
+        json(res, 200, await releases.status());
+      } else if (pathname === '/api/laws/releases' && url.searchParams.get('scope') !== 'source' && req.method === 'POST') {
+        const input = await readBody(req);
+        if (input.action === 'auto') throw badRequest('Use the local settings to enable automatic updates.');
+        let result;
+        try { result = await releases.action(input); }
+        catch (error) { throw badRequest(error.message); }
+        json(res, 200, { ...result, status: await releases.status() });
       } else if (req.method === 'GET' && pathname === '/api/laws/documents') {
         json(res, 200, await store.list({
           q: url.searchParams.get('q'), page: url.searchParams.get('page'), category: url.searchParams.get('category'),
@@ -203,7 +216,7 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
     return true;
   }
 
-  return { handle, store, async close() { closed = true; await store.close(); } };
+  return { handle, store, async close() { closed = true; await releases.close(); await store.close(); } };
 }
 
 module.exports = { createLawApp, safeUrl, officialPdfUrl };

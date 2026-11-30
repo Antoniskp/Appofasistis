@@ -34,8 +34,8 @@ async function supplementIndexedCitations(tx, units, references, document) {
     if (unit.parent_id || !unit.text) continue;
     const explicit = parseGreekLegalCitations(unit.text, { modernConstitution: !document.historical && Number(document.law_year) >= 2020 })
       .filter(ref => ref.document_type.startsWith('eu_') || ref.document_type === 'constitution' || ref.evidence_basis === 'explicit_article_list');
-    const named = parseCodeReferences(unit.text, document.canonical_id, { scope: unit.scope_key })
-      .filter(ref => ref.evidence_basis === 'explicit_named_code_reference' && ['law:5038:2023', 'law:2690:1999', 'law:5219:2025', 'law:5222:2025'].includes(ref.document_canonical_id));
+    const named = parseCodeReferences(unit.text, document.canonical_id, { scope: unit.scope_key, publishedAt: document.published_at })
+      .filter(ref => ref.evidence_basis === 'explicit_named_code_reference' && ['law:5038:2023', 'law:2690:1999', 'law:2960:2001', 'law:5177:2025', 'law:5219:2025', 'law:5222:2025'].includes(ref.document_canonical_id));
     for (const ref of [...explicit, ...named]) {
       // Older imports predate EU citations and explicit article lists.
       if (stored.has(JSON.stringify([unit.id, ref.raw_text, ref.target_canonical_id]))) continue;
@@ -62,7 +62,7 @@ async function supplementIndexedCitations(tx, units, references, document) {
 }
 
 class LawStore {
-  constructor({ uri = 'bolt://127.0.0.1:7687', username = 'neo4j', password, database = 'neo4j', namespace = 'laws', dataDirectory = path.resolve(__dirname, '../../data') }) {
+  constructor({ uri = 'bolt://127.0.0.1:7687', username = 'neo4j', password, database = 'neo4j', namespace = 'laws', dataDirectory = path.resolve(__dirname, '../../data'), recoverInterruptedJobs = true }) {
     const endpoint = new URL(uri);
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname)) throw new Error('The law database must run locally on this PC.');
     if (!password) throw new Error('Local Neo4j credentials are missing. Run npm run local after npm run db:setup.');
@@ -71,7 +71,7 @@ class LawStore {
     this.namespace = namespace;
     this.dataDirectory = path.resolve(dataDirectory);
     this.filename = uri + '/' + database;
-    this.ready = this.initialize();
+    this.ready = this.initialize(recoverInterruptedJobs);
   }
 
   async session(mode, work, sessionOptions = {}) {
@@ -88,7 +88,7 @@ class LawStore {
     }, sessionOptions);
   }
 
-  async initialize() {
+  async initialize(recoverInterruptedJobs) {
     await this.driver.verifyConnectivity();
     await this.session('executeWrite', async tx => {
       await tx.run('CREATE CONSTRAINT law_entity_id IF NOT EXISTS FOR (n:LegalEntity) REQUIRE (n.namespace, n.id) IS UNIQUE');
@@ -96,7 +96,9 @@ class LawStore {
       await tx.run('CREATE FULLTEXT INDEX law_search IF NOT EXISTS FOR (n:LegalDocument) ON EACH [n.search_text]');
       await tx.run('CREATE FULLTEXT INDEX law_source_search IF NOT EXISTS FOR (n:LegalDocument) ON EACH [n.source_search_text]');
     });
-    await this.session('executeWrite', tx => tx.run("MATCH (j:ImportJob {namespace:$ns, status:'running'}) SET j.status='interrupted', j.error='The app stopped before this import finished.', j.finished_at=$now", { now: new Date().toISOString() }));
+    if (recoverInterruptedJobs) {
+      await this.session('executeWrite', tx => tx.run("MATCH (j:ImportJob {namespace:$ns, status:'running'}) SET j.status='interrupted', j.error='The app stopped before this import finished.', j.finished_at=$now", { now: new Date().toISOString() }));
+    }
     await this.session('executeRead', tx => tx.run('CALL db.awaitIndexes(60)'));
     await this.backfillCatalogueMetadata();
     await this.backfillSourceSearch();
@@ -152,10 +154,27 @@ class LawStore {
       chronology: String(metadata.chronology_key || metadata.published_at || metadata.law_year || metadata.document_year || '9999').slice(0,10) });
   }
 
-  async saveGraphs(graphs, textKind = 'parliament_metadata') {
+  async releaseRevisions(publisher) {
+    return this.read(async tx => {
+      const result = await tx.run('MATCH (c:LawCollection {namespace:$ns}) RETURN c.release_heads AS heads');
+      const heads = parse(result.records[0]?.get('heads')) || {};
+      return Object.fromEntries(Object.entries(heads).filter(([key]) => key.startsWith(publisher + ':')).map(([key, revision]) => [key.slice(-4), revision]));
+    });
+  }
+
+  async saveGraphs(graphs, textKind = 'parliament_metadata', { requireMissingSource = false, release } = {}) {
     return this.write(async tx => {
       let created = 0;
       let updated = 0;
+      let skipped = 0;
+      let heads;
+      let releaseKey;
+      if (release) {
+        releaseKey = release.publisher + ':' + release.year;
+        const result = await tx.run('MATCH (c:LawCollection {namespace:$ns}) RETURN c.release_heads AS heads');
+        heads = parse(result.records[0].get('heads')) || {};
+        if ((heads[releaseKey] || 0) >= release.revision) return { created, updated, skipped: graphs.length, total: graphs.length };
+      }
       for (const graph of graphs) {
         const sourceKind = graph.text_kind || textKind;
         if (!['parliament_metadata','source_text','archival_scan'].includes(sourceKind)) throw fail('Unknown source text kind.', 400);
@@ -167,13 +186,20 @@ class LawStore {
           SET d.write_lock=coalesce(d.write_lock,0)+1 RETURN d`, { id });
         const existing = found.records[0].get('d').properties;
         const wasImported = existing.imported === true;
-        const keepSource = wasImported && ['source_text','archival_scan'].includes(existing.text_kind) && sourceKind === 'parliament_metadata';
+        const hasSource = wasImported && ['source_text','archival_scan'].includes(existing.text_kind);
+        if (hasSource && requireMissingSource) throw fail(`LawDB already has a source for ${id}. Review the contribution as a correction.`, 409);
+        if (release && hasSource && existing.release_owner !== releaseKey) {
+          skipped++;
+          continue;
+        }
+        const keepSource = hasSource && sourceKind === 'parliament_metadata';
         const oldMetadata = parse(existing.metadata) || {};
         const metadata = keepSource ? { ...oldMetadata, ...doc, source_url: oldMetadata.source_url, source_text: oldMetadata.source_text, text_provenance: oldMetadata.text_provenance } : doc;
         const now = new Date().toISOString();
         await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id}) SET d.imported=true, d.placeholder=false,
-          d.title=$title, d.text_kind=$kind, d.metadata=$metadata, d.updated_at=$now, d.imported_at=coalesce(d.imported_at,$now)`,
-        { id, title: doc.title, kind: keepSource ? existing.text_kind : sourceKind, metadata: JSON.stringify(metadata), now });
+          d.title=$title, d.text_kind=$kind, d.metadata=$metadata, d.updated_at=$now, d.imported_at=coalesce(d.imported_at,$now),
+          d.release_owner=CASE WHEN $keepSource THEN d.release_owner ELSE $owner END`,
+        { id, title: doc.title, kind: keepSource ? existing.text_kind : sourceKind, metadata: JSON.stringify(metadata), now, keepSource, owner: releaseKey ?? null });
         if (!keepSource) {
           // Retain referenced unit identities and source versions when a text is refreshed.
           await tx.run('MATCH (d:LegalEntity {namespace:$ns,id:$id})-[:HAS_UNIT]->(u:LegalUnit) SET u.active=false', { id });
@@ -226,16 +252,21 @@ class LawStore {
             MERGE (v:LegalEntity {namespace:$ns,id:$versionId}) ON CREATE SET v:TextVersion,v.payload=$payload,v.created_at=$now
             MERGE (d)-[:HAS_TEXT_VERSION]->(v)`, { id, versionId: 'text-version:' + hash(id + snapshot), payload: snapshot, now });
         }
-        for (const attachment of graph.attachments || []) {
+        for (const { local_file: localFile, ...attachment } of graph.attachments || []) {
           const sourceId = hash(id + '\0' + attachment.url);
           await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id})
             MERGE (s:LegalEntity {namespace:$ns,id:$sourceId}) SET s:Source,s.url=$url,s.payload=$payload
-            MERGE (d)-[:HAS_SOURCE]->(s)`, { id, sourceId, url: attachment.url, payload: JSON.stringify(attachment) });
+            SET s.local_file=coalesce($localFile,s.local_file)
+            MERGE (d)-[:HAS_SOURCE]->(s)`, { id, sourceId, url: attachment.url, payload: JSON.stringify(attachment), localFile: localFile ?? null });
         }
         await this.indexDocument(tx, id);
         if (wasImported) updated++; else created++;
       }
-      return { created, updated, total: graphs.length };
+      if (release) {
+        heads[releaseKey] = release.revision;
+        await tx.run('MATCH (c:LawCollection {namespace:$ns}) SET c.release_heads=$heads', { heads: JSON.stringify(heads) });
+      }
+      return { created, updated, total: graphs.length, ...(release && { skipped }) };
     });
   }
 

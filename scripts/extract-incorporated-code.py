@@ -5,6 +5,7 @@ from pypdf import PdfReader
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('recent_extractor',ROOT/'scripts/extract-recent-laws.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 def verified_code_title(number,body,bold_titles,profile,page):
+ if int(number) in profile.get('untitled_articles',[]):return None
  review=profile.get('reviewed_titles',{}).get(number)
  if review:
   title=review['title']
@@ -29,7 +30,10 @@ def extract(directory=ROOT/'output/laws-2026',scope='planning'):
    font_name=str(font.get('/BaseFont','')) if font else ''
    if repair is not None and font_name not in repair['native_fonts']:return
    parts.append(t)
-   if re.search('bold',font_name,re.I):bold.append(t)
+   if profile.get('article_heading_font_suffix') and font_name.endswith(profile['article_heading_font_suffix']) and m.HEADING.fullmatch(t.strip()):
+    if bold:groups.append(m.clean(''.join(bold)))
+    bold[:]=[t.strip()+'\n']
+   elif re.search('bold',font_name,re.I):bold.append(t)
    elif t.strip() and bold:groups.append(m.clean(''.join(bold)));bold.clear()
   reader.pages[number-1].extract_text(visitor_text=visit)
   text=m.clean(''.join(parts))
@@ -39,6 +43,10 @@ def extract(directory=ROOT/'output/laws-2026',scope='planning'):
    ending=list(re.finditer(r'^'+re.escape(end_heading)+r'[ \t]*$',text,re.M))
    if len(ending)!=1:raise ValueError('Unverified final Code boundary')
    text=text[:ending[0].start()].rstrip()
+  if text and profile.get('page_suffix_pattern'):
+   text,removed=re.subn(profile['page_suffix_pattern'],'',text)
+   if removed!=1:raise ValueError(f'Unverified page footer on page {number}')
+   text=text.rstrip()
   if re.search('[\x00-\x08\x0b-\x1f\x7f\ufffd]',text):raise ValueError(f'Undecoded source text on page {number}')
   pages.append(text)
  if bold:groups.append(m.clean(''.join(bold)))
@@ -67,7 +75,7 @@ def extract(directory=ROOT/'output/laws-2026',scope='planning'):
   for p,ps in enumerate(starts):
    pe=ps+len(pages[p]);bs=start;be=start+len(body)
    if ps<pe and ps<be and pe>bs:spans.append(dict(page=profile['first_page']+p,start=max(0,ps-bs),end=min(len(body),pe-bs)))
-  sections.append(dict(number=h[1],label='Κώδικας · Άρθρο '+h[1],original_label=h[0],title=title,text=body,source_page=spans[0]['page'],source_pages=[s['page'] for s in spans],page_spans=spans))
+  sections.append(dict(number=h[1],label=profile.get('section_prefix','Κώδικας')+' · Άρθρο '+h[1],original_label=h[0],title=title,text=body,source_page=spans[0]['page'],source_pages=[s['page'] for s in spans],page_spans=spans))
  result={**profile,'scope_key':scope,'scope_title':profile.get('scope_title','Κώδικας Χωροταξίας - Πολεοδομίας'),'sections':sections,'divisions':divisions,'extraction_profile':'incorporated_code_native_v1','pdf_only_pages':profile.get('pdf_only_pages',list(range(profile['boundary_page'],len(reader.pages)))),'coverage_note':profile.get('coverage_note',f"Περιλαμβάνονται τα δύο κυρωτικά άρθρα και τα άρθρα 1–{last} του Κώδικα με χωριστές ταυτότητες και συνδέσμους. Τα άρθρα {last+1}–{total} του Κώδικα και ο πίνακας αντιστοίχισης διατίθενται μόνο στο πρωτότυπο PDF."),'text_coverage':profile.get('text_coverage','ratifying_law_with_partial_incorporated_code')}
  out=directory/profile['filename'];out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf8');return result
 if __name__=='__main__':

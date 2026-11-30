@@ -3,6 +3,7 @@
 const CODES = [
   { id: 'law:5038:2023', explicit_only: true, pattern: /Κώδικ(?:ας|α)\s+Μετανάστευσης/giu },
   { id: 'law:2690:1999', explicit_only: true, pattern: /Κώδικ(?:ας|α)\s+Διοικητικής\s+Διαδικασίας/giu },
+  { id: 'law:5177:2025', scope_key: 'indirect_tax', pattern: /Κώδικ(?:ας|α)\s+εμμ[έε]σων\s+φ[όο]ρων/giu },
   { id: 'law:5219:2025', scope_key: 'property_tax', name: 'Κώδικας Φορολογίας Περιουσίας', pattern: /Κώδικ(?:ας|α)\s+Φορολογίας\s+Περιουσίας/giu },
   { id: 'law:5222:2025', explicit_only: true, pattern: /Εθνικ(?:ός|ού|ό|ο)\s+Τελωνειακ(?:ός|ού|ό|ο)\s+Κώδικ(?:ας|α)/giu },
   { id: 'law:5306:2026', scope_key: 'planning', name: 'Κώδικας Χωροταξίας - Πολεοδομίας', pattern: /Κώδικ(?:ας|α)\s+Χωροταξίας\s*(?:[-–]\s*|και\s+)Πολεοδομίας/giu },
@@ -15,10 +16,16 @@ function articleLabel(value) {
   const lookalikes = { a: 'α', b: 'β', e: 'ε', h: 'η', i: 'ι', k: 'κ', m: 'μ', n: 'ν', o: 'ο', p: 'ρ', t: 'τ', y: 'υ', x: 'χ' };
   return value.toLowerCase().replace(/[a-z]$/u, c => lookalikes[c] || c);
 }
-function namedCodes(text) {
-  return CODES.flatMap(code => [...text.matchAll(new RegExp(code.pattern))].map(m => ({ ...code, start: m.index, end: m.index + m[0].length })));
+function namedCodes(text, publishedAt) {
+  return CODES.flatMap(code => [...text.matchAll(new RegExp(code.pattern))].map(m => {
+    const start = m.index, end = start + m[0].length;
+    if (code.id !== 'law:5222:2025') return { ...code, start, end };
+    const printed = text.slice(end).match(/^\s*\(\s*ν\s*\.\s*(2960\s*\/\s*2001|5222\s*\/\s*2025)/u);
+    const oldCode = printed ? printed[1].startsWith('2960') : publishedAt && publishedAt < '2025-07-28';
+    return { ...code, id: oldCode ? 'law:2960:2001' : code.id, start, end };
+  }));
 }
-function quotedCodeRegions(text) {
+function quotedCodeRegions(text, publishedAt) {
   const regions = []; let depth = 0, start = -1;
   for (const m of text.matchAll(/[«»]/gu)) {
     if (m[0] === '«') { if (!depth) start = m.index; depth++; }
@@ -27,7 +34,7 @@ function quotedCodeRegions(text) {
       if (heading) {
         const before = text.slice(0, start);
         // A named code in this article's introducing amendment is required.
-        const codes = namedCodes(before); const code = codes.at(-1);
+        const codes = namedCodes(before, publishedAt); const code = codes.at(-1);
         if (code && !code.explicit_only && start - code.end < 500) regions.push({ start, end: m.index + 1, code, article: articleLabel(heading[1]) });
       }
     }
@@ -35,7 +42,7 @@ function quotedCodeRegions(text) {
   return regions;
 }
 function parseCodeReferences(text, documentId, options = {}) {
-  const refs = [], codes = namedCodes(text), regions = quotedCodeRegions(text);
+  const refs = [], codes = namedCodes(text, options.publishedAt), regions = quotedCodeRegions(text, options.publishedAt);
   const ownCode = CODES.find(code => !code.explicit_only && code.id === documentId && (!code.scope_key || code.scope_key === options.scope));
   const pattern = new RegExp('(?:(?:παρ\\.?|παραγράφ(?:ου|ος|ων))\\s+(' + LABEL + ')\\s+(?:του|των)\\s+)?άρθρ(?:ο|ου|α|ων)\\s+(' + LABEL + '(?:\\s*,\\s*' + LABEL + '|\\s+και\\s+' + LABEL + ')*)(?![\\p{L}\\p{N}])', 'giu');
   for (const match of text.matchAll(pattern)) {

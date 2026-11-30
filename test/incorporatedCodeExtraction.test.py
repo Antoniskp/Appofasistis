@@ -7,6 +7,10 @@ class IncorporatedTitleGuards(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'Unverified bold'):m.verified_code_title('101','Different\n1. Text.',{'101':'Title'},{},92)
  def test_missing_bold_title_has_no_automatic_first_line_fallback(self):
   with self.assertRaisesRegex(ValueError,'Unverified bold'):m.verified_code_title('179','Title\nBody',{}, {},156)
+ def test_reviewed_untitled_article_keeps_first_line_as_body(self):
+  profile={'untitled_articles':[1]}
+  self.assertIsNone(m.verified_code_title('1','1. Operative text.',{},profile,23))
+  with self.assertRaisesRegex(ValueError,'Unverified bold'):m.verified_code_title('2','1. Operative text.',{},profile,24)
  def test_reviewed_regular_weight_title_preserves_both_lines(self):
   title='Αποβολή εγκατεστημένων\nστα απαλλοτριούμενα ακίνητα';profile={'reviewed_titles':{'179':{'title':title,'source_page':156}}}
   self.assertEqual(m.verified_code_title('179',title+'\n1. Body',{},profile,156),title)

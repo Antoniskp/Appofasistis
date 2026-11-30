@@ -20,6 +20,10 @@ def clean(text):
  text=re.sub(r'(?<=['+GREEK+r'])[-\u00ad]\s*\n\s*(?=[α-ωάέήίόύώϊϋΐΰ])','',text)
  return re.sub(r'[ \t]+\n','\n',text).strip()
 def apply_table_repair(text,repair):
+ for replacement in repair.get('replacements',[]):
+  before=replacement['before']
+  if not before or text.count(before)!=replacement.get('count',1):raise ValueError('Reviewed text replacement changed')
+  text=text.replace(before,replacement['after'])
  if repair.get('remove_prefix'):
   prefix=repair['remove_prefix']
   if not re.match(re.escape(prefix)+r'\s',text):raise ValueError('Reviewed draft page counter changed')
@@ -301,7 +305,7 @@ def extract(directory,entry):
  months={'01':'Ιανουαρίου','02':'Φεβρουαρίου','03':'Μαρτίου','04':'Απριλίου','05':'Μαΐου','06':'Ιουνίου','07':'Ιουλίου','08':'Αυγούστου','09':'Σεπτεμβρίου','10':'Οκτωβρίου','11':'Νοεμβρίου','12':'Δεκεμβρίου'}
  yy,mm,dd=entry['published_at'].split('-')
  if not re.search(r'\b'+str(int(dd))+r'\s+'+months[mm]+r'\s+'+yy+r'\b',first_raw):raise ValueError('Printed Gazette date mismatch')
- title_match=re.search(r'ΑΡΙΘΜ\.?\s*'+n+r'\s*(.*?)\n\s*[ΟOΗ] ΠΡΟΕΔΡΟΣ',first_raw,re.S)
+ title_match=re.search(r'ΑΡΙΘΜ\.?\s*'+n+r'\s*(.*?)\n\s*[ΟOΗH] ΠΡΟΕΔΡΟΣ',first_raw,re.S)
  if not title_match:raise ValueError('Official law title missing')
  titles={}
  for group in map(repair_spacing,bold_groups):
@@ -309,6 +313,17 @@ def extract(directory,entry):
    candidate=group[h.end():].strip()
    if candidate and len(candidate)<1200:titles[heading_number(h,ordinal)]=candidate
  titles.update(geometry_titles)
+ annex=None
+ review=entry.get('reviewed_annex')
+ if review:
+  first_page,last_page=review['first_page'],review['last_page']
+  if not entry.get('pdf_sha256') or not 1<=first_page<=last_page<=len(pages) or starts[first_page-1]<=matches[-1].end():raise ValueError('Invalid reviewed annex pages')
+  first,last=starts[first_page-1],starts[last_page-1]+len(pages[last_page-1])
+  appendix=text[first:last]
+  if not appendix.startswith(review['label']+'\n') or hashlib.sha256(appendix.encode('utf8')).hexdigest()!=review['text_sha256']:raise ValueError('Reviewed annex text changed')
+  spans=[dict(page=i,start=starts[i-1]-first,end=starts[i-1]-first+len(pages[i-1])) for i in range(first_page,last_page+1)]
+  if any(s['start']>=s['end'] for s in spans):raise ValueError('Missing reviewed annex page text')
+  annex=dict(label=review['label'],text=appendix,source_page=first_page,source_pages=list(range(first_page,last_page+1)),page_spans=spans)
  sections=[];closing=None;fallback=[]
  for index,h in enumerate(matches):
   number=heading_number(h,ordinal)
@@ -322,6 +337,9 @@ def extract(directory,entry):
    if not c:raise ValueError(f'Closing publication order missing: {n}')
    closing_start=body_start+c.start();closing_text=re.split(r'(?m)^Καποδιστρίου |^Το Εθνικό Τυπογραφείο αποτελεί',body[c.start():],maxsplit=1)[0].strip()
    closing_end=closing_start+len(closing_text)-1;closing=dict(text=closing_text,source_page=bisect_right(starts,closing_start),source_pages=list(range(bisect_right(starts,closing_start),bisect_right(starts,closing_end)+1)));body=body[:c.start()].rstrip()
+   if annex:
+    if not body_start<first<last<=closing_start or text[last:closing_start].strip():raise ValueError('Reviewed annex must end before the publication order')
+    body=text[body_start:first].rstrip()
   title=verified_ordinal_title(body,ordinal,number) if ordinal else titles.get(number,body.splitlines()[0].strip())
   if title and not body.startswith(title):title=body.splitlines()[0].strip();fallback.append(number)
   if number in heading_repairs:
@@ -343,13 +361,14 @@ def extract(directory,entry):
  if entry.get('coverage_note'):
   source['coverage_note']=entry['coverage_note']
   source['text_coverage']='articles_with_pdf_only_supplements'
+ if annex:source['annex']=annex
  (directory/f'law-{n}-{y}.json').write_text(json.dumps(source,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
  print(json.dumps(dict(law=n,articles=len(sections),pages=len(pages),title_fallbacks=fallback,closing_page=closing['source_page']),ensure_ascii=False),flush=True)
 if __name__=='__main__':
  sys.stdout.reconfigure(encoding='utf8')
  parser=ArgumentParser(description=__doc__)
  parser.add_argument('directory',type=Path,nargs='?')
- parser.add_argument('--year',choices=('2025','2026'),default='2026')
+ parser.add_argument('--year',choices=('2024','2025','2026'),default='2026')
  args=parser.parse_args()
  manifest_name='recent-laws.json' if args.year=='2026' else f'recent-laws-{args.year}.json'
  directory=args.directory or ROOT/f'output/laws-{args.year}'

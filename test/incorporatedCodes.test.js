@@ -42,6 +42,23 @@ test('scoped links, paragraphs and quoted paragraphs preserve their Code identit
  const unit={id:prefix+':article:8',article_number:'8',navigation_number:'code-8',text:'«Άρθρο 3\n1. Κείμενο.\n2. Κατά την παρ. 1.»'};const html=renderCitationText(unit.text,citationRanges(unit,{document:{canonical_id:id},units:[unit],references:[]}));assert.match(html,/article=code-8&amp;quote=3&amp;quoteParagraph=1/);assert.ok(html.includes('quoted-'+unit.id+'-3-1'));
 });
 
+test('an incorporated agreement uses its own route and paragraph identity',()=>{
+ const agreement={...code,scope_key:'example_agreement',scope_type:'agreement',scope_title:'Συμφωνία',sections:[section(1,20),section(2,21)]};
+ const ratifying=structuredClone(source);
+ ratifying.sections[1].text+=' Βλ. την παρ. 1 του άρθρου 2 της Συμφωνίας.';
+ const target=id+':agreement:example_agreement:article:2:paragraph:1';
+ const reviewed={from_article:'2',raw_text:'παρ. 1 του άρθρου 2 της Συμφωνίας',target,target_source_page:21};
+ const graph=buildRecentGraph(ratifying,{...entry,incorporated_codes:[agreement.scope_key],reviewed_citations:[reviewed]},[],[agreement]);
+ const paragraph=graph.units.find(unit=>unit.id===target);
+ assert.equal(paragraph.parent_id,id+':agreement:example_agreement:article:2');
+ assert.ok(graph.units.some(unit=>unit.id===id+':article:2'));
+ assert.equal(graph.document.incorporated_agreement,true);
+ const ref=graph.references.find(ref=>ref.target_canonical_id===target&&ref.raw_text===reviewed.raw_text);
+ const params=new URLSearchParams(referenceUrl(ref).slice(1));
+ assert.equal(params.get('article'),'agreement-2');
+ assert.equal(params.get('paragraph'),'1');
+});
+
 
 test('a paragraph starting after an inter-page newline uses the page of its printed marker',()=>{
  const changed=structuredClone(code),s=changed.sections[0],boundary=s.text.indexOf('\n2.');s.page_spans=[{page:14,start:0,end:boundary},{page:15,start:boundary+1,end:s.text.length}];s.source_pages=[14,15];

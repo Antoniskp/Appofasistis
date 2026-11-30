@@ -2,6 +2,186 @@
   "schema_version": 1,
   "entries": [
     {
+      "number": "5151",
+      "year": "2024",
+      "pdf_sha256": "5f04b0228e6bc3ae94e7dd2d50c8361d7c730d9e463ba4d16696755685b01759",
+      "exclude_pages": [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 100],
+      "review_basis": "Rendered pages 54–97 are diagrams, plans, maps or their supporting schedules. The native page counter on page 63 is part of that supplement. The general printer’s notice follows the closing signatures."
+    },
+    {
+      "number": "5157",
+      "year": "2024",
+      "pdf_sha256": "eaaf37e87d2eec99646c55ee81d4b78a5bc4d874aa9c81f1721c0fd69d8d0063",
+      "exclude_pages": [32],
+      "review_basis": "The final page is a general National Printing Office notice after the signed publication order."
+    },
+    {
+      "number": "5160",
+      "year": "2024",
+      "pdf_sha256": "4ca9de617393773ee50b4c275f38ea4d11b33bb2dff3bfa68b9ca3b66aa929b7",
+      "exclude_pages": [35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 52],
+      "review_basis": "Gazette pages 35–48 are annex tables with corrupt native text. The last page contains a general National Printing Office notice."
+    },
+    {
+      "number": "5161",
+      "year": "2024",
+      "pdf_sha256": "51e635e251ffea5231f921df0f2a52b6efa4cd4b67c96dde3bdb569239e02818",
+      "pages": [
+        {
+          "page": 28,
+          "native_fonts": ["/FHMIBN+MyriadPro-Regular", "/QIZWZR+MyriadPro-Bold", "/FHMIBN+MyriadPro-Semibold", "/QIZWZR+MyriadPro-It"],
+          "end_anchor": "ΓΕΩΡΓΙΟΣ ΦΛΩΡΙΔΗΣ"
+        }
+      ],
+      "review_basis": "Page 28 contains the end of Article 49, Article 50 and the signed publication order. The printer’s address follows the final minister’s signature."
+    },
+    {
+      "number": "5165",
+      "year": "2024",
+      "pdf_sha256": "199c761ca6ec834fa2a4e96a28fa5b105b9ee8a1bfed37788572d45497f7ab40",
+      "review_basis": "Rendered Gazette pages show the articles and signed publication order in Myriad fonts. The overlapping embedded budget tables are available in the original PDF.",
+      "pages": [
+        {
+          "page": 1,
+          "native_fonts": [
+            "/QLHHNX+MyriadPro-Semibold",
+            "/QLHHNX+MyriadPro-Regular"
+          ],
+          "replacements": [
+            {
+              "before": "οικονομι -\nκού",
+              "after": "οικονομικού"
+            }
+          ],
+          "end_anchor": "ακολούθως:"
+        },
+        {
+          "page": 2,
+          "native_fonts": [
+            "/QLHHNX+MyriadPro-Semibold",
+            "/QLHHNX+MyriadPro-Regular",
+            "/QOGCNX+MyriadPro-Bold",
+            "/QOGCNX+MyriadPro-It"
+          ],
+          "replacements": [
+            {
+              "before": "ακολούθως:Παραγγέλλομε",
+              "after": "ακολούθως:\n\nΠαραγγέλλομε"
+            },
+            {
+              "before": "ΣΑΚΕΛΛΑΡΟΠΟΥ ΛΟΥ",
+              "after": "ΣΑΚΕΛΛΑΡΟΠΟΥΛΟΥ"
+            },
+            {
+              "before": "ΦΛΩΡΙΔΗΣΚαποδιστρίου",
+              "after": "ΦΛΩΡΙΔΗΣ\nΚαποδιστρίου"
+            }
+          ],
+          "end_anchor": "ΓΕΩΡΓΙΟΣ ΦΛΩΡΙΔΗΣ"
+        }
+      ]
+    },
+    {
+      "number": "5166",
+      "year": "2024",
+      "pdf_sha256": "54f3343f27020b3739aa69985e95f7d8b2e25199389118bac202079e69470735",
+      "review_basis": "The rendered annex has a separate descriptive title and a first row for the column headings.",
+      "pages": [
+        {
+          "page": 29,
+          "native_fonts": [
+            "/YBBVPW+MyriadPro-Regular"
+          ],
+          "replacements": [
+            {
+              "before": "προξενικές ΑρχέςΑ/Α",
+              "after": "προξενικές Αρχές\nΑ/Α"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5167",
+      "year": "2024",
+      "pdf_sha256": "78207949e9ab130b5c4e0856a8280db708a762e80a1e01b02627fdfc57e5a89e",
+      "review_basis": "Rendered pages 27–32 contain the annex to Article 3. The embedded annex fonts do not extract as searchable Greek.",
+      "exclude_pages": [27, 28, 29, 30, 31, 32]
+    },
+    {
+      "number": "5187",
+      "year": "2025",
+      "pdf_sha256": "e04a20571fa1615ff4f55b1a39fa046b539d922843159c5e8efd7c1c0e523e4f",
+      "review_basis": "Gazette page 6 shows the graphic between Article 4 paragraphs 3 and 4. The visible body uses Myriad, and removing the embedded graphic layer leaves the exact text on both sides.",
+      "pages": [
+        {
+          "page": 6,
+          "native_fonts": ["/CKKQLU+MyriadPro-Regular", "/CKKQLU+MyriadPro-Semibold"],
+          "replacements": [
+            {
+              "before": "αποτυπώνεται ως ακολούθως:4.",
+              "after": "αποτυπώνεται ως ακολούθως:\n4."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5202",
+      "year": "2025",
+      "pdf_sha256": "c9f1c1ac6f1e6fd8da53610a6984eaa79ab25185b936cb9ba73e3215bec4b590",
+      "review_basis": "The Gazette rendering confirms the text before item (i) on page 7 and the printed whitespace in the final passage on page 8.",
+      "pages": [
+        {
+          "page": 7,
+          "native_fonts": ["/PZMKJU+Calibri-Bold", "/ZBKSTA+Calibri", "/ZBKSTA+Calibri-Bold", "/JYIVDG+Calibri"],
+          "replacements": [
+            {
+              "before": "ɲɲͿ\u0003ɳʅʐʆɲʎ\u0003ʃɲɿ\u0003ɸɽʆɿʃɼʎ\u0003ɲʍʔɳʄɸɿɲʎ͕\u0003ʍʐʅʋɸʌɿʄɲʅɴɲʆʉʅɹʆʘʆ\u0003ʏʘʆ͗",
+              "after": "αα) άμυνας και εθνικής ασφάλειας, συμπεριλαμβανομένων των:\n"
+            }
+          ]
+        },
+        {
+          "page": 8,
+          "native_fonts": ["/JYIVDG+Calibri"],
+          "replacements": [
+            {
+              "before": "\u0003-\u0003\u0003",
+              "after": " - "
+            },
+            {
+              "before": "\u0003εκατό",
+              "after": " εκατό"
+            },
+            {
+              "before": ",\u0003\n",
+              "after": ",\n"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5209",
+      "year": "2025",
+      "pdf_sha256": "2ae6d4b3e09f5a25090cdf20ceba5afe98f596ac618777d9b9dbcc232ca4d51b",
+      "review_basis": "Gazette PDF page 29 contains only the speed table. The 17 vehicle rows are visually transcribed in order. Pages 88–137 contain the illustrated sign annex.",
+      "pages": [
+        {
+          "page": 29,
+          "native_fonts": [],
+          "insertions": [
+            {
+              "before": "END",
+              "text": "Κατηγορία Οχήματος | Αυτοκινητόδρομοι | Οδοί ταχείας κυκλοφορίας | Άλλο οδικό Δίκτυο\nΕπιβατηγό | 130 | 110 | 90\nΕπιβατηγό με ελαφρό ρυμουλκούμενο | 100 | 90 | 80\nΕπιβατηγό με ρυμουλκούμενο | 90 | 80 | 80\nΛεωφορεία | 100 | 90 | 80\nΛεωφορεία με ελαφρό ρυμουλκούμενο | 80 | 80 | 80\nΑρθρωτά λεωφορεία | 70 | 70 | 70\nΔιώροφα λεωφορεία | 80 | 80 | 70\nΛεωφορεία μεταφοράς μαθητών | 80 | 80 | 60\nΦορτηγά αυτοκίνητα επιτρεπόμενου μεγίστου βάρους μέχρι 3.500 χλγ. | 100 | 90 | 80\nΦορτηγά αυτοκίνητα επιτρεπόμενου μεγίστου βάρους μέχρι 3.500 χλγ. με ελαφρό ρυμουλκούμενο | 85 | 85 | 80\nΦορτηγά αυτοκίνητα επιτρεπόμενου μεγίστου βάρους μέχρι 3.500 χλγ. με ρυμουλκούμενο | 80 | 80 | 70\nΦορτηγά αυτοκίνητα επιτρεπόμενου μεγίστου βάρους μεγαλύτερου των 3.500 χλγ. | 85 | 80 | 80\nΦορτηγά αυτοκίνητα επιτρεπόμενου μεγίστου βάρους μεγαλύτερου των 3.500 χλγ. με ελαφρό ρυμουλκούμενο ή ρυμουλκούμενο | 80 | 70 | 70\nΣυνδυασμός φορτηγών | 80 | 70 | 70\nΜοτοσικλέτες πάνω από 125 κ.ε. | 130 | 110 | 90\nΜοτοσικλέτες μέχρι 125 κ.ε. | 80 | 80 | 70\nΜοτοσικλέτες με καλάθι | 70 | 70 | 60"
+            }
+          ]
+        }
+      ],
+      "exclude_pages": [88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 139]
+    },
+    {
       "number": "5221",
       "year": "2025",
       "pdf_sha256": "d8191152d2a2dfc144b6625c32d3870202ffdfe17b9c619f29a60ea82958d563",

@@ -50,7 +50,7 @@
    const target=id.match(/:article:([^:]+)(?::paragraph:([^:]+))?$/u);
    const primary=id.match(/:paragraph:([^:]+)$/u);
    const body=id.match(/:body:([^:]+)(?::paragraph:([^:]+))?$/u);
-   if(target){const scope=id.match(/:code:([^:]+):article:/u);params.set('article',scope?'code-'+target[1]:target[1]);if(target[2])params.set('paragraph',target[2]);}
+   if(target){const scope=id.match(/:(code|agreement):[^:]+:article:/u);params.set('article',scope?scope[1]+'-'+target[1]:target[1]);if(target[2])params.set('paragraph',target[2]);}
    else if(body){params.set('article',body[1]);if(body[2])params.set('paragraph',body[2]);}
    else if(primary)params.set('provision',primary[1]);
    else params.set('unit',id);

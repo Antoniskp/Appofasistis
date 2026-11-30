@@ -1,0 +1,91 @@
+# Add laws to LawDB with your AI
+
+Ask the LawDB maintainer for a missing law or a range to work on. Give this
+guide and the original ΦΕΚ PDF to your AI. Send the maintainer the resulting
+JSON and the original PDF. A chat with PDF support is enough to prepare a
+contribution.
+
+## Prompt to copy
+
+> Prepare the attached official Greek Gazette PDF for LawDB using the format
+> below. Make one downloadable `law-NUMBER-YEAR.json` file per numbered law.
+> Copy the Greek article text and printed numbering from the PDF. Keep native
+> paragraph numbers, list markers and legal citations. Record the PDF pages
+> for each article. Flag unreadable or omitted material. If the law number,
+> date, Gazette reference or official URL is uncertain, ask me to confirm it.
+
+## JSON format for the AI
+
+Use one version 1 object per numbered law from ΦΕΚ series Α. Keep law and
+Gazette numbers as strings. They identify different things. Use the printed
+publication date in `YYYY-MM-DD` format. For `source_url`, use the official
+address for the PDF you read. Supply the original PDF page count and use
+one-based physical PDF page numbers throughout. Preserve each article label,
+including words such as `Άρθρο πρώτο`. Use `"1"` as the article number for a
+printed first or sole article. Use `null` for an untitled article.
+
+Each `text` contains the article body verbatim. Keep line breaks that mark
+paragraphs or lists. In `source_pages`, list the pages the article actually
+covers in ascending order. For a law that shares a Gazette issue with other
+acts, include only that law’s provisions. Keep annexes, maps and other material
+in the original PDF and identify omitted material in the coverage note. If the
+AI can extract only part of an article, omit that article and identify it in
+the coverage note. Use `"articles"` when every numbered article was
+transcribed. Use `"excerpt"` when any are missing and explain the gaps in
+`coverage_note`. Keep summaries and legal analysis outside the JSON.
+
+The following is a format example. Replace every value with evidence from
+the attached PDF before submitting.
+
+```json
+{
+  "version": 1,
+  "number": "5265",
+  "year": "2026",
+  "title": "<Τίτλος όπως δημοσιεύτηκε στο ΦΕΚ>",
+  "published_at": "2026-01-10",
+  "fek_number": "3",
+  "source_url": "https://api.et.gr/apiLAW/1/2026/5265/pdf",
+  "page_count": 184,
+  "coverage": "excerpt",
+  "coverage_note": "<Εξηγήστε ποια άρθρα ή σελίδες δεν μεταγράφηκαν>",
+  "sections": [
+    {
+      "number": "1",
+      "label": "Άρθρο 1",
+      "title": null,
+      "text": "<Ακριβές κείμενο του άρθρου>",
+      "source_pages": [1, 2]
+    }
+  ]
+}
+```
+
+For an entire issue PDF, use
+`https://api.et.gr/apiFEK/1/YEAR/ISSUE/pdf`. Check the number against the
+[official Gazette catalogue](https://search.et.gr/el/simple-search/).
+
+## Review and import
+
+Run the command below from the repo with Node.js dependencies installed.
+It checks the file format, identity fields and declared page ranges and prints
+the law ID and PDF checksum. This step works with the local database offline.
+
+```powershell
+npm run laws:contribution -- path/to/law.json path/to/official.pdf
+```
+
+Confirm the original PDF matches the official source and compare the metadata,
+headings and transcription with the page images. Check the Gazette index for
+existing coverage. Then start LawDB and run the same command with `--apply`.
+
+```powershell
+npm run laws:contribution -- path/to/law.json path/to/official.pdf --apply
+```
+
+The importer adds missing source text to LawDB, including laws that have only
+Parliament metadata. It saves the original PDF and uses the existing graph
+builder for article, paragraph and citation links. A law with source text or
+a scan already on record goes through correction review. Historical acts and
+incorporated codes have their own import workflows.
+[Historical sources](HISTORICAL_ORIGINS.md) · [Recent laws](RECENT_LAWS_2026.md)

@@ -2,6 +2,1626 @@
   "schema_version": 1,
   "entries": [
     {
+      "number": "5150",
+      "year": "2024",
+      "pdf_sha256": "16d879e61ae3c6ae18042a40ba1d711816feac1c83b08d9de319533986fb0784",
+      "native_pages": [1, 13],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση της υπ’ αριθ. 79-1 Απόφασης\nτου Συμβουλίου Διοικητών του Διεθνούς\nΝομισματικού Ταμείου της 15ης Δεκεμβρίου\n2023 σχετικά με τη Δέκατη Έκτη Αναθεώρηση\nτων Μεριδίων Συμμετοχής και του πίνακα για\nτη μείωση των Νέων Διευθετήσεων Δανεισμού\n",
+          "end_anchor": "ως εξής:",
+          "removed_prefix_sha256": "45d1507a9a742149a89de9a2c46db5d7cf96665efc0aac1386a2281ee06f922c",
+          "removed_suffix_sha256": "b8ed425640189293b832a871ea3a631e64e366f9b2e392a6ba42fb819f43f02b",
+          "text_sha256": "fb4317d91797c7efb17bb48e3bf7c5990e658aa956d92263a09daa8141862ad8"
+        },
+        "13": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "30c5fb920f6f6d469748c71026c6b06d6d96a7e31c3839d704122ad8da89fab8"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση της υπ’ αριθ. 79-1 Απόφασης\nτου Συμβουλίου Διοικητών του Διεθνούς\nΝομισματικού Ταμείου της 15ης Δεκεμβρίου\n2023 σχετικά με τη Δέκατη Έκτη Αναθεώρηση\nτων Μεριδίων Συμμετοχής και του πίνακα για\nτη μείωση των Νέων Διευθετήσεων Δανεισμού",
+        "2": "Δήλωση συναίνεσης του Υπουργού Εθνικής\nΟικονομίας και Οικονομικών προς το Διεθνές\nΝομισματικό Ταμείο για την αύξηση του\nμεριδίου συμμετοχής και τη μείωση των Νέων\nΔιευθετήσεων Δανεισμού",
+        "3": "Διατάξεις εφαρμογής",
+        "4": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 13
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 13
+        },
+        {
+          "number": "4",
+          "label": "Άρθρο τέταρτο",
+          "page": 13
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      "coverage_note": "Η κυρούμενη απόφαση και οι πίνακες των μεριδίων και των πιστωτικών ρυθμίσεων διατίθενται στο πρωτότυπο PDF.",
+      "review_basis": "The rendered first and closing pages show four legislative articles. The English and Greek decision and schedules are between Article One and Article Two."
+    },
+    {
+      "number": "5152",
+      "year": "2024",
+      "pdf_sha256": "7f16df704e97d0ea5f224593e59281965373bd1a69b69bd1102495b663269ef3",
+      "native_pages": [1, 15],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Μνημονίου Κατανόησης\n",
+          "end_anchor": "έχει ως εξής:",
+          "removed_prefix_sha256": "74b9e278e995dd74079d7dae004c8d8c27bb2946b21d1aa63d8695d27eabb679",
+          "removed_suffix_sha256": "480049e2459d4d8d6e16aae69f171336868302195eaa4eda6b7055a5e166b74d",
+          "text_sha256": "0d0840f64531198ec04fc76f2a10c90b5c91c767cf2fad7b4c21893cfdcc6758"
+        },
+        "15": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "7a4d99367a29200d7d1d868f79852d9cff469dd6459bc368b724745c8cfb1fe6"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Μνημονίου Κατανόησης",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 15
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+      "coverage_note": "Το υπογεγραμμένο Μνημόνιο Κατανόησης διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "The rendered pages show two legislative articles surrounding the signed Greek and English Memorandum of Understanding."
+    },
+    {
+      "number": "5153",
+      "year": "2024",
+      "pdf_sha256": "57ea864be245cf6e59ac03ecffd4c0d680be5d60863e0739929ea2011781c28a",
+      "native_pages": [1, 23],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Συμφωνίας\n",
+          "end_anchor": "έχει ως εξής:",
+          "removed_prefix_sha256": "f2ab68bff8385a96a10dfc101c5173073c7717e0c569333b370ee997761db1a5",
+          "removed_suffix_sha256": "d4f97d120f46b5debf2147c802bf20c8f7e59880af70f69afb79fb15ca42c505",
+          "text_sha256": "ac1e388fa517c9f00abc767141da324ea085ff2c5a08478865b5c72650751588"
+        },
+        "23": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "27ea020bb058f1332ca68a4f5f99a6d9a4c623b7f8998dafe8851a10124d5155"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Συμφωνίας",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 23
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22],
+      "coverage_note": "Η υπογεγραμμένη Συμφωνία Πολιτιστικής Συνεργασίας διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "The two legislative articles surround the signed Greek and English agreement on pages 2–22."
+    },
+    {
+      "number": "5154",
+      "year": "2024",
+      "pdf_sha256": "11bb4da5122fb423adc239832534976a3fa6b96b6c46494f347efebf43dce77c",
+      "native_pages": [1, 86],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Συμφωνίας\n",
+          "end_anchor": "έχουν ως εξής:",
+          "removed_prefix_sha256": "adc77abfbc3dd48acd98fcdc8829e2449a18cfdd86d30d4148196182b274846d",
+          "removed_suffix_sha256": "c71f83fae7967e192df741ad2826504701fe56b6a8358ad230b47cda195d2484",
+          "text_sha256": "cd62e0497425416362d06416dc194cbf26ff9b31af21a1325bc20ec4349f94b5"
+        },
+        "86": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "5578299b66487a694b7d0550b256fa168d694e7ebef5d9ffe4e9d77586df013c"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Συμφωνίας",
+        "2": "Εκπροσώπηση της Ελλάδας\nστη διοίκηση του Προγράμματος",
+        "3": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 86
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 86
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85],
+      "coverage_note": "Η κυρούμενη συμφωνία και τα παραρτήματά της διατίθενται στο πρωτότυπο PDF.",
+      "review_basis": "The rendered Gazette starts with one ratification article and ends with two more legislative articles on page 86. English and Greek copies of the agreement and annexes appear in between."
+    },
+    {
+      "number": "5155",
+      "year": "2024",
+      "pdf_sha256": "fab05e1f4115fb45ca3dc8900a50383feffd480f930635458ad15daa1fbcf3a8",
+      "native_pages": [1, 6],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο Μόνο\nΚυρώνεται",
+          "end_anchor": "ως ακολούθως:",
+          "removed_prefix_sha256": "09d8867d945140f908b2fda26f0008ef21a8d4f957767854320b29963e93e144",
+          "removed_suffix_sha256": "d1019094a3cff3f00885f6866a8aa52385eac936308daa78a4af6a15a8902abe",
+          "text_sha256": "b957ee777b9d8f5762be0cbc6c48811760953325b4da3d2b2e99791aa528ac15"
+        },
+        "6": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "afb50935eb5b68a6eccb8e294e12b22f53518745157475b2215231319c9d2163"
+        }
+      },
+      "primary_titles": {
+        "1": null
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο Μόνο",
+          "page": 1
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5],
+      "coverage_note": "Οι πίνακες του Απολογισμού Εσόδων και Εξόδων διατίθενται στο πρωτότυπο PDF.",
+      "review_basis": "The Gazette contains a single untitled legislative article and tables on pages 2–5 before the closing signatures.",
+      "text_coverage": "articles_with_pdf_only_supplements"
+    },
+    {
+      "number": "5156",
+      "year": "2024",
+      "pdf_sha256": "4bf94977db953c19e0b268d6f4420fecabafda90942b454e05ccd084b6fdd304",
+      "native_pages": [1, 94],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "9b09640e741b02c66dda944e37318ef4eb48019fdffa66ece0eb17a3120d543a"
+        },
+        "94": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "5af55bd4a596af4f583f20d2869886f63c5bfc8b93599fc17ac0c24c2495d57f"
+        }
+      },
+      "primary_titles": {
+        "1": null
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο Μόνο",
+          "page": 1
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93],
+      "coverage_note": "Ο ισολογισμός και οι λοιπές χρηματοοικονομικές καταστάσεις διατίθενται στο πρωτότυπο PDF.",
+      "review_basis": "The rendered first page shows a single untitled article. The financial statements follow it, with the publication order and signatures on page 94.",
+      "geometry_regions": {
+        "1": [
+          [
+            178,
+            375,
+            460,
+            432
+          ]
+        ],
+        "94": [
+          [
+            0,
+            90,
+            595.276,
+            324
+          ]
+        ]
+      },
+      "text_coverage": "articles_with_pdf_only_supplements"
+    },
+    {
+      "number": "5158",
+      "year": "2024",
+      "pdf_sha256": "d643191b353a2c5e069a24bab80e06d74dd6dcdf2c507b8316dbd334f39890b4",
+      "native_pages": [1, 9, 10],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση της Σύμβασης τροποποίησης",
+          "end_anchor": "ας έχει ως ακολούθως:",
+          "removed_prefix_sha256": "eb0dff6c6a9df007eff619dcd03144e7588f50c635bbae982af7e79fe3cce12d",
+          "removed_suffix_sha256": "d81abcabbff741293c885a528b08ba335f6cc1a8425aa73f369a4966fdf78af4",
+          "text_sha256": "924cd68b853b663bafb4eb4f5ef4a3b1e2ba9e6065a175f730efdafdf09affd5"
+        },
+        "9": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "bebf7ccb87c828ebf219b0a73ee0dcf9e6e3a7950c7ad64bd4881c441e3bbaf6"
+        },
+        "10": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "30862d4132a6ba842f858e1c39afaa83ea3560c9ce4883fc3c6a68228dbeb0c3"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση της Σύμβασης τροποποίησης",
+        "2": "Μετονομασία του νομικού προσώπου\nιδιωτικού δικαίου με την επωνυμία «ΩΝΑΣΕΙΟ\nΚΑΡΔΙΟΧΕΙΡΟΥΡΓΙΚΟ ΚΕΝΤΡΟ» σε «ΩΝΑΣΕΙΟ\nΝΟΣΟΚΟΜΕΙΟ» - Τροποποίηση παρ. 1 άρθρου 3\nν. 2012/1992",
+        "3": "Απαλλαγή από φόρο προστιθέμενης αξίας\nκάθε δωρεάς του Κοινωφελούς Ιδρύματος\nΑΛΕΞΑΝΔΡΟΣ Σ. ΩΝΑΣΗΣ (το «Ίδρυμα») ή\nτου φορέα υλοποίησης της δωρεάς προς\nτο ΩΝΑΣΕΙΟ ΝΟΣΟΚΟΜΕΙΟ - Τροποποίηση\nάρθρου 14 ν. 2012/1992",
+        "4": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 9
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 9
+        },
+        {
+          "number": "4",
+          "label": "Άρθρο τέταρτο",
+          "page": 9
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8],
+      "coverage_note": "Η κυρούμενη σύμβαση διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "The Gazette images show the first article before the signed agreement, three subsequent articles on page 9, and the publication order on page 10."
+    },
+    {
+      "number": "5159",
+      "year": "2024",
+      "pdf_sha256": "68dc4314c90a17eac6f63c1efeb11f90c06834a2a6d6b53c0a6e3c55fd91a427",
+      "native_pages": [1, 13],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Συμφωνίας",
+          "end_anchor": "έχει ως εξής:",
+          "removed_prefix_sha256": "46a7aedc0014959c28d525283d6ac1e047f95f0d561cb01d7d3d44dfdfff9db3",
+          "removed_suffix_sha256": "ec134d0fc02875bd7a3a10478a2a8c18cce3d8e8e0a060fc2ed16107d78b6569",
+          "text_sha256": "c61ba49467699f240b4f9edde70251cf35915765e3e79430791083c9fd0e84c4"
+        },
+        "13": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "bcaaeee7eac8d356b82b9b14f1a530541b5838f75bf4fd82ab914b48fbce1fcd"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Συμφωνίας",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 13
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      "coverage_note": "Η κυρούμενη Συμφωνία Πολιτιστικής Συνεργασίας διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "The Gazette images confirm the Greek-language signed agreement on pages 2–12, between the ratifying and commencement articles."
+    },
+    {
+      "number": "5168",
+      "year": "2025",
+      "pdf_sha256": "db12164ed636b0c62e0ec5773e6a9c4565d7cdceedc75df7d545405a98f989e9",
+      "native_pages": [1, 108],
+      "geometry_regions": {
+        "1": [
+          [
+            300,
+            369,
+            595.276,
+            504
+          ]
+        ],
+        "108": [
+          [
+            0,
+            90,
+            595.276,
+            451
+          ]
+        ]
+      },
+      "native_page_rules": {
+        "1": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "edd5104d6000ce5ffad133d28fad521fc46df364a81d4f0d27db06e6dcf818b6"
+        },
+        "108": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "e19b9396e2bbb98d9c760b89f92d2779a072f45454c11b7cef2ca6eb6485bc8d"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση της Σύμβασης",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 108
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107],
+      "coverage_note": "Η κυρούμενη σύμβαση και το παράρτημά της διατίθενται στο πρωτότυπο PDF.",
+      "review_basis": "Rendered Gazette pages show the first article in the right column and the second article and signatures on the closing page. The agreement and its annex are retained in the original PDF."
+    },
+    {
+      "number": "5169",
+      "year": "2025",
+      "pdf_sha256": "228a07f892a196f17e47ab992cf75d3c10c8c38688896f68ea72a04d4aca92c4",
+      "native_pages": [2, 48, 68, 69],
+      "geometry_regions": {
+        "2": [
+          [300, 269, 539, 525]
+        ],
+        "48": [
+          [50, 87, 294, 185],
+          [300, 87, 542, 185]
+        ],
+        "68": [
+          [50, 87, 294, 563],
+          [300, 87, 542, 563]
+        ],
+        "69": [
+          [50, 87, 550, 435]
+        ]
+      },
+      "native_page_rules": {
+        "2": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "0841efd3fbb2032911aa4ed1f8e5cfe375eb6376f41a8856b355cb6dd44bf890"
+        },
+        "48": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "d8a5f2310969ac4b2c13b0b734ecc2451b6ccd474cbbb30f1febd3a4dc10a0c8"
+        },
+        "68": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "9ac2b512cbaf42265f88d95b755ccb28c4928815aa10ed460832482b968895d5"
+        },
+        "69": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "7a6b7141d868e382d756d365c06c5fe30b08d93d73faa35ceef848de79dea801"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 2
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 48
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 68
+        },
+        {
+          "number": "4",
+          "label": "Άρθρο τέταρτο",
+          "page": 68
+        },
+        {
+          "number": "5",
+          "label": "Άρθρο πέμπτο",
+          "page": 68
+        }
+      ],
+      "primary_titles": {
+        "1": "Κύρωση Τροποποιητικού Πρωτοκόλλου της\nΣύμβασης του Συμβουλίου της Ευρώπης\nγια την προστασία του ατόμου από την\nαυτοματοποιημένη επεξεργασία δεδομένων\nπροσωπικού χαρακτήρα",
+        "2": "Κωδικοποίηση της Σύμβασης του Συμβουλίου\nτης Ευρώπης για την προστασία του ατόμου\nαπό την αυτοματοποιημένη επεξεργασία\nδεδομένων προσωπικού χαρακτήρα",
+        "4": "Ανάλογη και συμπληρωματική εφαρμογή\nδιατάξεων"
+      },
+      "pdf_only_pages": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67],
+      "coverage_note": "Περιλαμβάνονται τα πέντε άρθρα του νόμου και τα 40 άρθρα του Τροποποιητικού Πρωτοκόλλου στην ελληνική μετάφραση. Το πρωτότυπο κείμενο, το προοίμιο και το προσάρτημα του Πρωτοκόλλου, καθώς και η κωδικοποιημένη Σύμβαση, διατίθενται στο ΦΕΚ.",
+      "review_basis": "The Gazette rendering verifies the article boundaries. Tight separate column crops retain the headings and body without interleaving columns, and their extracted text is checksum verified."
+    },
+    {
+      "number": "5171",
+      "year": "2025",
+      "pdf_sha256": "376ec45477f59ba00425e3ca789b9a7d0062ea88540b5b9621a7f1384d40dfd6",
+      "native_pages": [1, 10],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "ελληνική, έχουν\nως εξής:",
+          "removed_prefix_sha256": "eee3b666d90057f4de945212c254dab4af37dfd70e8eeddabbd744056130a8b3",
+          "removed_suffix_sha256": "1ffc94bcf74e1754760fec3d5004c5382b0c1f9f0b9d89f1ed6c2c2d87115d6a",
+          "text_sha256": "ae36215a26ca7f474aa6b3fe6b0208845eaeb863bd2df2eb24478868b6946530"
+        },
+        "10": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "574fe3200ad63fd45bb860d8ce61326cffc7a64e7bf0b5e84b67a6c59e3552ad"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 10
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9],
+      "coverage_note": "Οι κυρούμενες αποφάσεις διατίθενται στις σελίδες 2–9 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, the agreement boundary and the publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5174",
+      "year": "2025",
+      "pdf_sha256": "4f0a13dd1740fcfc626082f6a4bb8ea22866d9f505e90b4003293ff26e9872fb",
+      "native_pages": [2, 32, 33],
+      "native_page_rules": {
+        "2": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "το κείμενο των οποίων έχει ως εξής:",
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "07a9cca7013b8c0898ac2b894de6f6da4d7fba880defa11f247b6446e6b36ba8"
+        },
+        "32": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "0f9487db6cd966c98489c01947ac00a38900ee10f2c6c647c3c5ee5c38a6c89c"
+        },
+        "33": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "24ce5fd59391488eb0625a428613875ee9f567a8f78cfeeec8ac686b90d490a2"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 2
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 32
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 32
+        },
+        {
+          "number": "4",
+          "label": "Άρθρο τέταρτο",
+          "page": 32
+        },
+        {
+          "number": "5",
+          "label": "Άρθρο πέμπτο",
+          "page": 32
+        },
+        {
+          "number": "6",
+          "label": "Άρθρο έκτο",
+          "page": 33
+        }
+      ],
+      "pdf_only_pages": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+      "coverage_note": "Η κυρούμενη σύμβαση δωρεάς και τα παραρτήματά της διατίθενται στις σελίδες 3–31 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, the agreement boundary and the publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5175",
+      "year": "2025",
+      "pdf_sha256": "bf404515b8cf1e60c6534452893ca3c43f5a374c96da161ee51651d0b1aa6efc",
+      "native_pages": [1, 32],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "στην ελληνική γλώσσα έχουν ως εξής:",
+          "removed_prefix_sha256": "8f37988bd0e6634c3dc9b9eb6cda5b4a2d3b0ba60bb38b5fe7d4797f2e724061",
+          "removed_suffix_sha256": "3e965cfcd2d81c26e0d155d576ac726ad79cd8ceade64e203c08e4578eeb569d",
+          "text_sha256": "9a8f93b76a80678c4e86d07eec0339bb396aa4e21affe2a5c8185e00a9d4fce2"
+        },
+        "32": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "39da7110b20c42a1fcbfc36a201dc8b9fda840601559d2e088acdd0e78fabb77",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "a694c1fe2620003b1c3557e3f996ede9d0fdec95f29a9ab600d9c6420e13890e"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 32
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+      "coverage_note": "Η κυρούμενη συμφωνία και οι πίνακες αντιστοιχίας διατίθενται στις σελίδες 2–31 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, the agreement boundary and the publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5180",
+      "year": "2025",
+      "pdf_sha256": "284954726b784ffbcf192f472f080014747a1ca3fa0f95fc4448bef75a7df9dc",
+      "native_pages": [1, 20],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "των οποίων έχει ως εξής:",
+          "removed_prefix_sha256": "211a6db150193c614f567a0d4dafaf9256f8d576f4d35e0857f49783f9cf2f3e",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "171830ed564c2c6accf35f70ccd2035222af84a82aea7573ccb404c335d6e358"
+        },
+        "20": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "dc930fd9bf475409cb46caa553c6f8495065bb0ce3fc55d4333a321d53fe4177"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 20
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+      "coverage_note": "Η κυρούμενη συμφωνία και τα παραρτήματά της διατίθενται στις σελίδες 2–19 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, agreement boundaries and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5181",
+      "year": "2025",
+      "pdf_sha256": "a9b30ca008175f8750e8add4fb393211d04669f88e96d1488c24cc1e3c8695df",
+      "native_pages": [1, 25],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "των οποίων έχει ως εξής:",
+          "removed_prefix_sha256": "f406bfdaf55f04d3d891e51d28c5bb72ab65cf686c36bc426abe5ed3c16a55e1",
+          "removed_suffix_sha256": "d02b4319526935011442fa3743fc08adb5209fda516c62fae8e802b6d3e4f6d0",
+          "text_sha256": "fc37590495b43576f09cfc948f139ed0e3d0f84016156a71a5918ddffa5a5544"
+        },
+        "25": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "8645a9f07155900d58aba0beab5b11f46d17ca6d38de24ad58e9cf9b83b92271"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 25
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+      "coverage_note": "Η κυρούμενη συμφωνία και τα παραρτήματά της διατίθενται στις σελίδες 2–24 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, agreement boundaries and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5182",
+      "year": "2025",
+      "pdf_sha256": "ea252a4a585f7cd19fde48b7ede4b9ff53a05ad36aef95166207d5cb94586f92",
+      "native_pages": [1, 16],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα,\nέχει ως εξής:",
+          "removed_prefix_sha256": "73f02f1588db7189b91b9b279ed731dca45961cecf5b9e84ee495668cc483a53",
+          "removed_suffix_sha256": "4b8b02b3df3a0112000f87e064e45b528981e93300c897bafcc0b40cbf594b15",
+          "text_sha256": "b569e38d34655f92ee3f1ab75355849c71c49bcff54a5a506772f5638dd1787a"
+        },
+        "16": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "51d24d0667cbcdf1dbfb93961e4603d359591035b178bb18d98fb0e39b91e1aa"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 16
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      "coverage_note": "Η κυρούμενη συμφωνία διατίθεται στις σελίδες 2–15 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, agreement boundaries and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5177",
+      "year": "2025",
+      "pdf_sha256": "8736413377f5686f0ac106020ba26a31e7e875e0999943cc1f420d42475f3787",
+      "native_pages": [2, 32, 71],
+      "native_page_rules": {
+        "2": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "σίας, καθώς και σε λοιπούς φόρους.",
+          "removed_prefix_sha256": "10a4deb7b70662fcb0e230964b93dd2119777936cb4325c0622ae8a024bd1200",
+          "removed_suffix_sha256": "0d30758d40f6c919c3f4f85cffd85ac72ef1176ea576102432f296ec87a1c682",
+          "text_sha256": "96ff7a42735c5d0efdb57b72970191808da192c09beabf1af55e821eda258098"
+        },
+        "32": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "a69916ca7bdd77f156f7c68eba544beb024597f0c9bca054070815117944177c",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "dd4167a75c5608c7f6d68f6034956ce2a4068818c6fd4d88775cfec3be053b2a"
+        },
+        "71": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "9c02d628ab0e6026ca3134f04f0080dc3e781c79d1c6c5c5adb104fa4718c43c"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Κώδικα εμμέσων φόρων επί των\nσυναλλαγών του πεδίου εφαρμογής του\nΚώδικα Φορολογικής Διαδικασίας,\nκαθώς και λοιπών εμμέσων φόρων"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 2
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 32
+        }
+      ],
+      "pdf_only_pages": [23, 25, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70],
+      "coverage_note": "Περιλαμβάνονται τα δύο κυρωτικά άρθρα και τα 63 άρθρα του Κώδικα. Οι πίνακες των σελίδων 23 και 25 και το παράρτημα κωδικοποιητικών διατάξεων στις σελίδες 33–70 είναι διαθέσιμα στο πρωτότυπο.",
+      "review_basis": "Gazette renders verify the enacting articles, Code boundaries and the publication order."
+    },
+    {
+      "number": "5183",
+      "year": "2025",
+      "pdf_sha256": "a986276dffb1a66a4098161f5f99f767eaa248a2a3748d7db4b45c398f34a37f",
+      "native_pages": [1, 72],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "ελληνική γλώσσα, έχουν\nως εξής:",
+          "removed_prefix_sha256": "3eff7bb695377dcf94b3a1495d454d9585a00b5f15a12be2cfd4a0df14cd52d4",
+          "removed_suffix_sha256": "7d546b8a0f5344c6f6dc02ac6f002971fed13684b7df67a5b4ecfa0157db0349",
+          "text_sha256": "5351f3eaaf32ae850388e927757b7d3d4432d7833f26c972f86aacebbc047bb2"
+        },
+        "72": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "51d6cde924d5783e717873529b3fa10f86292fab1a4835b40090bafa9e85f64a"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 72
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71],
+      "coverage_note": "Το κυρούμενο μνημόνιο και τα παραρτήματά του διατίθενται στις σελίδες 2–71 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, agreement boundaries and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5185",
+      "year": "2025",
+      "pdf_sha256": "b7bcd660ad5595b80dcc4d45f7d165c73b74f287cac36f95cf3a5c675483432e",
+      "native_pages": [1, 8],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχει\nως εξής:",
+          "removed_prefix_sha256": "837aa9636610e80a0cec1cbbc04bdf4ae30f700a0c9c04f3e173771ec016c26d",
+          "removed_suffix_sha256": "28f211ff348c324bdfcaabb848f37d3a449f5ddf1de8da052ff6860be3bae77c",
+          "text_sha256": "1e031d2cf272b975ccf9cfea7d00fcb45add8788deaf91b259a9a337f197eacb"
+        },
+        "8": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "d62b6a556ef830b5a65aa3dc1ac825477068d7e91e226fc5590d80b0e41c7753"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 8
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7],
+      "coverage_note": "Η κυρούμενη συμφωνία διατίθεται στις σελίδες 2–7 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, agreement boundaries and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5186",
+      "year": "2025",
+      "pdf_sha256": "b6e98b2d1ee49cc6550823ced4307dc7c924ef97ffb7ea793cbeeaea02bd07ad",
+      "native_pages": [1, 11],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχει ως εξής:",
+          "removed_prefix_sha256": "ad32c43d992d3c3a6b7006989d76bbc5d088016daa80960cbc03867ac62c2102",
+          "removed_suffix_sha256": "004bf4ad577dc98912bfd898cbbab9f916b2cee37d75295b61ddba4dfadbfe05",
+          "text_sha256": "a4a251e2140f5d018b6d376277d4005446605f1cb1acbfc1778e2fd5f9779004"
+        },
+        "11": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "cf2664d27014eb38f7548883fed2e70e1d9393d57349519cb7dd2fad10b5f739"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 11
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10],
+      "coverage_note": "Η κυρούμενη συμφωνία διατίθεται στις σελίδες 2–10 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, agreement boundaries and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5189",
+      "year": "2025",
+      "pdf_sha256": "549d10b8426c53b3d8c36c9a5182ca59fe10e3d8996f537877bb2ebc2aaa373d",
+      "native_pages": [1, 8],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχει ως εξής:",
+          "removed_prefix_sha256": "dfe9d78defcae8ccc8c28ad21830235adfc57644a9d116065f672d9de7b9ae80",
+          "removed_suffix_sha256": "baade72f7b3f06e3defab898c8c02d1579bd2256f2b69f0dabccc04c87d1fbe6",
+          "text_sha256": "c1d5363db78e440254b2014c9cf46b2f73f16c26ad5359b388012452ab32c997"
+        },
+        "8": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "43463b42ca356cfa5a50a566ff50ca90be046ead3813eb12489a983195b8e490"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 8
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7],
+      "coverage_note": "Το κυρούμενο μνημόνιο διατίθεται στις σελίδες 2–7 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, agreement boundaries and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5190",
+      "year": "2025",
+      "pdf_sha256": "0ba97bada2fc5cb843e8ee4e587d8e0ebe501971a3563c93f56906764faed420",
+      "native_pages": [1, 8],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχει ως εξής:",
+          "removed_prefix_sha256": "b5e00b00d721b8a8f5210905220fca648f2e4b457deb0c7d34360d4e8a017247",
+          "removed_suffix_sha256": "9506ee3999d85dce9c793361ca1a711fac7328b29947624da4e953c096c6c150",
+          "text_sha256": "e32a91e743f140830607c887b40b98ebe07d52f71f76c14ca6cd4a22fd3ac233"
+        },
+        "8": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "c3f8a20357b4e865562cb035a311e34bada092de2f883a3cd3cb9fe1fc6b4c3a"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 8
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7],
+      "coverage_note": "Η κυρούμενη συμφωνία διατίθεται στις σελίδες 2–7 του πρωτοτύπου.",
+      "review_basis": "The Gazette rendering verifies the enacting articles and separates the ratified material and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5191",
+      "year": "2025",
+      "pdf_sha256": "c2293ebd9112ef1cdec10a14c57228908a4315b203dc7e5cf12f23f2df3b1393",
+      "native_pages": [1, 13],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχει ως εξής:",
+          "removed_prefix_sha256": "e3706f5d7bda8355fe013f47e0b78e6e27419e98ff38aa5f275e2c6346bfda2d",
+          "removed_suffix_sha256": "50cdf67910a3369872082be72458eb1e099a78bf47d46538c2a27e8bb2d871e9",
+          "text_sha256": "eb9a89d5924924cc30702b0a7970b5124b35a33edf48ca91b4a87fccbacd5681"
+        },
+        "13": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "9cdaaa7308d1a9a72f2f5aec6a4cdea46c78e17c85b51059a71d38b229cdc015"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 13
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      "coverage_note": "Το κυρούμενο μνημόνιο διατίθεται στις σελίδες 2–12 του πρωτοτύπου.",
+      "review_basis": "The Gazette rendering verifies the enacting articles and separates the ratified material and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5192",
+      "year": "2025",
+      "pdf_sha256": "fdc6e1c086e62c41b81684f5e769cd19eaa010015a11d931d6965471085715d6",
+      "native_pages": [1, 27],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχουν ως εξής:",
+          "removed_prefix_sha256": "aeedc41141a024848a5f3efdbb71326ae33ea849b0f712510dc2ce33c539e855",
+          "removed_suffix_sha256": "8c4afae0f9d050e9e545893a93fa96eb644e4a68df179248fec992e92801d299",
+          "text_sha256": "d9ff832433f5654719643664a82347fa0ffae187aacc0ba9c7e1dd7244577310"
+        },
+        "27": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "8a1d8a8c875ace2676085f0f39f45474894f8d4cfc760cd97792181c90acbce0"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 27
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26],
+      "coverage_note": "Η κυρούμενη συμφωνία και τα υποδείγματα αδειών διατίθενται στις σελίδες 2–26 του πρωτοτύπου.",
+      "review_basis": "The Gazette rendering verifies the enacting articles and separates the ratified material and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5196",
+      "year": "2025",
+      "pdf_sha256": "d3c881c6abe438cb4f72e3ae12037234f3b728ba437bbc2f26c7846455852aae",
+      "native_pages": [2, 113],
+      "native_page_rules": {
+        "2": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα,\nέχει ως εξής:",
+          "removed_prefix_sha256": "0c7364ea8657b218d28ae21ded30b4b89f892eb2fb8957623869039ac6fee820",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "49953d4dc05f995e86040b43984f56c514fe095d0a77f84d1b77b8d887378361"
+        },
+        "113": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "667d821858eb5ae978e3abf77ae50af41d98267b9947828a78d3198b18bd8f97"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 2
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 113
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 113
+        },
+        {
+          "number": "4",
+          "label": "Άρθρο τέταρτο",
+          "page": 113
+        }
+      ],
+      "pdf_only_pages": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112],
+      "coverage_note": "Η κυρούμενη συμφωνία διατίθεται στις σελίδες 3–112 του πρωτοτύπου.",
+      "review_basis": "The Gazette rendering verifies the enacting articles and separates the ratified material and publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5198",
+      "year": "2025",
+      "pdf_sha256": "af91dbd288c26a344c46082cecff6e6f41f429e5f4c3a6f0d57c1d6e776eb7dc",
+      "native_pages": [1, 37],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "την αγγλική γλώσσα έχει ως εξής:",
+          "removed_prefix_sha256": "94d75edeba1863109f40f2375b5a967104560f90c7970e5c36391ffa33f9973d",
+          "removed_suffix_sha256": "4c7dc1f8705d911e39fdc55cd17b6a9fccf794b0a3a5ad28c89ef784f963508c",
+          "text_sha256": "fb124c0d9fc7649143142337c9bea93cac9d6706585d398092293d1bee90a03f"
+        },
+        "37": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "7d5a92fab51040023c89dd4f3a9283c041daee6e52524c454a78d7ae073576ab"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 37
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36],
+      "coverage_note": "Η κυρούμενη συμφωνία διατίθεται στις σελίδες 2–36 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, the end of the agreement and the publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5199",
+      "year": "2025",
+      "pdf_sha256": "6355c67c053c7863f2420a7b21eca4e1785388c348c5c86423f54f90ee4e48b0",
+      "native_pages": [1, 49],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχει ως εξής:",
+          "removed_prefix_sha256": "eed3e0086d2a37e3af79fab5022c316b29a19a69b5a64b838ae35a2629f89da3",
+          "removed_suffix_sha256": "7c314d358efdef72990a781902debd373d28072fb13bf5b6558089310c23c385",
+          "text_sha256": "fa176ad9b58ab1609b5fecddd929602f66a6d24c5627cee1e9945db09f042620"
+        },
+        "49": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "6c84e17f51aa5f223ad2f3f6f19c656ebf0f134a4798f7a156b85a70f20d2629"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 49
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48],
+      "coverage_note": "Η κυρούμενη συμφωνία και ο πίνακας διαδρομών διατίθενται στις σελίδες 2–48 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, the end of the agreement and the publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5200",
+      "year": "2025",
+      "pdf_sha256": "b858664bbcafab1b759a66ee6f1c4558bdfa424d008f34651dd8843fd5dabb51",
+      "native_pages": [1, 68],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "ελληνική γλώσσα\nέχουν ως εξής:",
+          "removed_prefix_sha256": "0f9ab97bf9010d00628163c4173cf565bca3aa4616915b54e50a7cae0af454d1",
+          "removed_suffix_sha256": "b94e52bc0754e467939fd22aaed1161df5aa2615653a8836750278506c17c492",
+          "text_sha256": "28fb962289fedaa41b082fb64074024592bd7c237cf4a1d71211eb1960715ab5"
+        },
+        "68": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "f2d4139eab2f440f67514b6805899911f8cbf260aa7b3729097734a8d8aa20d0"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 68
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67],
+      "coverage_note": "Η κυρούμενη τεχνική διευθέτηση και τα παραρτήματά της διατίθενται στις σελίδες 2–67 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, the end of the agreement and the publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5201",
+      "year": "2025",
+      "pdf_sha256": "10bef6108ff80792651d0edf6c94b61d4365cecce67aa3b1423488e4dffb5856",
+      "native_pages": [1, 29],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα,\nέχει ως εξής:",
+          "removed_prefix_sha256": "cacca9d780b9dcb55fb460fc1d981b0dd3a1c216a0b4f37df2b85dfa031ab701",
+          "removed_suffix_sha256": "00df0354aa3f446b42b6c989d61bd7f6ccb59745b8dc2f99afd18456417e2e04",
+          "text_sha256": "d615695f5176593ba10cfa451db883c758d8d6fa35f244e94f945b3cfced0d24"
+        },
+        "29": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "d47146ce4c74fee98897229aa3754b81969cfea886d18adccad744e438b31042"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 29
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28],
+      "coverage_note": "Το κυρούμενο μνημόνιο διατίθεται στις σελίδες 2–28 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the enacting articles, the end of the agreement and the publication order. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5204",
+      "year": "2025",
+      "pdf_sha256": "2a09f60ec837cc5bfbf9b569646ef63d7d5ab01ae303ce0e04c9ac036e4a393a",
+      "native_pages": [2, 316, 317],
+      "native_page_rules": {
+        "2": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "το κείμενο της οποίας έχει ως εξής:",
+          "removed_prefix_sha256": "dfb56cb7a4d6dfe427ed001c24db143a0b3a63a89a06b6b7eea6764b5ceae835",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "26d3adc0b51730bfbc381c449f08d397d6a5b88a9db9cf8331717fcd51dd915e"
+        },
+        "316": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "746e7add3fea3fb9e59b7e685e3994f7bbc05760676e71f3fab1049d9008ed58",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "786388a0563dcca7822cb3b3713efe3f0790baeda8a34617a99259b3b7c00bf4"
+        },
+        "317": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "adf9712dc7b50ae6d47f5b4f790b742fcdb4d22839abcaa6619d39a86afb0eeb"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 2
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 316
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 316
+        },
+        {
+          "number": "4",
+          "label": "Άρθρο τέταρτο",
+          "page": 316
+        },
+        {
+          "number": "5",
+          "label": "Άρθρο πέμπτο",
+          "page": 316
+        },
+        {
+          "number": "6",
+          "label": "Άρθρο έκτο",
+          "page": 316
+        }
+      ],
+      "pdf_only_pages": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315],
+      "coverage_note": "Η κυρούμενη σύμβαση και τα προσαρτήματά της διατίθενται στις σελίδες 3–315 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the article headings and supplementary pages. Retained and excluded native text slices are checksum verified.",
+      "primary_titles": {
+        "3": "Καταβολή διοδίων τελών και αστικής\nποινής για τη μη καταβολή τους"
+      }
+    },
+    {
+      "number": "5205",
+      "year": "2025",
+      "pdf_sha256": "ea3ec22333cf117b8406126a9f71fbbdabc5134229313e62d50c3f9f802cef57",
+      "native_pages": [1, 10],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχει\nως εξής:",
+          "removed_prefix_sha256": "8da900c820ecf3c6a11c3ccb29ac70928abeee04fdc920804556e3256f10a361",
+          "removed_suffix_sha256": "971fb1d2303b27ad3879a7dd870de971c2b898aed925f44b4483c6d8f1ed4b10",
+          "text_sha256": "2462df8ee0d9ffc5c61e5cb93d83b912a1762c8da6aff239a58da65d1c8f53d7"
+        },
+        "10": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "b0fb8633a5ab92e87baeeaedc491f86555a729395a94e12e06a46127a3c8d87d"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 10
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9],
+      "coverage_note": "Η κυρούμενη συμφωνία διατίθεται στις σελίδες 2–9 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the article headings and supplementary pages. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5206",
+      "year": "2025",
+      "pdf_sha256": "c39cf7be51f6bbd8073b32dee5b24de401015e72fdf5aaab869db15e48ef79cc",
+      "native_pages": [1, 10],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχει ως εξής:",
+          "removed_prefix_sha256": "132a0f4d92299d479d6467c6e1d67211d202b5752ac08888ce5e00bf837bd86c",
+          "removed_suffix_sha256": "04ddb266367b4bf0e24f2d1e9b3627242f80603cb4be15c7a726941557ec3fbd",
+          "text_sha256": "4ed563026d05c23f9bcf1707a28138bed83eaad9d0808f46f2e1171edcce263e"
+        },
+        "10": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "1e97d7a495a95934cc17b75bbe8dbd44436c9dc152a46df181a4a00e8ea56ef3"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 10
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 10
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9],
+      "coverage_note": "Το κυρούμενο πρωτόκολλο διατίθεται στις σελίδες 2–9 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the article headings and supplementary pages. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5207",
+      "year": "2025",
+      "pdf_sha256": "c9627018b5f1f8a38deb032b84e3f0f985fa78db860352c376ecfd57a538fd58",
+      "native_pages": [1, 25],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχει ως εξής:",
+          "removed_prefix_sha256": "1f114fa175c2820a9c879e5d04111bb313136408038d4eb5079f94c0e7bef525",
+          "removed_suffix_sha256": "422c45fd349af9199c6b231e642d513e3d467ff2a955c7b74f242774e99ca096",
+          "text_sha256": "2a74ec014ad89c4b8d1d9f3314a07e062fb4d20c68e31284ac967b24c8d1041c"
+        },
+        "25": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "c9a1b572a08642dca3efb6987f7ab14814169feee5448ed8bda038ae1232db50"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 25
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+      "coverage_note": "Το κυρούμενο κείμενο της συμφωνίας έδρας διατίθεται στις σελίδες 2–24 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the article headings and supplementary pages. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5208",
+      "year": "2025",
+      "pdf_sha256": "38c3d0c299eeaae06224f374b870bd51a489a9960ef29f4d7ee278ae97c19c02",
+      "native_pages": [1, 26],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "γλώσσα έχει ως εξής:",
+          "removed_prefix_sha256": "e955c8eb992bac5850cf9ec9796ee075e66b3f85555a5db4e0942ad40de4c073",
+          "removed_suffix_sha256": "e0a884b99baae95761c5440417d442b0b64aaed3657313e9f0b53a56327de8d9",
+          "text_sha256": "064c8d0c3a44a15e519d6c323987f1117b46990c55d9455793f38d43bc55e8b5"
+        },
+        "26": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "42d394fd5152675a18116d16ea318414e796bed23e609e25a05ee3995e0b33d3"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 26
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
+      "coverage_note": "Το κυρούμενο κείμενο της συμφωνίας έδρας διατίθεται στις σελίδες 2–25 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the article headings and supplementary pages. Retained and excluded native text slices are checksum verified."
+    },
+    {
+      "number": "5210",
+      "year": "2025",
+      "pdf_sha256": "3e52f6ae96bf91c708c143d32b5110f2de78a435e80795cfed01d42134195b9e",
+      "native_pages": [1, 32],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "ελληνική έχουν ως εξής:",
+          "removed_prefix_sha256": "96f623d8394219ab53b68fc586d8e8d3a03fbe111a7e3df4f5d582c1a85b5921",
+          "removed_suffix_sha256": "fb2367a9afa580f53232d0a4316cb2b4a35a3f1fa50af2883f3e390e36d5df82",
+          "text_sha256": "6fc4c5f9a322b46a255ecbd5b59aa9b7635c83eba2dfe7617c3f0d4237f52d5e"
+        },
+        "32": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "839e10bc6e327989e3bb28f7aebebaf071d977d643cff0316950dcf1c85aeae1"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 32
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+      "coverage_note": "Το κυρούμενο μνημόνιο και οι επιστολές διατίθενται στις σελίδες 2–31 του πρωτοτύπου.",
+      "review_basis": "Gazette renders verify the article headings and supplementary pages. Retained and excluded native text slices are checksum verified.",
+      "primary_titles": {
+        "1": "Κύρωση Μνημονίου και των ανταλλαγεισών\nεπιστολών περί παράτασης της ισχύος αυτού"
+      }
+    },
+    {
+      "number": "5360",
+      "year": "2026",
+      "pdf_sha256": "ee22f02661ac966b3048568373bec85c739ca3bd019a22be03c648614fd92bfa",
+      "native_pages": [2, 29, 30, 59],
+      "native_page_rules": {
+        "2": {
+          "start_anchor": "Άρθρο πρώτο\n",
+          "end_anchor": "ελληνική γλώσσα έχουν ως εξής:",
+          "removed_prefix_sha256": "77660a2a2e678666dc9f46e0d6b03256e363446279d7375ce4621fd84c9df9ac",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "422549edf010f1c6e4c5d8143451f59dbce38a21d267215c580d04ef9e1c6530"
+        },
+        "29": {
+          "start_anchor": "Άρθρο δεύτερο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "70a48e1e9d1aa56d39808305961ac2aebe931e76501bd314c39bf27ea74da782",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "f7ec9b4fe6d44b0abb334a7c130304d0d0d7a91c04d7ed28b7062500cda8acb8"
+        },
+        "30": {
+          "start_anchor": "Άρθρο πέμπτο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "e2ce7c8da694fd5d16793987718d6964d632bd71109291d9955a087729a8a305"
+        },
+        "59": {
+          "start_anchor": "Άρθρο όγδοο\n",
+          "end_anchor": null,
+          "removed_prefix_sha256": "f79bebe59b3d6a43f4c577083273c75ac7b423a9e7c616060e7e87d70fc098b4",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "71b5149b56e3e114d6da9b77497f09e4529c5da5b3c15e690889a9c9f16c71ba"
+        }
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 2
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 29
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 29
+        },
+        {
+          "number": "4",
+          "label": "Άρθρο τέταρτο",
+          "page": 29
+        },
+        {
+          "number": "5",
+          "label": "Άρθρο πέμπτο",
+          "page": 30
+        },
+        {
+          "number": "6",
+          "label": "Άρθρο έκτο",
+          "page": 30
+        },
+        {
+          "number": "7",
+          "label": "Άρθρο έβδομο",
+          "page": 30
+        },
+        {
+          "number": "8",
+          "label": "Άρθρο όγδοο",
+          "page": 59
+        },
+        {
+          "number": "9",
+          "label": "Άρθρο ένατο",
+          "page": 59
+        }
+      ],
+      "pdf_only_pages": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58],
+      "coverage_note": "Η δήλωση υπογραφής και η κυρούμενη συμφωνία διατίθενται στις σελίδες 3–28 του πρωτοτύπου. Το υπόδειγμα του παραρτήματος του άρθρου έβδομου διατίθεται στις σελίδες 31–58.",
+      "text_coverage": "articles_with_pdf_only_supplements",
+      "review_basis": "Gazette renders verify the article headings and supplementary pages. Retained and excluded native text slices are checksum verified.",
+      "primary_titles": {
+        "4": "Ανταλλαγή πληροφοριών για εγχώριους ομίλους μεγάλης κλίμακας με επιχειρηματικές\nσυμπράξεις",
+        "7": "Μορφότυπος υποβολής πληροφοριών σε σχέση με τις Δηλώσεις Πληροφοριών\nΣυμπληρωματικού Φόρου βάσει του άρθρου 48 του ν. 5100/2024"
+      }
+    },
+    {
       "number": "5211",
       "year": "2025",
       "pdf_sha256": "2a8162743248d0caee58b51905c7fff14f4e8d2dbddb9a6d371017f16601e3be",

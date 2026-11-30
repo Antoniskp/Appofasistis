@@ -5,6 +5,7 @@ require('dotenv').config();
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { parseArgs } = require('node:util');
 const { LawStore } = require('../src/localLaw/store');
 const { graphSettings } = require('../src/localLaw/runtime');
 const { buildFoundationGraph } = require('./import-basic-laws');
@@ -38,10 +39,12 @@ function addAnnex(graph, annex) {
     title: 'Επίσημη Εφημερίδα της Ευρωπαϊκής Ένωσης', source_field: 'eu_annex', position: 2 });
 }
 
-function prepareCitedPublications(directory, known) {
+function prepareCitedPublications(directory, known, collection) {
+  const selected = sources.filter(source => source.collection === collection);
   const identity = source => (source.document_type || 'law') + ':' + source.number + ':' + source.year;
-  const knownDocuments = [...known, ...[migration, ...sources].map(source => ({ canonical_id: identity(source) }))];
-  const excerpts = sources.map(source => {
+  const publications = collection ? selected : [migration, ...selected];
+  const knownDocuments = [...known, ...publications.map(source => ({ canonical_id: identity(source) }))];
+  const excerpts = selected.map(source => {
     const raw = source.sections || readJson(path.join(directory, 'directive-1233-2024.json'));
     const sections = raw.map(section => ({
       ...section, label: 'Άρθρο ' + section.number,
@@ -58,6 +61,7 @@ function prepareCitedPublications(directory, known) {
     return { graph, source, pdf: path.join(directory, source.pdf_filename),
       ...(source.annex ? { additionalPdf: path.join(directory, source.annex.pdf_filename) } : {}) };
   });
+  if (collection) return excerpts;
   const source = readJson(path.join(directory, 'law-5038-2023.json'));
   if (source.number !== migration.number || source.year !== migration.year || source.fek_number !== '81' ||
       source.source_url !== 'https://api.et.gr/apiLAW/1/2023/5038/pdf' ||
@@ -70,7 +74,12 @@ function prepareCitedPublications(directory, known) {
 }
 
 async function main() {
-  const directory = path.resolve(process.argv[2] || path.join(__dirname, '../output/citation-library'));
+  const { values, positionals } = parseArgs({ options: { collection: { type: 'string' } }, allowPositionals: true });
+  const collection = values.collection;
+  if (positionals.length > 1 || (collection !== undefined && !sources.some(source => source.collection === collection))) {
+    throw new Error('Unknown cited-publication directory or collection.');
+  }
+  const directory = path.resolve(positionals[0] || path.join(__dirname, '../output/citation-library'));
   const settings = graphSettings();
   const status = await fetch('http://127.0.0.1:' + (process.env.INTERNAL_API_PORT || 3001) + '/api/laws/status').then(response => response.json());
   if (status.importing || path.resolve(status.dataDirectory) !== settings.dataDirectory) {
@@ -81,7 +90,7 @@ async function main() {
   try {
     await store.ready;
     const known = await store.knownDocuments();
-    const publications = prepareCitedPublications(directory, known);
+    const publications = prepareCitedPublications(directory, known, collection);
     const prepared = [];
     for (const item of publications) {
       const existing = await store.get(item.graph.document.canonical_id);
@@ -90,9 +99,11 @@ async function main() {
          existing.units.filter(unit => !unit.parent_id).length > item.graph.units.filter(unit => !unit.parent_id).length)) continue;
       prepared.push(item);
     }
-    prepared.push(...prepareRecent(path.join(__dirname, '../output/laws-2026'), [example], [
-      ...known, ...publications.map(item => item.graph.document),
-    ]));
+    if (!collection) {
+      prepared.push(...prepareRecent(path.join(__dirname, '../output/laws-2026'), [example], [
+        ...known, ...publications.map(item => item.graph.document),
+      ]));
+    }
     const filesByDocument = prepared.map(item => {
       const files = [{ ...item.source, pdf: item.pdf }];
       if (item.additionalPdf) files.push({ ...item.source.annex, pdf: item.additionalPdf });
@@ -107,7 +118,7 @@ async function main() {
     const before = await store.stats();
     const backup = path.join(settings.dataDirectory, 'backups', 'greek-laws-before-cited-publications-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json');
     await store.backup(backup);
-    await store.startJob(jobId, { source: 'official_publications', collection: 'cited_publications', pageSize: prepared.length });
+    await store.startJob(jobId, { source: 'official_publications', collection: collection || 'cited_publications', pageSize: prepared.length });
     const saved = await store.saveGraphs(prepared.map(item => item.graph), 'source_text');
     const files = path.join(settings.dataDirectory, 'files');
     fs.mkdirSync(files, { recursive: true });

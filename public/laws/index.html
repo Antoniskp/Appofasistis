@@ -32,6 +32,7 @@
       <div id="notice" role="status" class="notice" hidden></div>
       <section id="picks-view" class="picks-page" aria-label="Επιλογές για διάβασμα" hidden>
         <div class="picks-intro"><p class="eyebrow">ΕΠΙΛΕΓΜΕΝΑ ΑΠΟ ΤΟ CODEX</p><h2>Νόμοι που αξίζουν μια δεύτερη ματιά.</h2><p>Τρεις διαδρομές: όσα φαίνονται παράλογα σήμερα, όσα δίνουν χώρο στην κατάχρηση εξουσίας και όσα βοηθούν στην καθημερινότητα.</p><p class="picks-scope">Προσωπική εκδοτική επιλογή από τη διαθέσιμη συλλογή, όχι κατάταξη όλων των ελληνικών νόμων. Οι χαρακτηρισμοί εκφράζουν κρίση· κάθε επιλογή εξηγεί το σκεπτικό της και παραπέμπει στο κείμενο.</p></div>
+        <p class="picks-scope"><a href="#topic=property-auctions" data-topic-link="property-auctions">Πλειστηριασμός ακινήτου: προθεσμίες και τι μπορείς να κάνεις →</a></p>
         <div id="picks-filters" class="picks-filters" role="group" aria-label="Κατηγορία επιλογών"></div>
         <p id="picks-count" class="muted" role="status" aria-live="polite"></p>
         <div id="picks-collections"></div>
@@ -151,7 +152,7 @@
       <section id="justice-view" class="justice-page" aria-label="Οδηγός δικαιοσύνης για τον πολίτη" hidden>
         <div class="justice-intro">
           <div><p class="eyebrow">ΕΛΛΑΔΑ · ΟΔΗΓΟΣ ΤΟΥ ΠΟΛΙΤΗ</p><h2>Ξέρεις τα δικαιώματά σου.<br>Βρες και το επόμενο βήμα.</h2><p>Ποιος κάνει τι, πού απευθύνεσαι και τι χρειάζεται να προετοιμάσεις. Ένας πρακτικός προσανατολισμός στην ελληνική δικαιοσύνη.</p></div><span class="justice-symbol" aria-hidden="true">⚖</span>
-          <div class="justice-shortcuts" role="group" aria-label="Ενότητες οδηγού"><button type="button" data-justice-target="justice-actions">Τι μπορώ να κάνω; ↓</button><button type="button" data-justice-target="justice-system">Πώς λειτουργεί; ↓</button><button type="button" data-justice-target="justice-contacts">Πού θα απευθυνθώ; ↓</button></div>
+          <div class="justice-shortcuts" role="group" aria-label="Ενότητες οδηγού"><a class="button secondary" href="#topic=property-auctions" data-topic-link="property-auctions">Πλειστηριασμός ακινήτου →</a><button type="button" data-justice-target="justice-actions">Τι μπορώ να κάνω; ↓</button><button type="button" data-justice-target="justice-system">Πώς λειτουργεί; ↓</button><button type="button" data-justice-target="justice-contacts">Πού θα απευθυνθώ; ↓</button></div>
         </div>
         <aside class="justice-emergency" aria-label="Επείγουσα βοήθεια"><div><strong>Υπάρχει άμεσος κίνδυνος;</strong><p>Κάλεσε <a href="tel:112">112</a> για επείγουσα βοήθεια ή <a href="tel:100">100</a> για άμεση αστυνομική επέμβαση. Στο 112 μπορείς να στείλεις και SMS.</p></div><a href="https://civilprotection.gov.gr/112/pote-pos-kalo" target="_blank" rel="noopener noreferrer">Οδηγίες για το 112 ↗</a></aside>
         <section class="justice-section" aria-labelledby="justice-actions">
@@ -188,11 +189,66 @@
       </section>
 
       <section id="jobs-view" class="surface" hidden><div class="panel-heading"><h2>Ιστορικό εισαγωγών</h2><span>Αποθηκεύεται τοπικά</span></div><p class="page-help">Εδώ βλέπεις τι προστέθηκε στη βιβλιοθήκη και αν η εισαγωγή ολοκληρώθηκε. «Ενημερωμένα» σημαίνει ανανέωση αποθηκευμένων στοιχείων, όχι επιβεβαίωση ότι ο νόμος ισχύει σήμερα.</p><div id="job-list"></div></section>
-      <section id="settings-view" class="surface settings" hidden><p class="eyebrow">ΤΑ ΔΕΔΟΜΕΝΑ ΣΟΥ</p><h2>Μία εφαρμογή. Στον δικό σου υπολογιστή.</h2><p>Η αναζήτηση, τα αποθηκευμένα κείμενα, οι συνδέσεις και οι σημειώσεις λειτουργούν χωρίς σύνδεση με το Appofa.</p><dl><dt>Τοπική βάση Neo4j</dt><dd id="database-path"></dd><dt>Προαιρετική σύνδεση Appofa</dt><dd id="worker-status"></dd></dl><div class="backup-card"><div><h3>Κράτησε ένα αντίγραφο</h3><p>Το αντίγραφο γράφου JSON περιέχει τη βιβλιοθήκη, τις σημειώσεις και το ιστορικό σου. Τα αποθηκευμένα PDF βρίσκονται στον φάκελο files δίπλα στη βάση· κράτησε αντίγραφο και αυτού.</p></div><button id="backup" class="button primary">Λήψη αντιγράφου βάσης ↓</button></div><p class="muted">Η πρώτη εισαγωγή και η λήψη πηγών χρειάζονται internet. Δεν γίνεται αυτόματη δημοσίευση ή συγχρονισμός της βιβλιοθήκης.</p></section>
+      <section id="settings-view" class="surface settings" hidden><p class="eyebrow">ΤΑ ΔΕΔΟΜΕΝΑ ΣΟΥ</p><h2>Μία εφαρμογή. Στον δικό σου υπολογιστή.</h2><p>Η αναζήτηση, τα αποθηκευμένα κείμενα, οι συνδέσεις και οι σημειώσεις λειτουργούν χωρίς σύνδεση με το Appofa.</p><dl><dt>Τοπική βάση Neo4j</dt><dd id="database-path"></dd><dt>Προαιρετική σύνδεση Appofa</dt><dd id="worker-status"></dd></dl><div class="backup-card"><div><h3>Κράτησε ένα αντίγραφο</h3><p>Το αντίγραφο γράφου JSON περιέχει τη βιβλιοθήκη, τις σημειώσεις και το ιστορικό σου. Τα αποθηκευμένα PDF βρίσκονται στον φάκελο files δίπλα στη βάση· κράτησε αντίγραφο και αυτού.</p></div><button id="backup" class="button primary">Λήψη αντιγράφου βάσης ↓</button></div>
+        <section id="release-panel" class="release-panel" aria-labelledby="release-heading" hidden>
+          <h3 id="release-heading">Κοινόχρηστες συλλογές LawDB</h3>
+          <p>Άνοιξε το αρχείο συνδρομής ενός εκδότη που εμπιστεύεσαι και επίλεξε έτος για λήψη και ανάγνωση χωρίς σύνδεση.</p>
+          <label>Αρχείο συνδρομής <input id="release-subscription" type="file" accept=".json,application/json"></label>
+          <p class="muted" id="release-publisher"></p>
+          <button type="button" class="button secondary" id="release-check" hidden>Έλεγχος ενημερώσεων</button>
+          <button type="button" class="button secondary" id="release-download-all" hidden>Λήψη όλων των ετών</button>
+          <div id="release-collections" class="release-collections"></div>
+          <form id="release-preferences" hidden>
+            <label><input id="release-auto" type="checkbox"> Αυτόματη ενημέρωση των ετών που έχω κατεβάσει</label>
+            <label><input id="release-peers" type="checkbox"> Λήψη και διαμοιρασμός μέσω BitTorrent (aria2c)</label>
+            <div class="release-limits">
+              <label>Όριο αποστολής (KiB/s) <input id="release-upload" type="number" min="16" max="2048" required></label>
+              <label>Χώρος για πακέτα (MiB) <input id="release-cache" type="number" min="64" max="1024" required></label>
+            </div>
+            <button type="submit" class="button secondary">Αποθήκευση ρυθμίσεων</button>
+          </form>
+          <p id="release-status" class="muted" role="status"></p>
+          <a class="text-link" href="#gazettes">Δες τι λείπει από τη συλλογή ΦΕΚ →</a>
+        </section>
+      </section>
       <footer class="page-footer"><span>APPOFASISTIS</span><span>Πηγές και προσωπική τεκμηρίωση, μαζί.</span></footer>
     </div>
   </main>
   <dialog id="import-dialog"><form id="import-form"><div class="dialog-heading"><div><p class="eyebrow">ΕΠΙΣΗΜΗ ΠΗΓΗ</p><h2>Εισαγωγή από τη Βουλή</h2></div><button type="button" data-close="import-dialog" class="icon-button" aria-label="Κλείσιμο">×</button></div><p>Αποθήκευσε στοιχεία νομοθεσίας και συνδέσμους πηγών από τη Βουλή των Ελλήνων. Τα πλήρη κείμενα προστίθενται ξεχωριστά.</p><label>Τίτλος ή λέξη-κλειδί<input name="title" placeholder="π.χ. περιβάλλον"></label><div class="form-row"><label>Αριθμός νόμου<input name="lawNum" inputmode="numeric" placeholder="Προαιρετικά"></label><label>Σελίδα<input name="pageNo" type="number" min="1" value="1" required></label><label>Έγγραφα<input name="pageSize" type="number" min="1" max="100" value="10" required></label></div><p id="import-error" class="form-error" role="alert"></p><div class="dialog-footer"><span>Τα δεδομένα μένουν σε αυτό το PC.</span><button class="button primary" type="submit">Έναρξη εισαγωγής ↧</button></div></form></dialog>
   <dialog id="text-dialog" class="wide-dialog"><form id="text-form"><div class="dialog-heading"><div><p class="eyebrow">ΤΕΚΜΗΡΙΩΣΗ ΠΗΓΗΣ</p><h2>Προσθήκη κειμένου νόμου</h2></div><button type="button" data-close="text-dialog" class="icon-button" aria-label="Κλείσιμο">×</button></div><p>Επικόλλησε κείμενο από την πηγή. Η εφαρμογή αναγνωρίζει άρθρα, παραγράφους και παραπομπές. Το κείμενο καταγράφεται ως κείμενο πηγής που πρόσθεσες εσύ.</p><label>Τίτλος<input name="title" required></label><div class="form-row"><label>Αριθμός νόμου<input name="number" inputmode="numeric" pattern="[0-9]{1,6}" required></label><label>Έτος<input name="year" inputmode="numeric" pattern="[0-9]{4}" required></label></div><label>Σύνδεσμος πηγής<input name="sourceUrl" type="url" placeholder="https://…" required></label><label>Κείμενο<textarea name="text" rows="12" placeholder="Άρθρο 1&#10;1. …" required></textarea></label><p class="muted">Αν υπάρχει ήδη ο ίδιος νόμος, το κείμενό του θα ενημερωθεί. Οι προσωπικές σημειώσεις παραμένουν.</p><p id="text-error" class="form-error" role="alert"></p><div class="dialog-footer"><span>Τοπική αποθήκευση και ευρετηρίαση</span><button class="button primary" type="submit">Αποθήκευση νόμου</button></div></form></dialog>
+  <dialog id="feedback-dialog" aria-labelledby="feedback-title">
+    <div class="dialog-heading">
+      <h2 id="feedback-title">Ψήφος ή αναφορά</h2>
+      <button type="button" id="close-feedback" data-close="feedback-dialog" class="icon-button" aria-label="Κλείσιμο" autofocus>×</button>
+    </div>
+    <p id="feedback-target"></p>
+    <section id="feedback-vote" aria-labelledby="feedback-vote-question" hidden>
+      <h3 id="feedback-vote-question"></h3>
+      <p>Η ψηφοφορία εκφράζει τη γνώμη των μελών του Appofa.</p>
+      <p id="feedback-tallies"></p>
+      <div id="feedback-vote-options" hidden>
+        <button class="button secondary" type="button" data-feedback-vote="support" aria-pressed="false">Υπέρ</button>
+        <button class="button secondary" type="button" data-feedback-vote="oppose" aria-pressed="false">Κατά</button>
+        <button class="button secondary" type="button" data-feedback-vote="" hidden>Απόσυρση ψήφου</button>
+      </div>
+      <p id="feedback-ineligible" hidden>Η ψήφος είναι διαθέσιμη σε μέλη με ελληνική υπηκοότητα δηλωμένη στο προφίλ τους.</p>
+    </section>
+    <form id="feedback-report-form" hidden>
+      <h3>Αναφορά για εξέταση</h3>
+      <label>Λόγος αναφοράς
+        <select name="category" required>
+          <option value="">Επίλεξε λόγο</option>
+          <option value="harmful_legislation">Επιβλαβής διάταξη</option>
+          <option value="misinformation">Παραπλανητικό κείμενο</option>
+          <option value="corruption_risk">Πιθανός κίνδυνος διαφθοράς</option>
+        </select>
+      </label>
+      <label>Τι εντόπισες; Πρόσθεσε πηγή αν υπάρχει.<textarea name="message" rows="3" maxlength="2000" required></textarea></label>
+      <button class="button primary" type="submit">Υποβολή αναφοράς</button>
+    </form>
+    <p id="feedback-report-pending" hidden>Έχεις ήδη αναφορά για αυτό το κείμενο σε αναμονή εξέτασης.</p>
+    <p id="feedback-status" role="status"></p>
+    <p id="feedback-error" class="form-error" role="alert"></p>
+  </dialog>
 </body>
 </html>

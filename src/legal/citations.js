@@ -89,7 +89,10 @@ function canonicalTargetId(documentType, parts, unit) {
 
 function scopeNumberedCodeCitation(id) {
   // The two enacting articles use Greek ordinals. Numbered citations refer to the Code.
-  return id?.replace(/^law:5219:2025:article:(?=\d)/u, 'law:5219:2025:code:property_tax:article:');
+  return id?.replace(/^law:(5177|5219):2025:article:(?=\d)/u, (prefix, law) => {
+    const scope = law === '5177' ? 'indirect_tax' : 'property_tax';
+    return prefix.replace(':article:', ':code:' + scope + ':article:');
+  });
 }
 
 function extractUnitContext(text, start, end) {

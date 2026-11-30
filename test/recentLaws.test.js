@@ -5,6 +5,35 @@ function fixture(){const bytes=Buffer.from('%PDF-1.7 official fixture');const en
 test('recent import rejects changed official PDFs, identities, article gaps and missing source ranges before writes',()=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),'recent-laws-'));try{const {bytes,entry,source}=fixture();const p=path.join(dir,'law-5355-2026.json');fs.writeFileSync(path.join(dir,source.pdf_filename),bytes);fs.writeFileSync(p,JSON.stringify(source));assert.equal(prepareRecent(dir,[entry]).length,1);fs.writeFileSync(p,JSON.stringify({...source,published_at:'2026-11-14'}));assert.throws(()=>prepareRecent(dir,[entry]),/identity mismatch/);fs.writeFileSync(p,JSON.stringify({...source,sections:[source.sections[1]]}));assert.throws(()=>prepareRecent(dir,[entry]),/Incomplete recent article sequence/);const altered=structuredClone(source);altered.sections[0].page_spans=[];fs.writeFileSync(p,JSON.stringify(altered));assert.throws(()=>prepareRecent(dir,[entry]),/source ranges/);fs.writeFileSync(p,JSON.stringify(source));fs.appendFileSync(path.join(dir,source.pdf_filename),'changed');assert.throws(()=>prepareRecent(dir,[entry]),/checksum mismatch/);}finally{fs.rmSync(dir,{recursive:true,force:true});}});
 test('recent graph retains paragraph identities, precise page evidence and separately navigable publication closing',()=>{const {entry,source}=fixture(),g=buildRecentGraph(source,entry);assert.equal(g.units.filter(u=>u.unit_type==='article').length,2);assert.equal(g.units.filter(u=>u.unit_type==='paragraph').length,2);const second=g.units.find(u=>u.id==='law:5355:2026:article:1:paragraph:2');assert.equal(second.source_page,2);assert.deepEqual(second.source_pages,[2]);assert.equal(g.units.at(-1).id,'law:5355:2026:body:closing');assert.equal(g.units.at(-1).article_number,null);assert.equal(g.document.chronology_key,'2026-11-13');assert.equal(g.document.consolidation_status,'original_publication_not_consolidated');});
 
+test('reviewed annex is linkable, preserves citation evidence, and rejects text drift', () => {
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'recent-annex-'));
+ try {
+  const {bytes,entry,source}=fixture();
+  const id='law:5355:2026:body:annex';
+  const text='ΠΑΡΑΡΤΗΜΑ\nΚανονισμός (ΕΕ) 2021/821.';
+  source.page_count=4;
+  source.closing.source_page=4;
+  source.closing.source_pages=[4];
+  source.annex={label:'ΠΑΡΑΡΤΗΜΑ',text,source_page:3,source_pages:[3],page_spans:[{page:3,start:0,end:text.length}]};
+  entry.reviewed_annex={label:source.annex.label,first_page:3,last_page:3,text_sha256:crypto.createHash('sha256').update(text).digest('hex')};
+  entry.topics.push('annex');
+  source.sections[1].text+=' Βλ. το Παράρτημα.';
+  entry.reviewed_citations=[{from_article:'2',raw_text:'το Παράρτημα',target:id,target_source_page:3}];
+  const filename=path.join(dir,'law-5355-2026.json');
+  fs.writeFileSync(path.join(dir,source.pdf_filename),bytes);
+  fs.writeFileSync(filename,JSON.stringify(source));
+  const [{graph}]=prepareRecent(dir,[entry]);
+  assert.equal(graph.units.at(-2).id,id);
+  assert.ok(graph.references.some(ref=>ref.target_canonical_id===id&&ref.from_unit_id==='law:5355:2026:article:2'));
+  assert.ok(graph.references.some(ref=>ref.from_unit_id===id&&ref.target_canonical_id==='eu_regulation:821:2021'&&ref.source_page===3));
+  source.annex.text=text.replace('821','822');
+  fs.writeFileSync(filename,JSON.stringify(source));
+  assert.throws(()=>prepareRecent(dir,[entry]),/Reviewed annex text or source ranges changed/);
+ } finally {
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+});
+
 test('a paragraph after a page break uses the page containing the printed marker', () => {
  const {entry,source}=fixture();
  const section=source.sections[0];

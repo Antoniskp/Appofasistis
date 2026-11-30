@@ -1,5 +1,20 @@
 # Appofasistis — Local Greek Laws & Appofa Worker
 
+## Help complete LawDB with your AI
+
+Give your AI the [LawDB contribution guide](docs/LAWDB_AI_CONTRIBUTIONS.md)
+and an official ΦΕΚ PDF. The AI prepares the law text and page references in
+a JSON file. Send the JSON and original PDF to the LawDB maintainer for
+review and import. Friends can do this from their usual AI chat.
+
+## Download and share LawDB collections
+
+Open **Τοπικά δεδομένα → Κοινόχρηστες συλλογές LawDB** in Appofasistis and
+choose the publisher's `subscribe-lawdb.json`. Download years individually,
+enable automatic updates, or opt in to BitTorrent sharing using `aria2c`.
+Downloaded laws live in your local graph and work offline. See the
+[sharing and publishing guide](docs/LAWDB_SHARING.md).
+
 ## Greek law app on your PC
 
 Appofasistis hosts the browser interface and a **local Neo4j Community graph database**.

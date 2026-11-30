@@ -63,7 +63,7 @@ function buildFoundationGraph(source, knownDocuments = []) {
         start_offset: paragraph.start, end_offset: paragraph.end });
       paragraphRanges.push({ start: paragraph.start, end: paragraph.end, id: paragraphId });
     }
-    for (const ref of resolveGreekLegalReferences([...parseGreekLegalCitations(section.text, { modernConstitution: Number(source.year) >= 2020 }), ...parseCodeReferences(section.text, id)], knownDocuments)) {
+    for (const ref of resolveGreekLegalReferences([...parseGreekLegalCitations(section.text, { modernConstitution: Number(source.year) >= 2020 }), ...parseCodeReferences(section.text, id, { publishedAt: source.published_at })], knownDocuments)) {
       const paragraph = paragraphRanges.find(range => ref.start >= range.start && ref.start < range.end);
       references.push({ ...ref, from_document_id: id, from_unit_id: paragraph?.id || articleId, source_page: section.source_page });
     }

@@ -1,4 +1,22 @@
 {
+  "vat": {
+    "document_id": "law:5144:2024",
+    "incorporated_in_unit_id": "law:5144:2024:article:1",
+    "sha256": "5da7eb8b45b853eb79659cba0018ee788a23fc9d2e53868691b2f03d9af30714",
+    "pdf_filename": "law-5144-2024.pdf",
+    "filename": "code-vat-5144-2024.json",
+    "source_url": "https://api.et.gr/apiLAW/1/2024/5144/pdf",
+    "scope_title": "Κώδικας Φόρου Προστιθέμενης Αξίας",
+    "first_page": 3,
+    "boundary_page": 59,
+    "first_article": 1,
+    "last_article": 71,
+    "total_articles": 71,
+    "end_heading": "ΠΑΡΑΡΤΗΜΑΤΑ",
+    "pdf_only_pages": [59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121],
+    "text_coverage": "ratifying_law_with_incorporated_code",
+    "coverage_note": "Διατίθενται τα δύο κυρωτικά άρθρα και τα 71 άρθρα του Κώδικα. Τα Παραρτήματα I–VII και ο πίνακας κωδικοποίησης διατίθενται στο πρωτότυπο ΦΕΚ."
+  },
   "planning": {
     "document_id": "law:5306:2026",
     "incorporated_in_unit_id": "law:5306:2026:article:1",

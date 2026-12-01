@@ -333,7 +333,13 @@ def extract(directory,entry):
    if not boundary:raise ValueError(f'Reviewed structural heading missing after Article {number}')
    body=body[:boundary.start()].rstrip()
   if index==len(matches)-1:
-   c=re.search(r'(?m)(?:^Παραγγέλ{1,2}(?:ομε|ουμε)\s|(?<=\.)Παραγγέλ{1,2}(?:ομε|ουμε)\sτη δημοσίευση του παρόντος)',body)
+   closing_anchor=ordinal.get('closing_start_anchor') if ordinal else None
+   if closing_anchor:
+    reviewed=list(re.finditer(r'(?m)^'+re.escape(closing_anchor),body))
+    if len(reviewed)!=1:raise ValueError(f'Reviewed closing signature boundary changed: {n}')
+    c=reviewed[0]
+   else:
+    c=re.search(r'(?m)(?:^Παραγγέλ{1,2}(?:ομε|ουμε)\s|(?<=\.)Παραγγέλ{1,2}(?:ομε|ουμε)\sτη δημοσίευση του παρόντος)',body)
    if not c:raise ValueError(f'Closing publication order missing: {n}')
    closing_start=body_start+c.start();closing_text=re.split(r'(?m)^Καποδιστρίου |^Το Εθνικό Τυπογραφείο αποτελεί',body[c.start():],maxsplit=1)[0].strip()
    closing_end=closing_start+len(closing_text)-1;closing=dict(text=closing_text,source_page=bisect_right(starts,closing_start),source_pages=list(range(bisect_right(starts,closing_start),bisect_right(starts,closing_end)+1)));body=body[:c.start()].rstrip()

@@ -2,6 +2,319 @@
   "schema_version": 1,
   "entries": [
     {
+      "number": "5144",
+      "year": "2024",
+      "pdf_sha256": "5da7eb8b45b853eb79659cba0018ee788a23fc9d2e53868691b2f03d9af30714",
+      "native_pages": [2, 73, 122],
+      "native_page_rules": {
+        "2": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Κώδικα Φόρου Προστιθέμενης Αξίας",
+          "end_anchor": null,
+          "removed_prefix_sha256": "8b2e227c5039674fc58d69345126dec4e31b97cc8cb8ddd32790edf646deea12",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "3ac9e0c3fbb3dc6232b297cf0330e3215458f0ed8ce702a319221bf1bb33fecf"
+        },
+        "73": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "acafc70e809c862f2453fb8c66138fbb3dfe19355005b8cce65694018187e506"
+        },
+        "122": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "86bd57a6cc1762d335d12fe022de6b754be53b844799a765fc38e8fa357b67b7"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Κώδικα Φόρου Προστιθέμενης Αξίας",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 2
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 73
+        }
+      ],
+      "pdf_only_pages": [59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121],
+      "coverage_note": "Διατίθενται τα δύο κυρωτικά άρθρα και τα 71 άρθρα του Κώδικα. Τα Παραρτήματα I–VII και ο πίνακας κωδικοποίησης διατίθενται στο πρωτότυπο ΦΕΚ.",
+      "review_basis": "Checksum-pinned original Gazette. The rendered pages confirm the legislative articles and closing boundary."
+    },
+    {
+      "number": "5145",
+      "year": "2024",
+      "pdf_sha256": "9611a4f43cc6d4b315b7162f90b6ee6bc7eab7a8f146e096a47dfe630d548912",
+      "native_pages": [1, 4],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Πρωτοκόλλου",
+          "end_anchor": "έχει ως εξής:",
+          "removed_prefix_sha256": "5fb9a80a23ee6a7189452e17d165e053f728cf3f014bf37f30291a3f830e4eb6",
+          "removed_suffix_sha256": "bb4a0001632d725c0ad7ca455a038dc71874599e597f2d0d2d356dc64afcee66",
+          "text_sha256": "c7b97470ec9a931646b45c3f9814a6899d796e9291cabe9fa34d939925c3c396"
+        },
+        "4": {
+          "start_anchor": null,
+          "end_anchor": "Ο επί της Δικαιοσύνης Υπουργός\nΓΕΩΡΓΙΟΣ ΦΛΩΡΙΔΗΣ",
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "dd46460803a0b7bc757ba9393b80b2bb483c339971f62683c6d61733bc33054e",
+          "text_sha256": "62be0eaf85e73c546ccc2c5834df7396a784980e24b14144cd86d4ed5835aa46"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Πρωτοκόλλου",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 4
+        }
+      ],
+      "pdf_only_pages": [2, 3],
+      "coverage_note": "Το κυρούμενο πρωτόκολλο διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "Checksum-pinned original Gazette. The rendered pages confirm the legislative articles and closing boundary."
+    },
+    {
+      "number": "5146",
+      "year": "2024",
+      "pdf_sha256": "b14c654fa998c8ba8f504fe7e86a39ee3724baec202282c4819f6cb1a5a4228b",
+      "native_pages": [1, 44],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Συμφωνίας",
+          "end_anchor": "έχει ως εξής:",
+          "removed_prefix_sha256": "979de4d7bb0d1616d6ae1674c4c78351df2421dee142aefb6630a653e4f9b339",
+          "removed_suffix_sha256": "3364540d6f7d877d11cd2cba0a83ce90c186c950d9f06f49205cba606a73fcb4",
+          "text_sha256": "d48e7b4b07ed30a5b153657ad81e2cb023c4d55ab174fa168a673467fb4c8aaf"
+        },
+        "44": {
+          "start_anchor": null,
+          "end_anchor": "Ο επί της Δικαιοσύνης Υπουργός\nΓΕΩΡΓΙΟΣ ΦΛΩΡΙΔΗΣ",
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "dd46460803a0b7bc757ba9393b80b2bb483c339971f62683c6d61733bc33054e",
+          "text_sha256": "11a0294b6e40e84b84cff021b0ebb3ea2c81fb4c720dfc5d1640c90a5e8f3d03"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Συμφωνίας",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 44
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43],
+      "coverage_note": "Η υπογεγραμμένη συμφωνία διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "Checksum-pinned original Gazette. The rendered pages confirm the legislative articles and closing boundary."
+    },
+    {
+      "number": "5147",
+      "year": "2024",
+      "pdf_sha256": "a66c119fb12be7e336d2eea1d257b97c044cbf1571b64a926d75f53d1d062c3d",
+      "native_pages": [1, 156],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Τροποποιήσεων",
+          "end_anchor": "έχουν ως εξής:",
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "9dbcf5c0c987cf20ca29861ab978c591bd6160886a071d3d007bb671f09f7456"
+        },
+        "156": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "7f1f8ce96cc196f05e7fd49dd39b0e823cf744763d073a76ed00536bd716e853"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Τροποποιήσεων",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 156
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155],
+      "coverage_note": "Η κυρούμενη απόφαση και οι τροποποιήσεις της συμφωνίας διατίθενται στο πρωτότυπο PDF.",
+      "review_basis": "Checksum-pinned original Gazette. The rendered pages confirm the legislative articles and closing boundary.",
+      "geometry_regions": {
+        "1": [
+          [
+            305,
+            427,
+            540,
+            608
+          ]
+        ],
+        "156": [
+          [
+            0,
+            90,
+            595.276,
+            420
+          ]
+        ]
+      },
+      "closing_start_anchor": "Αθήνα, 22 Οκτωβρίου 2024\nH Πρόεδρος"
+    },
+    {
+      "number": "5148",
+      "year": "2024",
+      "pdf_sha256": "c79b6625b74ad891d3e9983b1582824ce338b58acc380dbfd561d9c156f675b0",
+      "native_pages": [1, 15],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Συμφωνίας",
+          "end_anchor": "έχουν ως εξής:",
+          "removed_prefix_sha256": "02a42f832295ef11e08a6917a2ca7bdbf7d50c65b76929d1190571de238ab73c",
+          "removed_suffix_sha256": "511936f402cc691d409578647ea7c857d80e9c64cebdc90455535b51dd53a8c2",
+          "text_sha256": "7a397dfe6cd6aa13a5ebc2aabfdf27b985e4a6417cc236faabffedfaf2c1d57a"
+        },
+        "15": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "f173b0fdc268c291dbdee97e4dcc1c8a96b32e3e87a876b0bec1870a0f809be9"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Συμφωνίας",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 15
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+      "coverage_note": "Η κυρούμενη συμφωνία διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "Checksum-pinned original Gazette. The rendered pages confirm the legislative articles and closing boundary."
+    },
+    {
+      "number": "5361",
+      "year": "2026",
+      "pdf_sha256": "84be14870cde0788815d48726357365bf708352432caeee5b4a0b4e696fcd13f",
+      "native_pages": [1, 14],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Τεχνικής Διευθέτησης",
+          "end_anchor": "έχει ως εξής:",
+          "removed_prefix_sha256": "cacaebf905c3e8b1cc7e4184435920e5939b047466bfa778e948fa160686530d",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "e5180f4bfd91a7d62f64cf76b1ddffaf6f6232868c189dfa6ae09b05366d3478"
+        },
+        "14": {
+          "start_anchor": null,
+          "end_anchor": "Ο επί της Δικαιοσύνης Υπουργός\nΓΕΩΡΓΙΟΣ ΦΛΩΡΙΔΗΣ",
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "10a9e012f87f5013f776a5dac5fed07595be234db644c3052a21e427d98755e2",
+          "text_sha256": "f73d5879bdbc8105c9faca1491c0bbe449ee1e29902336af1086a10e23efee86"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Τεχνικής Διευθέτησης",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 14
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+      "coverage_note": "Η κυρούμενη Τεχνική Διευθέτηση διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "Checksum-pinned original Gazette. The rendered pages confirm the legislative articles and closing boundary."
+    },
+    {
+      "number": "5362",
+      "year": "2026",
+      "pdf_sha256": "4949ac4b9984624c50e24f48959cd5c3933a3e286c0cbd19573dc033e5b47cb0",
+      "native_pages": [2, 20],
+      "native_page_rules": {
+        "2": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση της Τεχνικής Διευθέτησης",
+          "end_anchor": "έχει ως εξής:",
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "2b516f962c739b6eae3096d32a68492078687856b2f758343d6a3391b306846a"
+        },
+        "20": {
+          "start_anchor": null,
+          "end_anchor": "Ο επί της Δικαιοσύνης Υπουργός\nΓΕΩΡΓΙΟΣ ΦΛΩΡΙΔΗΣ",
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "10a9e012f87f5013f776a5dac5fed07595be234db644c3052a21e427d98755e2",
+          "text_sha256": "ae788f716889823cd67b9fa46066635ef987673890a24b4afb9b70fc4b816cb7"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση της Τεχνικής Διευθέτησης",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 2
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 20
+        }
+      ],
+      "pdf_only_pages": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+      "coverage_note": "Η κυρούμενη Τεχνική Διευθέτηση διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "Checksum-pinned original Gazette. The rendered pages confirm the legislative articles and closing boundary."
+    },
+    {
       "number": "5150",
       "year": "2024",
       "pdf_sha256": "16d879e61ae3c6ae18042a40ba1d711816feac1c83b08d9de319533986fb0784",

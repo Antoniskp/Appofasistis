@@ -13,6 +13,18 @@ test('indirect-tax citations distinguish the incorporated code from the ratifyin
  assert.match(referenceLink({...named,target_resolved:true},named.raw_text),/article=code-49&amp;paragraph=2/);
 });
 
+test('VAT citations link to the incorporated provision and respect earlier editions',()=>{
+ const text='Η παρ. 1 του άρθρου 32 του Κώδικα Φ.Π.Α.';
+ const target='law:5144:2024:code:vat:article:32:paragraph:1';
+ const [explicit]=parseGreekLegalCitations('Η παρ. 1 του άρθρου 32 του ν. 5144/2024');
+ const [named]=parseCodeReferences(text,'law:5158:2024',{publishedAt:'2024-11-21'});
+ assert.equal(explicit.target_canonical_id,target);
+ assert.equal(named.target_canonical_id,target);
+ assert.match(referenceLink({...named,target_resolved:true},named.raw_text),/article=code-32&amp;paragraph=1/);
+ assert.deepEqual(parseCodeReferences(text,'law:5140:2024',{publishedAt:'2024-10-01'}),[]);
+ assert.deepEqual(parseCodeReferences(text+' (ν. 2859/2000)','law:5158:2024',{publishedAt:'2024-11-21'}),[]);
+});
+
 test('named Customs Code references follow the printed law number and original publication date',()=>{
  const text='Η παρ. 8 του άρθρου 121 του Εθνικού Τελωνειακού Κώδικα';
  const parse=(phrase,publishedAt)=>parseCodeReferences(phrase,'law:5177:2025',{publishedAt})[0].target_canonical_id;

@@ -3,6 +3,7 @@
 const CODES = [
   { id: 'law:5038:2023', explicit_only: true, pattern: /Κώδικ(?:ας|α)\s+Μετανάστευσης/giu },
   { id: 'law:2690:1999', explicit_only: true, pattern: /Κώδικ(?:ας|α)\s+Διοικητικής\s+Διαδικασίας/giu },
+  { id: 'law:5144:2024', scope_key: 'vat', name: 'Κώδικας Φόρου Προστιθέμενης Αξίας', pattern: /Κώδικ(?:ας|α)\s+(?:Φόρου\s+Προστιθέμενης\s+Αξίας|Φ\.?\s*Π\.?\s*Α\.?(?!\p{L}))/giu },
   { id: 'law:5177:2025', scope_key: 'indirect_tax', pattern: /Κώδικ(?:ας|α)\s+εμμ[έε]σων\s+φ[όο]ρων/giu },
   { id: 'law:5219:2025', scope_key: 'property_tax', name: 'Κώδικας Φορολογίας Περιουσίας', pattern: /Κώδικ(?:ας|α)\s+Φορολογίας\s+Περιουσίας/giu },
   { id: 'law:5222:2025', explicit_only: true, pattern: /Εθνικ(?:ός|ού|ό|ο)\s+Τελωνειακ(?:ός|ού|ό|ο)\s+Κώδικ(?:ας|α)/giu },
@@ -19,11 +20,16 @@ function articleLabel(value) {
 function namedCodes(text, publishedAt) {
   return CODES.flatMap(code => [...text.matchAll(new RegExp(code.pattern))].map(m => {
     const start = m.index, end = start + m[0].length;
+    if (code.scope_key === 'vat') {
+      const printed = text.slice(end).match(/^\s*\(\s*ν\s*\.\s*(2859\s*\/\s*2000|5144\s*\/\s*2024)/u);
+      if (printed ? !printed[1].startsWith('5144') : !publishedAt || publishedAt < '2024-10-11') return null;
+      return { ...code, start, end };
+    }
     if (code.id !== 'law:5222:2025') return { ...code, start, end };
     const printed = text.slice(end).match(/^\s*\(\s*ν\s*\.\s*(2960\s*\/\s*2001|5222\s*\/\s*2025)/u);
     const oldCode = printed ? printed[1].startsWith('2960') : publishedAt && publishedAt < '2025-07-28';
     return { ...code, id: oldCode ? 'law:2960:2001' : code.id, start, end };
-  }));
+  }).filter(Boolean));
 }
 function quotedCodeRegions(text, publishedAt) {
   const regions = []; let depth = 0, start = -1;

@@ -35,7 +35,7 @@ async function supplementIndexedCitations(tx, units, references, document) {
     const explicit = parseGreekLegalCitations(unit.text, { modernConstitution: !document.historical && Number(document.law_year) >= 2020 })
       .filter(ref => ref.document_type.startsWith('eu_') || ref.document_type === 'constitution' || ref.evidence_basis === 'explicit_article_list');
     const named = parseCodeReferences(unit.text, document.canonical_id, { scope: unit.scope_key, publishedAt: document.published_at })
-      .filter(ref => ref.evidence_basis === 'explicit_named_code_reference' && ['law:5038:2023', 'law:2690:1999', 'law:2960:2001', 'law:5177:2025', 'law:5219:2025', 'law:5222:2025'].includes(ref.document_canonical_id));
+      .filter(ref => ref.evidence_basis === 'explicit_named_code_reference' && ['law:5038:2023', 'law:2690:1999', 'law:2960:2001', 'law:5144:2024', 'law:5177:2025', 'law:5219:2025', 'law:5222:2025'].includes(ref.document_canonical_id));
     for (const ref of [...explicit, ...named]) {
       // Older imports predate EU citations and explicit article lists.
       if (stored.has(JSON.stringify([unit.id, ref.raw_text, ref.target_canonical_id]))) continue;

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "collection": "recent_2026_original_gazettes",
-  "verified_at": "2026-11-30",
+  "verified_at": "2026-12-02",
   "entries": [
     {
       "number": "5265",
@@ -1865,6 +1865,23 @@
       "summary": "Κύρωση της Τεχνικής Διευθέτησης των υπουργείων Άμυνας της Ελλάδας και της Γερμανίας για τη συμμετοχή στις Τακτικές Βολές 2020 στην Κρήτη.",
       "topics": ["1", "2"],
       "pdf_only_pages": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    },
+    {
+      "number": "5363",
+      "year": "2026",
+      "pdf_sha256": "cfaab38611885871f6e7d8c29abc3cfba2c1e0f0b9e1fd2c7da51370ae6c294d",
+      "published_at": "2026-11-27",
+      "fek_number": "205",
+      "article_count": 16,
+      "category": "Ψηφιακή διακυβέρνηση",
+      "short_title": "Κοινοπραξία Ευρωπαϊκής Ψηφιακής Υποδομής IMPACTS - EDIC · Ν. 5363/2026",
+      "summary": "Κύρωση του Καταστατικού της Κοινοπραξίας IMPACTS - EDIC και ρυθμίσεις για τη νομική προσωπικότητα, τη φορολογική μεταχείριση, τη στελέχωση και τη λειτουργία της.",
+      "topics": ["3", "4", "5", "agreement-1", "agreement-3", "agreement-11", "agreement-20", "agreement-36", "8", "16"],
+      "pdf_only_pages": [],
+      "articles_before_structural_headings": ["2", "7", "8", "15"],
+      "incorporated_codes": [
+        "impacts_statute"
+      ]
     }
   ]
 }

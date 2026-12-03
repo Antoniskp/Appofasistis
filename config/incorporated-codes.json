@@ -1,4 +1,596 @@
 {
+  "japan_tax_treaty": {
+    "document_id": "law:5137:2024",
+    "incorporated_in_unit_id": "law:5137:2024:article:1",
+    "sha256": "8855ba6f9053b29a974e7f4459223b8ab2ad39f09de135231b42ee21ce48584a",
+    "pdf_filename": "law-5137-2024.pdf",
+    "filename": "agreement-japan-tax-5137-2024.json",
+    "source_url": "https://api.et.gr/apiLAW/1/2024/5137/pdf",
+    "scope_title": "Σύμβαση Ελλάδας–Ιαπωνίας για τη διπλή φορολογία",
+    "scope_type": "agreement",
+    "section_prefix": "Σύμβαση",
+    "first_page": 32,
+    "boundary_page": 59,
+    "first_article": 1,
+    "last_article": 30,
+    "total_articles": 30,
+    "end_heading": "  ΣΕ  ΠΙΣΤΩΣΗ ΤΩΝ ΑΝΩΤΕΡΩ, οι υπογεγραμμένοι, δεόντως εξουσιοδοτημένοι προς τούτο από",
+    "article_labels": ["ΑΡΘΡΟ 1", "ΑΡΘΡΟ 2", "ΑΡΘΡΟ 3", "ΑΡΘΡΟ 4", "ΑΡΘΡΟ 5", "ΑΡΘΡΟ 6", "ΑΡΘΡΟ 7", "ΑΡΘΡΟ 8", "ΑΡΘΡΟ 9", "ΑΡΘΡΟ 10", "ΑΡΘΡΟ 11", "ΑΡΘΡΟ 12", "ΑΡΘΡΟ 13", "ΑΡΘΡΟ 14", "ΑΡΘΡΟ 15", "ΑΡΘΡΟ 16", "ΑΡΘΡΟ 17", "ΑΡΘΡΟ 18", "ΑΡΘΡΟ 19", "ΑΡΘΡΟ 20", "ΑΡΘΡΟ 21", "ΑΡΘΡΟ 22", "ΑΡΘΡΟ 23", "ΑΡΘΡΟ 24", "ΑΡΘΡΟ 25", "ΑΡΘΡΟ 26", "ΑΡΘΡΟ 27", "ΑΡΘΡΟ 28", "ΑΡΘΡΟ 29", "ΑΡΘΡΟ 30"],
+    "reviewed_titles": {
+      "1": {
+        "title": "ΠΡΟΣΩΠΑ ΠΟΥ ΚΑΛΥΠΤΟΝΤΑΙ",
+        "source_page": 32
+      },
+      "2": {
+        "title": "ΦΟΡΟΙ ΠΟΥ ΚΑΛΥΠΤΟΝΤΑΙ",
+        "source_page": 32
+      },
+      "3": {
+        "title": "ΓΕΝΙΚΟΙ ΟΡΙΣΜΟΙ",
+        "source_page": 33
+      },
+      "4": {
+        "title": "ΚΑΤΟΙΚΟΣ",
+        "source_page": 36
+      },
+      "5": {
+        "title": "ΜΟΝΙΜΗ ΕΓΚΑΤΑΣΤΑΣΗ",
+        "source_page": 36
+      },
+      "6": {
+        "title": "ΕΙΣΟΔΗΜΑ ΑΠΟ ΑΚΙΝΗΤΗ ΠΕΡΙΟΥΣΙΑ",
+        "source_page": 39
+      },
+      "7": {
+        "title": "ΚΕΡΔΗ ΕΠΙΧΕΙΡΗΣΕΩΝ",
+        "source_page": 40
+      },
+      "8": {
+        "title": "ΔΙΕΘΝΕΙΣ ΝΑΥΤΙΛΙΑΚΕΣ ΚΑΙ ΑΕΡΟΠΟΡΙΚΕΣ ΜΕΤΑΦΟΡΕΣ",
+        "source_page": 40
+      },
+      "9": {
+        "title": "ΣΥΝΔΕΔΕΜΕΝΕΣ ΕΠΙΧΕΙΡΗΣΕΙΣ",
+        "source_page": 41
+      },
+      "10": {
+        "title": "ΜΕΡΙΣΜΑΤΑ",
+        "source_page": 42
+      },
+      "11": {
+        "title": "ΤΟΚΟΙ",
+        "source_page": 43
+      },
+      "12": {
+        "title": "ΔΙΚΑΙΩΜΑΤΑ",
+        "source_page": 44
+      },
+      "13": {
+        "title": "ΩΦΕΛΕΙΑ ΑΠΟ ΚΕΦΑΛΑΙΟ",
+        "source_page": 45
+      },
+      "14": {
+        "title": "ΕΙΣΟΔΗΜΑ ΑΠΟ ΑΠΑΣΧΟΛΗΣΗ",
+        "source_page": 46
+      },
+      "15": {
+        "title": "ΑΜΟΙΒΕΣ ΔΙΕΥΘΥΝΤΩΝ",
+        "source_page": 47
+      },
+      "16": {
+        "title": "ΚΑΛΛΙΤΕΧΝΕΣ ΚΑΙ ΑΘΛΗΤΕΣ",
+        "source_page": 47
+      },
+      "17": {
+        "title": "ΣΥΝΤΑΞΕΙΣ",
+        "source_page": 48
+      },
+      "18": {
+        "title": "ΚΥΒΕΡΝΗΤΙΚΕΣ ΥΠΗΡΕΣΙΕΣ",
+        "source_page": 48
+      },
+      "19": {
+        "title": "ΣΠΟΥΔΑΣΤΕΣ",
+        "source_page": 48
+      },
+      "20": {
+        "title": "ΑΦΑΝΗΣ ΕΤΑΙΡΕΙΑ",
+        "source_page": 49
+      },
+      "21": {
+        "title": "ΑΛΛΑ ΕΙΣΟΔΗΜΑΤΑ",
+        "source_page": 49
+      },
+      "22": {
+        "title": "ΑΠΟΦΥΓΗ ΤΗΣ ΔΙΠΛΗΣ ΦΟΡΟΛΟΓΙΑΣ",
+        "source_page": 50
+      },
+      "23": {
+        "title": "ΜΗ ΔΙΑΚΡΙΤΙΚΗ ΜΕΤΑΧΕΙΡΙΣΗ",
+        "source_page": 50
+      },
+      "24": {
+        "title": "ΔΙΑΔΙΚΑΣΙΑ ΑΜΟΙΒΑΙΟΥ ΔΙΑΚΑΝΟΝΙΣΜΟΥ",
+        "source_page": 51
+      },
+      "25": {
+        "title": "ΑΝΤΑΛΛΑΓΗ ΠΛΗΡΟΦΟΡΙΩΝ",
+        "source_page": 52
+      },
+      "26": {
+        "title": "ΣΥΝΔΡΟΜΗ ΣΤΗΝ ΕΙΣΠΡΑΞΗ ΦΟΡΩΝ",
+        "source_page": 53
+      },
+      "27": {
+        "title": "ΜΕΛΗ ΔΙΠΛΩΜΑΤΙΚΩΝ ΑΠΟΣΤΟΛΩΝ ΚΑΙ ΠΡΟΞΕΝΙΚΩΝ ΑΠΟΣΤΟΛΏΝ",
+        "source_page": 56
+      },
+      "28": {
+        "title": "ΧΟΡΗΓΗΣΗ ΤΩΝ ΠΡΟΝΟΜΙΩΝ ΤΗΣ ΣΥΜΒΑΣΗΣ",
+        "source_page": 56
+      },
+      "29": {
+        "title": "ΘΕΣΗ ΣΕ ΙΣΧΥ",
+        "source_page": 58
+      },
+      "30": {
+        "title": "ΛΗΞΗ",
+        "source_page": 58
+      }
+    },
+    "page_repairs": {
+      "32": {
+        "native_fonts": ["/BRWABV+GrHelvetica,Bold", "/FPWDFN+TimesNewRomanPSMT", "/LGWILB+Calibri", "/VAWVVH+Calibri", "/VAWVVH+Calibri-Bold", "/VAWVVH+Century"],
+        "replacements": [
+          {
+            "before": "32 32",
+            "after": ""
+          }
+        ]
+      },
+      "33": {
+        "native_fonts": ["/BRWABV+Century", "/BRWABV+TimesNewRomanPSMT", "/BRWABV+YuGothicUI-Regular-90ms-RKSJ-H", "/HIWKHJ+GrHelvetica,Bold", "/LGWILB+Calibri", "/RCWSRP+Calibri", "/RCWSRP+Calibri-Bold"],
+        "remove_prefix": "季2",
+        "replacements": [
+          {
+            "before": "33 33",
+            "after": ""
+          }
+        ]
+      },
+      "34": {
+        "native_fonts": ["/HIWKHJ+TimesNewRomanPSMT", "/HIWKHJ+YuGothicUI-Regular-90ms-RKSJ-H", "/LGWILB+Calibri", "/NERPNX+GrHelvetica,Bold", "/XTRCXD+Calibri", "/XTRCXD+Calibri-Bold", "/XTRCXD+Century"],
+        "remove_prefix": "季3",
+        "replacements": [
+          {
+            "before": "34 34",
+            "after": ""
+          }
+        ]
+      },
+      "35": {
+        "native_fonts": ["/DKRHDR+Calibri", "/DKRHDR+Calibri-Bold", "/DKRHDR+GrHelvetica,Bold", "/LGWILB+Calibri", "/NERPNX+Century", "/NERPNX+TimesNewRomanPSMT", "/NERPNX+YuGothicUI-Regular-90ms-RKSJ-H"],
+        "remove_prefix": "季4",
+        "replacements": [
+          {
+            "before": "35 35",
+            "after": ""
+          }
+        ]
+      },
+      "36": {
+        "native_fonts": ["/JGRRJF+Calibri", "/JGRRJF+Calibri-Bold", "/LGWILB+Calibri", "/TVRZTL+Calibri-Bold", "/TVRZTL+Century", "/TVRZTL+TimesNewRomanPSMT", "/TVRZTL+YuGothicUI-Regular-90ms-RKSJ-H", "/ZMRJZZ+GrHelvetica,Bold"],
+        "remove_prefix": "季5",
+        "replacements": [
+          {
+            "before": "36 36",
+            "after": ""
+          }
+        ]
+      },
+      "37": {
+        "native_fonts": ["/LGWILB+Calibri", "/PXRBPT+Calibri", "/PXRBPT+Calibri-Bold", "/PXRBPT+GrHelvetica,Bold", "/ZMRJZZ+Century", "/ZMRJZZ+TimesNewRomanPSMT", "/ZMRJZZ+YuGothicUI-Regular-90ms-RKSJ-H"],
+        "remove_prefix": "季6",
+        "replacements": [
+          {
+            "before": "37 37",
+            "after": ""
+          }
+        ]
+      },
+      "38": {
+        "native_fonts": ["/FIROFN+Century", "/FIROFN+TimesNewRomanPSMT", "/FIROFN+YuGothicUI-Regular-90ms-RKSJ-H", "/LGWILB+Calibri", "/VTRGVH+Calibri", "/VTRGVH+Calibri-Bold", "/VTRGVH+GrHelvetica,Bold"],
+        "remove_prefix": "季7",
+        "replacements": [
+          {
+            "before": "38 38",
+            "after": ""
+          }
+        ]
+      },
+      "39": {
+        "native_fonts": ["/BKMQBV+Calibri-Bold", "/BKMQBV+GrHelvetica,Bold", "/LGWILB+Calibri", "/LZMYLB+Calibri", "/LZMYLB+Century", "/LZMYLB+TimesNewRomanPSMT", "/VTRGVH+YuGothicUI-Regular-90ms-RKSJ-H"],
+        "remove_prefix": "季8",
+        "replacements": [
+          {
+            "before": "39 39",
+            "after": ""
+          }
+        ]
+      },
+      "40": {
+        "native_fonts": ["/HBMVHJ+Calibri-Bold", "/LGWILB+Calibri", "/RVMIRP+Calibri", "/RVMIRP+Century", "/RVMIRP+TimesNewRomanPSMT", "/RVMIRP+YuGothicUI-Regular-90ms-RKSJ-H", "/XMMNXD+GrHelvetica,Bold"],
+        "remove_prefix": "季9",
+        "replacements": [
+          {
+            "before": "40 40",
+            "after": ""
+          }
+        ]
+      },
+      "41": {
+        "native_fonts": ["/DDMXDR+Calibri-Bold", "/DDMXDR+GrHelvetica,Bold", "/LGWILB+Calibri", "/NXMFNX+Calibri", "/NXMFNX+Calibri-Bold", "/XMMNXD+Century", "/XMMNXD+TimesNewRomanPSMT", "/XMMNXD+YuGothicUI-Regular-90ms-RKSJ-H"],
+        "remove_prefix": "季10",
+        "replacements": [
+          {
+            "before": "41 41",
+            "after": ""
+          }
+        ]
+      },
+      "42": {
+        "native_fonts": ["/DDMXDR+TimesNewRomanPSMT", "/DDMXDR+YuGothicUI-Regular-90ms-RKSJ-H", "/JZMCJF+Calibri-Bold", "/JZMCJF+GrHelvetica,Bold", "/LGWILB+Calibri", "/TOMPTL+Calibri", "/TOMPTL+Calibri-Bold", "/TOMPTL+Century"],
+        "remove_prefix": "季11",
+        "replacements": [
+          {
+            "before": "42 42",
+            "after": ""
+          }
+        ]
+      },
+      "43": {
+        "native_fonts": ["/JZMCJF+YuGothicUI-Regular-90ms-RKSJ-H", "/LGWILB+Calibri", "/PQHMPT+Calibri-Bold", "/PQHMPT+GrHelvetica,Bold", "/ZFMUZZ+Calibri", "/ZFMUZZ+Century", "/ZFMUZZ+TimesNewRomanPSMT"],
+        "remove_prefix": "季12",
+        "replacements": [
+          {
+            "before": "43 43",
+            "after": ""
+          }
+        ]
+      },
+      "44": {
+        "native_fonts": ["/FBHEFN+Calibri", "/FBHEFN+Century", "/FBHEFN+TimesNewRomanPSMT", "/LGWILB+Calibri", "/LSHJLB+GrHelvetica,Bold", "/PQHMPT+YuGothicUI-Regular-90ms-RKSJ-H", "/VHHWVH+Calibri-Bold"],
+        "remove_prefix": "季13",
+        "replacements": [
+          {
+            "before": "44 44",
+            "after": ""
+          }
+        ]
+      },
+      "45": {
+        "native_fonts": ["/BDHBBV+Calibri", "/BDHBBV+Calibri-Bold", "/LGWILB+Calibri", "/LSHJLB+Century", "/LSHJLB+TimesNewRomanPSMT", "/LSHJLB+YuGothicUI-Regular-90ms-RKSJ-H", "/ROHTRP+GrHelvetica,Bold"],
+        "remove_prefix": "季14",
+        "replacements": [
+          {
+            "before": "45 45",
+            "after": ""
+          }
+        ]
+      },
+      "46": {
+        "native_fonts": ["/HUHLHJ+Calibri", "/HUHLHJ+Calibri-Bold", "/HUHLHJ+Century", "/LGWILB+Calibri", "/ROHTRP+TimesNewRomanPSMT", "/ROHTRP+YuGothicUI-Regular-90ms-RKSJ-H", "/XFHDXD+Calibri-Bold", "/XFHDXD+GrHelvetica,Bold"],
+        "remove_prefix": "季15",
+        "replacements": [
+          {
+            "before": "46 46",
+            "after": ""
+          }
+        ]
+      },
+      "47": {
+        "native_fonts": ["/DWHIDR+Calibri-Bold", "/DWHIDR+GrHelvetica,Bold", "/LGWILB+Calibri", "/NQHVNX+Calibri", "/NQHVNX+Calibri-Bold", "/NQHVNX+Century", "/XFHDXD+TimesNewRomanPSMT", "/XFHDXD+YuGothicUI-Regular-90ms-RKSJ-H"],
+        "remove_prefix": "季16",
+        "replacements": [
+          {
+            "before": "47 47",
+            "after": ""
+          }
+        ]
+      },
+      "48": {
+        "native_fonts": ["/DWHIDR+YuGothicUI-Regular-90ms-RKSJ-H", "/JSCSJF+Calibri", "/JSCSJF+GrHelvetica,Bold", "/LGWILB+Calibri", "/THCATL+Calibri-Bold", "/THCATL+Century", "/THCATL+TimesNewRomanPSMT"],
+        "remove_prefix": "季17",
+        "replacements": [
+          {
+            "before": "48 48",
+            "after": ""
+          }
+        ]
+      },
+      "49": {
+        "native_fonts": ["/FUCPFN+GrHelvetica,Bold", "/LGWILB+Calibri", "/PJCCPT+Calibri-Bold", "/ZYCKZZ+Calibri", "/ZYCKZZ+Century", "/ZYCKZZ+TimesNewRomanPSMT", "/ZYCKZZ+YuGothicUI-Regular-90ms-RKSJ-H"],
+        "remove_prefix": "季18",
+        "replacements": [
+          {
+            "before": "49 49",
+            "after": ""
+          }
+        ]
+      },
+      "50": {
+        "native_fonts": ["/FUCPFN+Century", "/FUCPFN+TimesNewRomanPSMT", "/FUCPFN+YuGothicUI-Regular-90ms-RKSJ-H", "/LGWILB+Calibri", "/LLCZLB+GrHelvetica,Bold", "/VACHVH+Calibri", "/VACHVH+Calibri-Bold"],
+        "remove_prefix": "季19",
+        "replacements": [
+          {
+            "before": "50 50",
+            "after": ""
+          }
+        ]
+      },
+      "51": {
+        "native_fonts": ["/BWCRBV+Calibri", "/BWCRBV+Calibri-Bold", "/BWCRBV+Century", "/LGWILB+Calibri", "/LLCZLB+TimesNewRomanPSMT", "/LLCZLB+YuGothicUI-Regular-90ms-RKSJ-H", "/RCCJRP+Calibri-Bold", "/RCCJRP+GrHelvetica,Bold"],
+        "remove_prefix": "季20",
+        "replacements": [
+          {
+            "before": "51 51",
+            "after": ""
+          }
+        ]
+      },
+      "52": {
+        "native_fonts": ["/HNXWHJ+Calibri", "/HNXWHJ+Century", "/LGWILB+Calibri", "/RCCJRP+TimesNewRomanPSMT", "/RCCJRP+YuGothicUI-Regular-90ms-RKSJ-H", "/XYXOXD+Calibri-Bold", "/XYXOXD+GrHelvetica,Bold"],
+        "remove_prefix": "季21",
+        "replacements": [
+          {
+            "before": "52 52",
+            "after": ""
+          }
+        ]
+      },
+      "53": {
+        "native_fonts": ["/DPXYDR+Calibri-Bold", "/LGWILB+Calibri", "/NJXGNX+Calibri", "/NJXGNX+Century", "/NJXGNX+TimesNewRomanPSMT", "/NJXGNX+YuGothicUI-Regular-90ms-RKSJ-H", "/TAXQTL+GrHelvetica,Bold"],
+        "remove_prefix": "季22",
+        "replacements": [
+          {
+            "before": "53 53",
+            "after": ""
+          }
+        ]
+      },
+      "54": {
+        "native_fonts": ["/JLXDEF+Calibri", "/JLXDEF+Century", "/LGWILB+Calibri", "/TAXQTL+TimesNewRomanPSMT", "/TAXQTL+YuGothicUI-Regular-90ms-RKSJ-H", "/ZRXVUZ+Calibri-Bold", "/ZRXVUZ+GrHelvetica,Bold"],
+        "remove_prefix": "季23",
+        "replacements": [
+          {
+            "before": "54 54",
+            "after": ""
+          }
+        ]
+      },
+      "55": {
+        "native_fonts": ["/FNXFAN+Calibri-Bold", "/FNXFAN+GrHelvetica,Bold", "/LGWILB+Calibri", "/PCXNKT+Calibri", "/PCXNKT+Century", "/PCXNKT+TimesNewRomanPSMT", "/ZRXVUZ+YuGothicUI-Regular-90ms-RKSJ-H"],
+        "remove_prefix": "季24",
+        "replacements": [
+          {
+            "before": "55 55",
+            "after": ""
+          }
+        ]
+      },
+      "56": {
+        "native_fonts": ["/BPSCWV+GrHelvetica,Bold", "/FNXFAN+YuGothicUI-Regular-90ms-RKSJ-H", "/LESPGB+Calibri-Bold", "/LGWILB+Calibri", "/VTXXQH+Calibri", "/VTXXQH+Century", "/VTXXQH+TimesNewRomanPSMT"],
+        "remove_prefix": "季25",
+        "replacements": [
+          {
+            "before": "56 56",
+            "after": ""
+          }
+        ]
+      },
+      "57": {
+        "native_fonts": ["/BPSCWV+TimesNewRomanPSMT", "/BPSCWV+YuGothicUI-Regular-90ms-RKSJ-H", "/HGSMCJ+Calibri-Bold", "/HGSMCJ+GrHelvetica,Bold", "/LGWILB+Calibri", "/RVSUMP+Calibri", "/RVSUMP+Century"],
+        "remove_prefix": "季26",
+        "replacements": [
+          {
+            "before": "57 57",
+            "after": ""
+          }
+        ]
+      },
+      "58": {
+        "native_fonts": ["/DISJYR+GrHelvetica,Bold", "/HGSMCJ+TimesNewRomanPSMT", "/HGSMCJ+YuGothicUI-Regular-90ms-RKSJ-H", "/LGWILB+Calibri", "/NXSWIX+Calibri-Bold", "/XRSESD+Calibri", "/XRSESD+Century"],
+        "remove_prefix": "季27",
+        "replacements": [
+          {
+            "before": "58 58",
+            "after": ""
+          }
+        ]
+      },
+      "59": {
+        "native_fonts": ["/DISJYR+Century", "/DISJYR+TimesNewRomanPSMT", "/DISJYR+YuGothicUI-Regular-90ms-RKSJ-H", "/JESTEF+GrHelvetica,Bold", "/LGWILB+Calibri", "/TTSBOL+Calibri", "/TTSBOL+Calibri-Bold"],
+        "remove_prefix": "季28",
+        "replacements": [
+          {
+            "before": "59 59",
+            "after": ""
+          }
+        ]
+      }
+    },
+    "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 59, 60, 61, 62, 63],
+    "text_coverage": "ratifying_law_with_incorporated_code",
+    "coverage_note": "Περιλαμβάνονται τα δύο άρθρα του νόμου και τα 30 άρθρα της Σύμβασης στην ελληνική μετάφραση. Το πρωτότυπο κείμενο, το προοίμιο, οι υπογραφές και το Πρωτόκολλο διατίθενται στο ΦΕΚ."
+  },
+  "impacts_statute": {
+    "document_id": "law:5363:2026",
+    "incorporated_in_unit_id": "law:5363:2026:article:5",
+    "sha256": "cfaab38611885871f6e7d8c29abc3cfba2c1e0f0b9e1fd2c7da51370ae6c294d",
+    "pdf_filename": "law-5363-2026.pdf",
+    "filename": "statute-impacts-5363-2026.json",
+    "source_url": "https://api.et.gr/apiLAW/1/2026/5363/pdf",
+    "scope_title": "Καταστατικό της IMPACTS - EDIC",
+    "scope_type": "agreement",
+    "scope_count_label": "άρθρα Καταστατικού",
+    "section_prefix": "Καταστατικό",
+    "first_page": 5,
+    "boundary_page": 20,
+    "first_article": 1,
+    "last_article": 36,
+    "total_articles": 36,
+    "end_heading": "Άρθρο 6",
+    "reviewed_titles": {
+      "1": {
+        "title": "Ορισμοί",
+        "source_page": 5
+      },
+      "2": {
+        "title": "Επωνυμία, έδρα, εγκαταστάσεις και γλώσσα εργασίας",
+        "source_page": 6
+      },
+      "3": {
+        "title": "Δραστηριότητες",
+        "source_page": 6
+      },
+      "4": {
+        "title": "Μέλη και φορέας εκπροσώπησης",
+        "source_page": 9
+      },
+      "5": {
+        "title": "Προϋποθέσεις απόκτησης της ιδιότητας μέλους",
+        "source_page": 9
+      },
+      "6": {
+        "title": "Προϋποθέσεις απόκτησης της ιδιότητας παρατηρητή",
+        "source_page": 10
+      },
+      "7": {
+        "title": "Λήξη της ιδιότητας μέλους και καθεστώς παρατηρητή",
+        "source_page": 10
+      },
+      "8": {
+        "title": "Δικαιώματα και υποχρεώσεις μελών",
+        "source_page": 11
+      },
+      "9": {
+        "title": "Παρατηρητές",
+        "source_page": 11
+      },
+      "10": {
+        "title": "Συνεισφορές",
+        "source_page": 12
+      },
+      "11": {
+        "title": "Συνέλευση των Μελών",
+        "source_page": 12
+      },
+      "12": {
+        "title": "Διευθυντής",
+        "source_page": 14
+      },
+      "13": {
+        "title": "Συμβούλιο Στρατηγικού Προσανατολισμού",
+        "source_page": 14
+      },
+      "14": {
+        "title": "Συμβουλευτική Επιτροπή Φορέων της ΕΕ",
+        "source_page": 15
+      },
+      "15": {
+        "title": "Ομάδες Εργασίας Workstreams",
+        "source_page": 15
+      },
+      "16": {
+        "title": "Η Ευρωπαϊκή Επιτροπή",
+        "source_page": 16
+      },
+      "17": {
+        "title": "Υποβολή εκθέσεων στην Επιτροπή",
+        "source_page": 16
+      },
+      "18": {
+        "title": "Πόροι",
+        "source_page": 16
+      },
+      "19": {
+        "title": "Δημοσιονομικές αρχές, λογαριασμοί και έλεγχος",
+        "source_page": 16
+      },
+      "20": {
+        "title": "Απαλλαγές φόρου και ειδικών φόρων κατανάλωσης",
+        "source_page": 17
+      },
+      "21": {
+        "title": "Ευθύνη και ασφάλιση",
+        "source_page": 17
+      },
+      "22": {
+        "title": "Στρατηγική υλοποίησης",
+        "source_page": 17
+      },
+      "23": {
+        "title": "Πολιτική πρόσβασης για χρήστες",
+        "source_page": 17
+      },
+      "24": {
+        "title": "Πολιτική διάδοσης",
+        "source_page": 18
+      },
+      "25": {
+        "title": "Πολιτική αξιολόγησης",
+        "source_page": 18
+      },
+      "26": {
+        "title": "Πολιτική δικαιωμάτων πνευματικής ιδιοκτησίας",
+        "source_page": 18
+      },
+      "27": {
+        "title": "Πολιτική απασχόλησης",
+        "source_page": 18
+      },
+      "28": {
+        "title": "Πολιτική προμηθειών",
+        "source_page": 18
+      },
+      "29": {
+        "title": "Πολιτική δεδομένων",
+        "source_page": 19
+      },
+      "30": {
+        "title": "Διάρκεια",
+        "source_page": 19
+      },
+      "31": {
+        "title": "Λύση της IMPACTS - EDIC",
+        "source_page": 19
+      },
+      "32": {
+        "title": "Εφαρμοστέο δίκαιο",
+        "source_page": 19
+      },
+      "33": {
+        "title": "Διαφορές",
+        "source_page": 19
+      },
+      "34": {
+        "title": "Τροποποιήσεις του Καταστατικού",
+        "source_page": 19
+      },
+      "35": {
+        "title": "Διατάξεις σύστασης",
+        "source_page": 20
+      },
+      "36": {
+        "title": "Μεταβατικά μέτρα",
+        "source_page": 20
+      }
+    },
+    "article_labels": ["Άρθρο πρώτο", "Άρθρο δεύτερο", "Άρθρο τρίτο", "Άρθρο τέταρτο", "Άρθρο πέμπτο", "Άρθρο έκτο", "Άρθρο έβδομο", "Άρθρο όγδοο", "Άρθρο ένατο", "Άρθρο δέκατο", "Άρθρο ενδέκατο", "Άρθρο δωδέκατο", "Άρθρο δέκατο τρίτο", "Άρθρο δέκατο τέταρτο", "Άρθρο δέκατο πέμπτο", "Άρθρο δέκατο έκτο", "Άρθρο δέκατο έβδομο", "Άρθρο δέκατο όγδοο", "Άρθρο δέκατο ένατο", "Άρθρο εικοστό", "Άρθρο εικοστό πρώτο", "Άρθρο εικοστό δεύτερο", "Άρθρο εικοστό τρίτο", "Άρθρο εικοστό τέταρτο", "Άρθρο εικοστό πέμπτο", "Άρθρο εικοστό έκτο", "Άρθρο εικοστό έβδομο", "Άρθρο εικοστό όγδοο", "Άρθρο εικοστό ένατο", "Άρθρο τριακοστό", "Άρθρο τριακοστό πρώτο", "Άρθρο τριακοστό δεύτερο", "Άρθρο τριακοστό τρίτο", "Άρθρο τριακοστό τέταρτο", "Άρθρο τριακοστό πέμπτο", "Άρθρο τριακοστό έκτο"],
+    "pdf_only_pages": [],
+    "text_coverage": "ratifying_law_with_incorporated_code",
+    "coverage_note": "Περιλαμβάνονται τα 16 άρθρα του νόμου και τα 36 άρθρα του Καταστατικού της IMPACTS - EDIC, με χωριστές παραπομπές."
+  },
   "vat": {
     "document_id": "law:5144:2024",
     "incorporated_in_unit_id": "law:5144:2024:article:1",

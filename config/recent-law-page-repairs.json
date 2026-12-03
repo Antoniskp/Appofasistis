@@ -2,6 +2,67 @@
   "schema_version": 1,
   "entries": [
     {
+      "number": "5134",
+      "year": "2024",
+      "pdf_sha256": "32adb5d0a3cfbd09ada6573bca3c0b4f1d407893673571c806a2901f24f13729",
+      "exclude_pages": [56],
+      "review_basis": "The final page is general National Printing Office information following the signed law."
+    },
+    {
+      "number": "5135",
+      "year": "2024",
+      "pdf_sha256": "d33f214b9e4b082e244d114c56fcdd3b3efc93aef4e346fd363b326f734d610a",
+      "exclude_pages": [32],
+      "review_basis": "The final page is general National Printing Office information following the signed law."
+    },
+    {
+      "number": "5136",
+      "year": "2024",
+      "pdf_sha256": "15799bcd0a074fab788090bdac91a5e5f76219ae6ae35f2318750d318ee67168",
+      "exclude_pages": [11, 12, 13, 14, 15, 16, 24],
+      "review_basis": "The rendered Gazette identifies pages 11–16 as the penalties table appended to Article 24. Font extraction is corrupt on those pages. The final printer notice follows the signatures."
+    },
+    {
+      "number": "5140",
+      "year": "2024",
+      "pdf_sha256": "69c278d9f13e516124d2628ea4f645db5bc2037ecd230f36f46470e1d3cd2daf",
+      "exclude_pages": [32],
+      "review_basis": "The final page is general National Printing Office information following the signed law."
+    },
+    {
+      "number": "5142",
+      "year": "2024",
+      "pdf_sha256": "440b5f252c6d052a01a500500fef82fb1b610dc4810b5809c52a093573deabb7",
+      "exclude_pages": [20],
+      "review_basis": "The final page is general National Printing Office information following the signed law."
+    },
+    {
+      "number": "5143",
+      "year": "2024",
+      "pdf_sha256": "828864e03850d959415f2731835c446acf0868eeb0e9a9d3c7f1f828a60702ec",
+      "exclude_pages": [36],
+      "review_basis": "The final page is general National Printing Office information following the signed law."
+    },
+    {
+      "number": "5363",
+      "year": "2026",
+      "pdf_sha256": "cfaab38611885871f6e7d8c29abc3cfba2c1e0f0b9e1fd2c7da51370ae6c294d",
+      "exclude_pages": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 26],
+      "pages": [
+        {
+          "page": 5,
+          "native_fonts": ["/QGBBHI+MyriadPro-Regular"],
+          "end_anchor": "ΣΥΜΦΩΝΟΥΝ ΤΑ ΑΚΟΛΟΥΘΑ:"
+        },
+        {
+          "page": 20,
+          "native_fonts": ["/QGBBHI+MyriadPro-Regular", "/QGBBHI+MyriadPro-Semibold"],
+          "start_anchor": "Άρθρο 6\nΕπίλυση διαφορών"
+        }
+      ],
+      "review_basis": "Original Gazette pages 5–20 contain the numbered statute between the preamble and Article 6 of the law. The statute is indexed separately with the original page numbers."
+    },
+    {
       "number": "5149",
       "year": "2024",
       "pdf_sha256": "adb981286618ef7cb536918c70a960ab3d98dec699b7d40263ea36646d9e1f98",

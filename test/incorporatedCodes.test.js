@@ -59,6 +59,17 @@ test('an incorporated agreement uses its own route and paragraph identity',()=>{
  assert.equal(params.get('paragraph'),'1');
 });
 
+test('ordinal statute citations use the longest matching heading and preserve the paragraph',()=>{
+ const text='Τίτλος 1\n1. Η παρ. 2 του άρθρου δέκατου τρίτου. Το άρθρο δέκατο τρίτο του ν. 5306/2026.';
+ const a={...section(1,20),text,page_spans:[{page:20,start:0,end:text.length}]};
+ const statute={...code,scope_key:'statute',scope_type:'agreement',article_labels:['Άρθρο πρώτο','Άρθρο δέκατο','Άρθρο δέκατο τρίτο'],sections:[a,section(2,20),section(3,20)]};
+ const graph=buildRecentGraph(source,{...entry,incorporated_codes:['statute']},[],[statute]);
+ const refs=graph.references.filter(ref=>ref.evidence_basis==='ordinal_incorporated_reference');
+ assert.deepEqual(refs.map(ref=>ref.target_canonical_id),[id+':agreement:statute:article:3:paragraph:2']);
+ assert.equal(refs[0].raw_text,'παρ. 2 του άρθρου δέκατου τρίτου');
+ assert.equal(new URLSearchParams(referenceUrl(refs[0]).slice(1)).get('article'),'agreement-3');
+});
+
 
 test('a paragraph starting after an inter-page newline uses the page of its printed marker',()=>{
  const changed=structuredClone(code),s=changed.sections[0],boundary=s.text.indexOf('\n2.');s.page_spans=[{page:14,start:0,end:boundary},{page:15,start:boundary+1,end:s.text.length}];s.source_pages=[14,15];

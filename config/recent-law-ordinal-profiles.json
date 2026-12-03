@@ -2,6 +2,341 @@
   "schema_version": 1,
   "entries": [
     {
+      "number": "5132",
+      "year": "2024",
+      "pdf_sha256": "a615f660069acfa93ec5674e786a821ad1ae9806723e4267eed147040059db89",
+      "native_pages": [2, 36, 37],
+      "native_page_rules": {
+        "2": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Πρωτοκόλλου",
+          "end_anchor": "έχουν ως εξής:",
+          "removed_prefix_sha256": "703bfb02abad09e4023f2f40462ae014fffd964310c9d54d775463f312871347",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "16990a114292534b5863dcefe942bc531ed11f7023f5f5ecdf8712fad0c4b322"
+        },
+        "36": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "3cecf49f706ea1f3051a99f5be935e275c2e8dee4353400f53ff161b8c92210d"
+        },
+        "37": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "68a4a2b64f0a1404ac8b741c957bb40081227f22a655991bc7a6d44912401de3"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Πρωτοκόλλου",
+        "2": "Αρμόδια αρχή",
+        "3": "Εξουσιοδοτικές διατάξεις",
+        "4": "Λεπτομέρειες εφαρμογής της Σύμβασης -\nΑντικατάσταση άρθρου τρίτου ν. 2540/1997",
+        "5": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 2
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 36
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 36
+        },
+        {
+          "number": "4",
+          "label": "Άρθρο τέταρτο",
+          "page": 36
+        },
+        {
+          "number": "5",
+          "label": "Άρθρο πέμπτο",
+          "page": 36
+        }
+      ],
+      "pdf_only_pages": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35],
+      "coverage_note": "Το κυρούμενο Πρωτόκολλο και τα παραρτήματά του διατίθενται στο πρωτότυπο PDF.",
+      "review_basis": "The rendered Gazette confirms legislative headings and separates the ratified material from the law’s text."
+    },
+    {
+      "number": "5133",
+      "year": "2024",
+      "pdf_sha256": "1b891305c6a60d7338a081c49fb6559050df0e7efab13e6a9cfa12e91430482c",
+      "native_pages": [1, 9],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Μνημονίου",
+          "end_anchor": "έχει ως εξής:",
+          "removed_prefix_sha256": "60faa70d8957659af2891e61e41e9914c412b2ce0aa8735911e74d1172196561",
+          "removed_suffix_sha256": "0f77943ab4d98704caa79f6d87e1a34cddc5d36209b010785c3aeed6a91afaca",
+          "text_sha256": "4fcefd0400a5ba2fdffcfcc178caa076fb3a2c2002cfa1ed062f404fd9260f2c"
+        },
+        "9": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "85fb6695dee1494e34531464b10f8a95d33dd4495d2da45a5e54c3aefe307621"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Μνημονίου",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 9
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8],
+      "coverage_note": "Το υπογεγραμμένο μνημόνιο διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "The rendered Gazette confirms legislative headings and separates the ratified material from the law’s text."
+    },
+    {
+      "number": "5137",
+      "year": "2024",
+      "pdf_sha256": "8855ba6f9053b29a974e7f4459223b8ab2ad39f09de135231b42ee21ce48584a",
+      "native_pages": [1, 64],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Σύμβασης και Πρωτοκόλλου",
+          "end_anchor": "έχουν ως εξής:",
+          "removed_prefix_sha256": "72c7950914a34ea0248b41dc3fc32b5120bb218bf94f68936dfde88febe5b804",
+          "removed_suffix_sha256": "97088fd64f9c006af250e1e642c1b6f085ceab5cb01e34319590b15783c8d7d2",
+          "text_sha256": "5d4c694714822bf511a3a14359ddf615b73da86c8198c59899e1d555d17cf248"
+        },
+        "64": {
+          "start_anchor": null,
+          "end_anchor": "Ο επί της Δικαιοσύνης Υπουργός\nΓΕΩΡΓΙΟΣ ΦΛΩΡΙΔΗΣ",
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "dd46460803a0b7bc757ba9393b80b2bb483c339971f62683c6d61733bc33054e",
+          "text_sha256": "75b193a160739a8d59958d0b1fbc532e56783dd02c726016fefe1569461954ab"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Σύμβασης και Πρωτοκόλλου",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 64
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 59, 60, 61, 62, 63],
+      "coverage_note": "Περιλαμβάνονται τα δύο άρθρα του νόμου και τα 30 άρθρα της Σύμβασης στην ελληνική μετάφραση. Το πρωτότυπο κείμενο, το προοίμιο, οι υπογραφές και το Πρωτόκολλο διατίθενται στο ΦΕΚ.",
+      "review_basis": "The rendered Gazette confirms legislative headings and separates the ratified material from the law’s text."
+    },
+    {
+      "number": "5138",
+      "year": "2024",
+      "pdf_sha256": "aa00b1db3bae1b51ea5a83c9380bdabb54028256d4a7a0077634428b52c2eb97",
+      "native_pages": [1, 6],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Συμφωνίας",
+          "end_anchor": "η οποία έχει ως εξής:",
+          "removed_prefix_sha256": "7dc7bf9a5fb1ab6145106d8ef4a71f44ea219d027b4c073dd1512bdb87cefd2f",
+          "removed_suffix_sha256": "65086b0c24fa0dc2d896863eed32cd609bfaca23828ab46be26caffaf52cfa10",
+          "text_sha256": "6bc73a822144981f51b128bcc298396916df7e82bb55d6ffc006f79950b7dc21"
+        },
+        "6": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "89ca629e1615cd30f85ec38ffcd542e75102bfc80a612c7bc206948190172d3e"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Συμφωνίας",
+        "2": "Μελέτες λιμενικών έργων που εκτελούνται\nαπό την «Οργανισμός Λιμένος Θεσσαλονίκης\nΑ.Ε.» ή για λογαριασμό της - Τροποποίηση\nπαρ. 3 άρθρου 10 ν. 4522/2018",
+        "3": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 6
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 6
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5],
+      "coverage_note": "Η υπογεγραμμένη συμφωνία τροποποίησης διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "Checksum-pinned original Gazette. The rendered pages confirm the legislative articles and the boundaries of the signed text."
+    },
+    {
+      "number": "5139",
+      "year": "2024",
+      "pdf_sha256": "e467595829d2c45df578e6421a74ac164f87f1f80f3966542a07abd5c00d1df0",
+      "native_pages": [1, 10],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Μνημονίου",
+          "end_anchor": "έχει ως εξής:",
+          "removed_prefix_sha256": "07a2e456b1a8edf770772add6acb0e51318110e05ba7fae0c1e37d5a298ec8d2",
+          "removed_suffix_sha256": "f97171cd6fdd0972c8016c7e1b940bb265dbaab6c599b78463454314580684b2",
+          "text_sha256": "7e99cb68820dc078c76361cc618429a0d9c97a5de84d26af452d9d9e2f6991bc"
+        },
+        "10": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "d6909fb32cf90ffd21fa701b7a56ef645f3e3b7626ace4c3627bd9dcd8f39afc"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Μνημονίου",
+        "2": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 10
+        }
+      ],
+      "pdf_only_pages": [2, 3, 4, 5, 6, 7, 8, 9],
+      "coverage_note": "Το υπογεγραμμένο μνημόνιο διατίθεται στο πρωτότυπο PDF.",
+      "review_basis": "Checksum-pinned original Gazette. The rendered pages confirm the legislative articles and the boundaries of the signed text."
+    },
+    {
+      "number": "5141",
+      "year": "2024",
+      "pdf_sha256": "bfb32d385c26ef5066f3f4beea56ae1e4a1d7dfb3f983c44a34a5d7a8e02a37b",
+      "native_pages": [1, 2, 233, 234, 235, 236],
+      "native_page_rules": {
+        "1": {
+          "start_anchor": "Άρθρο πρώτο\nΚύρωση Σύμβασης Παραχώρησης",
+          "end_anchor": "λειτουργία, συντήρηση",
+          "removed_prefix_sha256": "f36ede51e77fcfb6816165fa25f27b3c35dc9c46a00e8f316cfefc99ac21b5a5",
+          "removed_suffix_sha256": "e5f2911c315e6ad36bddfb05630eb8df4e4d0bb5ae999ab3e81379709e54c1a8",
+          "text_sha256": "f4e67b4f9b40f29631809cd7e01cf02f7b95ddf6bb4698fede7ab146689780bd"
+        },
+        "2": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "7e566d024df48115b658c70f05eb6b8b16659613b01bdae5ab086c2e64a7b03a"
+        },
+        "233": {
+          "start_anchor": "Άρθρο δεύτερο\nΥποκατάσταση",
+          "end_anchor": null,
+          "removed_prefix_sha256": "93af5b5c41e07693e6b28fbc705488c98b09911701157b866c25a00494f42795",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "7295a9fc46a7eaeed92c994775ec78f87755d2a2fd254a7bac123500672577b4"
+        },
+        "234": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "1c10a3569575be65b1e3e5cbedbf83256a9714a1a330c76a711a8f4f560e8f91"
+        },
+        "235": {
+          "start_anchor": null,
+          "end_anchor": null,
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_sha256": "913626f6490f58024a2bfd6477e7d526419e77c315313662514712d5cf79555b"
+        },
+        "236": {
+          "start_anchor": null,
+          "end_anchor": "Ο επί της Δικαιοσύνης Υπουργός\nΓΕΩΡΓΙΟΣ ΦΛΩΡΙΔΗΣ",
+          "removed_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "removed_suffix_sha256": "dd46460803a0b7bc757ba9393b80b2bb483c339971f62683c6d61733bc33054e",
+          "text_sha256": "839d9e9e6d8718bfe9800e9e9a81873a906d749bddeeda01be8d19ee9d15530c"
+        }
+      },
+      "primary_titles": {
+        "1": "Κύρωση Σύμβασης Παραχώρησης",
+        "2": "Υποκατάσταση",
+        "3": "Προσωπικά δεδομένα",
+        "4": "Συνδρομητικές συμβάσεις\nδιέλευσης και Διόδια Τέλη",
+        "5": "Ευθύνη",
+        "6": "Τελικές διατάξεις",
+        "7": "Έναρξη ισχύος"
+      },
+      "primary_headings": [
+        {
+          "number": "1",
+          "label": "Άρθρο πρώτο",
+          "page": 1
+        },
+        {
+          "number": "2",
+          "label": "Άρθρο δεύτερο",
+          "page": 233
+        },
+        {
+          "number": "3",
+          "label": "Άρθρο τρίτο",
+          "page": 233
+        },
+        {
+          "number": "4",
+          "label": "Άρθρο τέταρτο",
+          "page": 234
+        },
+        {
+          "number": "5",
+          "label": "Άρθρο πέμπτο",
+          "page": 235
+        },
+        {
+          "number": "6",
+          "label": "Άρθρο έκτο",
+          "page": 235
+        },
+        {
+          "number": "7",
+          "label": "Άρθρο έβδομο",
+          "page": 235
+        }
+      ],
+      "pdf_only_pages": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232],
+      "coverage_note": "Η σύμβαση παραχώρησης και το συνοδευτικό υλικό διατίθενται στο πρωτότυπο PDF.",
+      "review_basis": "Checksum-pinned original Gazette. The rendered pages confirm the legislative articles and the boundaries of the signed text."
+    },
+    {
       "number": "5144",
       "year": "2024",
       "pdf_sha256": "5da7eb8b45b853eb79659cba0018ee788a23fc9d2e53868691b2f03d9af30714",

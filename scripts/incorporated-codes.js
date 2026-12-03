@@ -28,9 +28,34 @@ function loadIncorporatedCodes(directory, source, entry) {
     return code;
   });
 }
+function parseOrdinalScopeReferences(text, labels, documentId, prefix) {
+  const references = [];
+  const numbers = new Map();
+  for (const [index, label] of labels.entries()) {
+    const nominative = label.slice('Άρθρο '.length);
+    const genitive = nominative.replace(/ο(?=\s|$)/gu, 'ου');
+    numbers.set(nominative, String(index + 1));
+    numbers.set(genitive, String(index + 1));
+  }
+  const ordinals = [...numbers.keys()].sort((a,b)=>b.length-a.length).map(s=>s.replaceAll(' ','\\s+')).join('|');
+  const pattern = new RegExp('(?:(?:παρ\\.|παραγράφου)\\s+(\\d+)\\s+του\\s+)?άρθρ(?:ο|ου)\\s+(' + ordinals + ')(?![\\p{L}\\p{N}])', 'giu');
+  const [, document_number, document_year] = documentId.split(':');
+  for (const match of text.matchAll(pattern)) {
+    const end = match.index + match[0].length;
+    if (/^\s+(?:του|της)\s+(?:ν\.|νόμου|Συντάγματος|Κανονισμού|(?:Εκτελεστικής\s+)?Απόφασης|Συνθήκης)/iu.test(text.slice(end))) continue;
+    const article = numbers.get(match[2].toLocaleLowerCase('el').replace(/\s+/gu,' ')), paragraph = match[1] || null;
+    references.push({
+      raw_text: match[0], start: match.index, end, document_type: 'law', document_number, document_year,
+      document_canonical_id: documentId, target_canonical_id: prefix + ':article:' + article + (paragraph ? ':paragraph:' + paragraph : ''),
+      article, paragraph, relation_type: 'mentions', confidence: 1, evidence_basis: 'ordinal_incorporated_reference',
+    });
+  }
+  return references;
+}
 function appendIncorporatedCodes(graph, codes, known, explicitOwnReferences) {
   for (const code of codes) {
     const id=graph.document.canonical_id, scopeType=code.scope_type||'code', prefix=id+':'+scopeType+':'+code.scope_key;
+    const ordinalLabels=code.article_labels?.every(label=>label.startsWith('Άρθρο ')) ? code.article_labels : [];
     for (const section of code.sections) {
       const articleId=prefix+':article:'+section.number;
       const pageAt=offset=>section.page_spans.find(p=>offset>=p.start&&offset<p.end)?.page||section.source_page;
@@ -39,7 +64,8 @@ function appendIncorporatedCodes(graph, codes, known, explicitOwnReferences) {
       const children=splitNumberedParagraphs(section.text).map(p=>({...scope,id:articleId+':paragraph:'+p.number,document_id:id,parent_id:articleId,unit_type:'paragraph',label:'παρ. '+p.number,article_number:section.number,paragraph_number:p.number,title:null,text:p.text,start_offset:p.start,end_offset:p.end,source_page:pageAt(p.start+section.text.slice(p.start,p.end).search(/\S/u)),source_pages:section.page_spans.filter(s=>s.start<p.start+section.text.slice(p.start,p.end).trimEnd().length&&s.end>p.start+section.text.slice(p.start,p.end).search(/\S/u)).map(s=>s.page)}));
       graph.units.push(...children);
       const own=explicitOwnReferences(section.text,id,section.number).map(r=>({...r,target_canonical_id:r.target_canonical_id.replace(id+':article:',prefix+':article:'),evidence_basis:'explicit_incorporated_'+scopeType+'_reference'}));
-      for (const r of resolveGreekLegalReferences([...parseGreekLegalCitations(section.text),...parseCodeReferences(section.text,id,{scope:code.scope_key,publishedAt:graph.document.published_at}),...own],known)) {
+      const ordinal=ordinalLabels?.length ? parseOrdinalScopeReferences(section.text,ordinalLabels,id,prefix) : [];
+      for (const r of resolveGreekLegalReferences([...parseGreekLegalCitations(section.text),...parseCodeReferences(section.text,id,{scope:code.scope_key,publishedAt:graph.document.published_at}),...own,...ordinal],known)) {
         const child=children.find(p=>r.start>=p.start_offset&&r.start<p.end_offset);
         graph.references.push({...r,from_document_id:id,from_unit_id:child?.id||articleId,source_page:pageAt(r.start),evidence_source_url:code.source_url});
       }

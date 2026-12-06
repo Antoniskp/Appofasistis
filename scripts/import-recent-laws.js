@@ -72,7 +72,7 @@ function buildRecentGraph(source,entry,known=[],codes=[]){
    graph.references.push({...ref,from_document_id:id,from_unit_id:annexId,source_page:pageAt(source.annex,ref.start),evidence_source_url:source.source_url});
   }
  }
- graph.units.push({id:id+':body:closing',document_id:id,parent_id:null,unit_type:'body',navigation_number:'closing',label:'Δημοσίευση και υπογραφές',original_label:'Δημοσίευση και υπογραφές',article_number:null,paragraph_number:null,title:null,text:source.closing.text,position:graph.units.length+1,source_page:source.closing.source_page,source_pages:source.closing.source_pages});
+ if(source.closing?.text)graph.units.push({id:id+':body:closing',document_id:id,parent_id:null,unit_type:'body',navigation_number:'closing',label:'Δημοσίευση και υπογραφές',original_label:'Δημοσίευση και υπογραφές',article_number:null,paragraph_number:null,title:null,text:source.closing.text,position:graph.units.length+1,source_page:source.closing.source_page,source_pages:source.closing.source_pages});
  return codes.length?appendIncorporatedCodes(graph,codes,known,parseExplicitOwnReferences):graph;
 }
 function prepareRecent(directory,entries=manifest.entries,known=[]){

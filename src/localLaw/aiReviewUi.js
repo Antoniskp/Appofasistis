@@ -5,6 +5,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { atomicWrite } = require('./releases');
 const { model, ollama, startOllama } = require('../../scripts/review-laws-local');
+const { hasSource, importReviewedBatch, lawId, nextLaws } = require('./aiImport');
 
 const root = path.join(__dirname, '..', '..');
 const assets = path.join(root, 'public', 'law-ai');
@@ -73,16 +74,20 @@ function findings(filename) {
     .filter((item, index, list) => list.findIndex(other => item.kind === other.kind && item.detail === other.detail) === index);
 }
 
-function batchFromKey(output, key) {
+function batchFromKey(output, key, selection) {
   const match = batchPattern.exec(key);
   if (!match) throw error(400, 'Enter a four-digit year and valid law numbers.');
   const [, year, first, last] = match;
   const size = Number(last) - Number(first) + 1;
-  if (size < 1 || size > 10) throw error(400, 'Choose a consecutive range of one to ten laws.');
+  if (!selection && (size < 1 || size > 10)) throw error(400, 'Choose a consecutive range of one to ten laws.');
+  if (selection && (!Array.isArray(selection) || !selection.length || selection.length > 10 || selection[0] !== first ||
+    selection.at(-1) !== last || selection.some((number, index) => typeof number !== 'string' || !numberPattern.test(number) || index && Number(number) <= Number(selection[index - 1])))) {
+    throw error(400, 'This batch has invalid law numbers.');
+  }
   const directory = path.join(output, 'law-ai', year);
   const stem = path.join(directory, `batch-${first}-${last}`);
   return { key, year, first, last, directory, log: stem + '.log', errors: stem + '-errors.log', run: stem + '.run.json',
-    numbers: Array.from({ length: size }, (_, i) => String(Number(first) + i)) };
+    receipt: stem + '.imports.json', numbers: selection || Array.from({ length: size }, (_, i) => String(Number(first) + i)) };
 }
 
 function batches(output) {
@@ -91,10 +96,10 @@ function batches(output) {
   for (const { name: year } of files(reviewRoot).filter(item => item.isDirectory() && yearPattern.test(item.name))) {
     for (const { name } of files(path.join(reviewRoot, year)).filter(item => item.isFile())) {
       const match = /^batch-([1-9]\d{0,5})-([1-9]\d{0,5})\.log$/.exec(name);
-      if (!match || Number(match[2]) - Number(match[1]) < 0 || Number(match[2]) - Number(match[1]) >= 10) continue;
-      const batch = batchFromKey(output, `${year}-${match[1]}-${match[2]}`);
-      const run = JSON.parse(read(batch.run, '{}'));
-      catalog.push({ ...batch, active: workerAlive(run.pid), updated: fs.statSync(batch.log).mtimeMs });
+      if (!match) continue;
+      const run = JSON.parse(read(path.join(reviewRoot, year, name.replace(/\.log$/, '.run.json')), '{}'));
+      const batch = batchFromKey(output, `${year}-${match[1]}-${match[2]}`, run.numbers);
+      catalog.push({ ...batch, automatic: run.automatic === true, active: workerAlive(run.pid), updated: fs.statSync(batch.log).mtimeMs });
     }
   }
   return catalog.sort((a, b) => Number(b.active) - Number(a.active) || b.updated - a.updated);
@@ -102,14 +107,16 @@ function batches(output) {
 
 function reviewState(output, batch) {
   const log = read(batch.log);
+  const issues = read(batch.errors);
   const laws = batch.numbers.map(number => {
     const directory = path.join(batch.directory, number);
     const draft = path.join(directory, `law-${number}-${batch.year}.draft.json`);
     const staged = new RegExp(`^law-${number}-${batch.year}: staged (\\d+) articles across a (\\d+)-page original\\.`, 'm').exec(log);
     const pages = checkpoints(directory);
     const title = draftTitle(draft);
+    const preparationError = new RegExp(`^law-${number}-${batch.year}: preparation needs attention\\. (.+)`, 'm').exec(issues)?.[1];
     return { number, year: batch.year, articles: Number(staged?.[1] || 0), total: Number(staged?.[2] || 0),
-      checked: pages.size, title, draft: title !== null, report: fs.existsSync(path.join(directory, 'review.md')),
+      checked: pages.size, title, preparationError, draft: title !== null, report: fs.existsSync(path.join(directory, 'review.md')),
       pdf: fs.existsSync(path.join(output, `laws-${batch.year}`, `law-${number}-${batch.year}.pdf`)) };
   });
   const events = new Map();
@@ -129,10 +136,35 @@ function reviewState(output, batch) {
   }
   const done = laws.filter(law => law.total && law.checked === law.total && law.report).length;
   const status = done === laws.length ? 'complete' : batch.active ? 'running' : 'paused';
-  const lastError = status === 'paused' ? read(batch.errors).split(/\r?\n/)
+  const lastError = status === 'paused' ? issues.split(/\r?\n/)
     .findLast(line => line.trim() && !/^Syntax (Error|Warning):/.test(line))?.slice(0, 500) || '' : '';
   return { key: batch.key, year: batch.year, first: batch.first, last: batch.last, updated,
     status, done, laws, activity, lastError };
+}
+
+function launchBatch(output, batch, automatic) {
+  if (batches(output).some(item => item.active)) throw error(409, 'A batch is already running.');
+  if (!automatic) {
+    for (const number of batch.numbers) {
+      const base = path.join(output, `laws-${batch.year}`, `law-${number}-${batch.year}`);
+      if (!['.json', '.pdf'].every(extension => fs.existsSync(base + extension))) throw error(400, `The PDF and extraction for law ${number}/${batch.year} must be prepared first.`);
+    }
+  }
+  fs.mkdirSync(batch.directory, { recursive: true });
+  const stdout = fs.openSync(batch.log, 'a');
+  const stderr = fs.openSync(batch.errors, 'w');
+  const args = automatic ? ['continue-law-review.js', batch.year, ...batch.numbers] :
+    ['review-laws-local.js', `--year=${batch.year}`, `--only=${batch.numbers.join(',')}`];
+  try {
+    const child = spawn(process.execPath, [path.join(root, 'scripts', args[0]), ...args.slice(1)],
+      { cwd: root, windowsHide: true, detached: true, stdio: ['ignore', stdout, stderr] });
+    child.on('error', issue => fs.appendFileSync(batch.errors, issue.message + '\n'));
+    atomicWrite(batch.run, JSON.stringify({ pid: child.pid, numbers: batch.numbers, automatic }));
+    child.unref();
+  } finally {
+    fs.closeSync(stdout);
+    fs.closeSync(stderr);
+  }
 }
 
 async function body(req) {
@@ -172,7 +204,8 @@ async function chat(messages) {
   return { content: result.message.content };
 }
 
-function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '' } = {}) {
+function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store } = {}) {
+  let importing = false;
   return async (req, res) => {
     try {
       const host = new URL(`http://${req.headers.host}`).hostname;
@@ -192,9 +225,19 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         const catalog = batches(output);
         const selected = catalog.find(batch => batch.key === searchParams.get('batch')) || catalog[0];
         const tags = await ollama('/api/tags').catch(() => null);
+        const batch = selected ? reviewState(output, selected) : null;
+        if (batch && store) {
+          const kinds = await store.sourceKinds(selected.numbers.map(number => lawId(number, selected.year)));
+          const verified = JSON.parse(read(selected.receipt, '[]'));
+          for (const law of batch.laws) {
+            const id = lawId(law.number, law.year);
+            law.added = hasSource(kinds.get(id));
+            law.verified = verified.find(item => item.id === id);
+          }
+        }
         json(res, 200, { model, online: Boolean(tags?.models?.some(item => item.name === model)),
-          busy: catalog.some(batch => batch.active), catalog: catalog.map(({ key, year, first, last }) => ({ key, year, first, last })),
-          batch: selected ? reviewState(output, selected) : null });
+          canWrite: Boolean(store), importing, busy: importing || catalog.some(batch => batch.active),
+          catalog: catalog.map(({ key, year, first, last }) => ({ key, year, first, last })), batch });
       } else if (req.method === 'GET' && ['/api/findings', '/api/file'].includes(pathname)) {
         const year = searchParams.get('year');
         const number = searchParams.get('law');
@@ -213,32 +256,47 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         }
       } else if (req.method === 'POST' && pathname === '/api/batch') {
         const input = await body(req);
-        const batch = batchFromKey(output, String(input?.key));
-        if (batches(output).some(item => item.active)) throw error(409, 'A batch is already running.');
-        const inputDir = path.join(output, `laws-${batch.year}`);
-        for (const number of batch.numbers) {
-          const base = path.join(inputDir, `law-${number}-${batch.year}`);
-          if (!['.json', '.pdf'].every(extension => fs.existsSync(base + extension))) throw error(400, `The PDF and extraction for law ${number}/${batch.year} must be prepared first.`);
-        }
-        fs.mkdirSync(batch.directory, { recursive: true });
-        const stdout = fs.openSync(batch.log, 'a');
-        const stderr = fs.openSync(batch.errors, 'w');
-        const child = spawn(process.execPath, [path.join(root, 'scripts', 'review-laws-local.js'), `--year=${batch.year}`, `--only=${batch.numbers.join(',')}`],
-          { cwd: root, windowsHide: true, detached: true, stdio: ['ignore', stdout, stderr] });
-        fs.closeSync(stdout);
-        fs.closeSync(stderr);
-        child.on('error', issue => fs.appendFileSync(batch.errors, issue.message + '\n'));
-        atomicWrite(batch.run, JSON.stringify({ pid: child.pid }));
-        child.unref();
+        const existing = batches(output).find(batch => batch.key === input?.key);
+        const batch = existing || batchFromKey(output, String(input?.key));
+        if (importing) throw error(409, 'Wait for the current import to finish.');
+        launchBatch(output, batch, existing?.automatic === true);
         json(res, 202, { key: batch.key });
+      } else if (req.method === 'POST' && pathname === '/api/continue') {
+        const input = await body(req);
+        if (!store) throw error(403, 'Use Local AI inside Appofasistis to choose the next laws.');
+        const catalog = batches(output);
+        const current = catalog.find(batch => batch.key === input?.key);
+        if (!current) throw error(400, 'Choose a batch to continue from.');
+        if (importing || catalog.some(batch => batch.active)) throw error(409, 'Wait for the current batch or import to finish.');
+        const excluded = catalog.filter(batch => batch.year === current.year).flatMap(batch => batch.numbers);
+        const numbers = await nextLaws(store, current.year, current.first, excluded);
+        if (!numbers.length) throw error(404, 'No earlier missing laws were found within this range.');
+        if (importing) throw error(409, 'Wait for the current import to finish.');
+        const batch = batchFromKey(output, `${current.year}-${numbers[0]}-${numbers.at(-1)}`, numbers);
+        launchBatch(output, batch, true);
+        json(res, 202, { key: batch.key, numbers });
+      } else if (req.method === 'POST' && pathname === '/api/import') {
+        const input = await body(req);
+        if (!store) throw error(403, 'Use Local AI inside Appofasistis to add reviewed laws.');
+        const catalog = batches(output);
+        const batch = catalog.find(item => item.key === input?.key);
+        if (!batch || input?.reviewed !== true || !Array.isArray(input.numbers) || !input.numbers.length ||
+          new Set(input.numbers).size !== input.numbers.length || input.numbers.some(number => !batch.numbers.includes(number))) {
+          throw error(400, 'Select laws from this batch and confirm source review.');
+        }
+        if (importing || batch.active) throw error(409, 'Wait for this review or the current import to finish.');
+        importing = true;
+        try { json(res, 200, { verified: await importReviewedBatch({ output, batch, store, numbers: input.numbers }) }); }
+        finally { importing = false; }
       } else if (req.method === 'POST' && pathname === '/api/chat') {
         json(res, 200, await chat((await body(req))?.messages));
       } else {
         throw error(404, 'This page does not exist.');
       }
     } catch (issue) {
-      if (!issue.status) console.error(issue.message);
-      json(res, issue.status || 503, { error: issue.status ? issue.message : 'Local AI could not finish this request. Try again when Ollama is available.' });
+      const status = issue.status || issue.statusCode;
+      if (!status) console.error(issue.message);
+      json(res, status || 503, { error: status ? issue.message : 'Local AI could not finish this request. Check the local app log.' });
     }
   };
 }

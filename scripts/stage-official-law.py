@@ -1,0 +1,105 @@
+"""Prepare a missing modern Gazette using printed headings and native PDF text."""
+
+import hashlib
+import importlib.util
+import json
+import logging
+from pathlib import Path
+import re
+import sys
+
+from pypdf import PdfReader
+
+
+spec = importlib.util.spec_from_file_location('recent_laws', Path(__file__).with_name('extract-recent-laws.py'))
+recent = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(recent)
+MONTHS = 'Ιανουαρίου Φεβρουαρίου Μαρτίου Απριλίου Μαΐου Ιουνίου Ιουλίου Αυγούστου Σεπτεμβρίου Οκτωβρίου Νοεμβρίου Δεκεμβρίου'.split()
+CLOSING = re.compile(r'(?m)^[ \t]*Παραγγέλ{1,2}(?:ομε|ουμε)\s')
+
+
+def native_page(page):
+    parts = []
+
+    def visit(text, _, matrix, _font, _size):
+        if 55 <= matrix[5] < 760:
+            parts.append(text)
+
+    page.extract_text(visitor_text=visit)
+    # Some scanned annexes put a non-printing glyph before the native law heading.
+    return re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', recent.clean(''.join(parts))).strip()
+
+
+def ratification(entry, title, pages, headings):
+    labels = [recent.heading_number(heading, True) for _, heading in headings]
+    if len(labels) < 2 or labels != [str(i + 1) for i in range(len(labels))] or headings[0][0] > 4:
+        raise ValueError('The primary ordinal headings need manual source review.')
+    sections = []
+    supplements = set()
+    for index, (page, heading) in enumerate(headings):
+        next_page = headings[index + 1][0] if index + 1 < len(headings) else None
+        tail = pages[page - 1][heading.end():].lstrip()
+        if next_page == page:
+            tail = pages[page - 1][heading.end():headings[index + 1][1].start()].strip()
+        if next_page and next_page > page:
+            end = re.search(r'\bέχ(?:ει|ουν)(?:,\s*κατά\s+λέξη,)?\s+ως\s+εξής\s*:', tail)
+            if not end:
+                raise ValueError('The ratified text boundary needs manual source review.')
+            body = tail[:end.end()].strip()
+            parts = re.split(r'\n(?=Κυρώνεται |Κυρώνονται |Εγκρίνεται )', body, maxsplit=1)
+            if len(parts) != 2 or not all(parts):
+                raise ValueError('The ratification title needs manual source review.')
+            article_title = parts[0]
+            supplements.update(range(page + 1, next_page))
+        else:
+            if next_page is None:
+                closing = CLOSING.search(tail)
+                if closing:
+                    tail = tail[:closing.start()].strip()
+                elif page >= len(pages) or not CLOSING.match(pages[page]):
+                    raise ValueError('The publication closing needs manual source review.')
+            body = tail.strip()
+            article_title = body.splitlines()[0] if body else ''
+        if not article_title or not body.startswith(article_title + '\n'):
+            raise ValueError('An article is missing a source heading or body.')
+        label = heading[0].strip()
+        sections.append(dict(number=str(index + 1), label=label, original_label=label, title=article_title,
+                             text=body, source_pages=[page], page_spans=[dict(page=page, start=0, end=len(body))]))
+    note = 'Τα κυρούμενα κείμενα και τα παραρτήματά τους παραμένουν στο πρωτότυπο ΦΕΚ.'
+    return dict(**entry, title=title, page_count=len(pages), sha256=entry['pdf_sha256'], sections=sections,
+                source_url=f"https://api.et.gr/apiLAW/1/{entry['year']}/{entry['number']}/pdf",
+                coverage='articles', coverage_note=note, pdf_only_pages=sorted(supplements))
+
+
+def prepare(directory, year, number):
+    pdf = directory / f'law-{number}-{year}.pdf'
+    reader = PdfReader(pdf)
+    first = recent.clean(reader.pages[0].extract_text() or '')
+    issue = re.search(r'Αρ\.\s*Φύλλου\s*(\d+)', first)
+    date = re.search(r'\b(\d{1,2})\s+(' + '|'.join(MONTHS) + r')\s+' + year + r'\b', first)
+    title = re.search(r'ΑΡΙΘΜ\.?\s*' + number + r'\b(.*?)\n\s*[ΟOΗH] ΠΡΟΕΔΡΟΣ', first, re.S)
+    if not issue or not date or not title:
+        raise ValueError('The printed law number, date, title, or Gazette issue could not be verified.')
+    entry = dict(number=number, year=year, published_at=f'{year}-{MONTHS.index(date[2]) + 1:02d}-{int(date[1]):02d}',
+                 fek_number=issue[1], pdf_sha256=hashlib.sha256(pdf.read_bytes()).hexdigest())
+    pages = [native_page(page) for page in reader.pages]
+    ordinals = [(page, match) for page, text in enumerate(pages, 1) for match in recent.ORDINAL_HEADING.finditer(text)]
+    numbers = [(page, match) for page, text in enumerate(pages, 1) for match in recent.HEADING.finditer(text)]
+    labels = [int(match[1]) for _, match in numbers]
+    primary_numbered = numbers and (not ordinals or (numbers[0][0], numbers[0][1].start()) <
+                                                     (ordinals[0][0], ordinals[0][1].start()))
+    if primary_numbered and labels == list(range(1, len(labels) + 1)):
+        recent.extract(directory, {**entry, 'article_count': len(labels)})
+    elif ordinals and recent.heading_number(ordinals[0][1], True) == '1':
+        drafted = ratification(entry, ' '.join(title[1].split()), pages, ordinals)
+        pdf.with_suffix('.json').write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+    else:
+        raise ValueError('The printed article sequence is ambiguous and needs manual source review.')
+
+
+if __name__ == '__main__':
+    logging.getLogger('pypdf').setLevel(logging.ERROR)
+    try:
+        prepare(Path(sys.argv[1]), sys.argv[2], sys.argv[3])
+    except Exception as error:
+        sys.exit(str(error))

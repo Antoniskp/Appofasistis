@@ -96,6 +96,19 @@ Choose **Local AI** on the Appofasistis homepage or sidebar to follow page
 checks, open source PDFs and findings, start or resume a prepared batch, or chat
 with Qwen. The dashboard opens at `/laws/ai/` on the same address as the library.
 
+**Continue with next 10** finds earlier laws in the selected batch's year,
+skips sources already saved in LawDB, and fetches their official Gazettes.
+It prepares the drafts from native PDF text and queues page checks. A Gazette
+with ambiguous article boundaries stays marked for source review. The preparation
+step uses Python with `pypdf` and `fonttools`, available either in the local AI
+runtime or through the configured Python installation.
+
+Use **Add reviewed laws** after checking drafts against their source pages.
+The import rechecks the PDF checksum and exact reviewed extraction, then verifies
+article and paragraph relationships, citation targets, and source attachments
+inside the database transaction. The queue links to the resulting LawDB records
+and reports citation targets that are still pending.
+
 Run the pilot from the repository root in PowerShell.
 
 ```powershell

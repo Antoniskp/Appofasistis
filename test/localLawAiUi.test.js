@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { batchFromKey, createAiReviewHandler, reviewState } = require('../src/localLaw/aiReviewUi');
+const { nextLaws } = require('../src/localLaw/aiImport');
 
 test('Local AI lists live findings before the worker writes the final report', t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-'));
@@ -42,4 +43,11 @@ test('Local AI only accepts consecutive batches of up to ten laws', () => {
   for (const key of ['../2024-5092-5101', '2024-5092-5102', '2024-5101-5092']) {
     assert.throws(() => batchFromKey('output', key), { status: 400 });
   }
+});
+
+test('continuing from an existing batch skips imported and queued laws', async () => {
+  const store = { sourceKinds: async () => new Map([['law:5090:2024', 'source_text'], ['law:5089:2024', 'archival_scan'], ['law:5091:2024', 'parliament_metadata']]) };
+  const numbers = await nextLaws(store, '2024', '5092', ['5088']);
+  assert.deepEqual(numbers, ['5079', '5080', '5081', '5082', '5083', '5084', '5085', '5086', '5087', '5091']);
+  assert.deepEqual(batchFromKey('output', '2024-5079-5091', numbers).numbers, numbers);
 });

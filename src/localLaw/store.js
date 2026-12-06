@@ -9,6 +9,7 @@ const { parseCodeReferences } = require('../legal/codeReferences');
 
 const fold = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ');
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
+const referenceId = (id, index) => 'reference:' + hash(id + ':' + index);
 const parse = text => text ? JSON.parse(text) : null;
 const catalogueMetadata = text => { const { source_text, ...metadata } = parse(text) || {}; return JSON.stringify(metadata); };
 const fail = (message, statusCode) => Object.assign(new Error(message), { statusCode });
@@ -162,7 +163,7 @@ class LawStore {
     });
   }
 
-  async saveGraphs(graphs, textKind = 'parliament_metadata', { requireMissingSource = false, release } = {}) {
+  async saveGraphs(graphs, textKind = 'parliament_metadata', { requireMissingSource = false, release, verifyLinks = false } = {}) {
     return this.write(async tx => {
       let created = 0;
       let updated = 0;
@@ -221,7 +222,7 @@ class LawStore {
             const ref = graph.references[index];
             const targetId = ref.document_canonical_id;
             const targetUnitId = ref.target_canonical_id || targetId;
-            const refId = 'reference:' + hash(id + ':' + index);
+            const refId = referenceId(id, index);
             await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id})
               MERGE (t:LegalEntity {namespace:$ns,id:$targetId}) ON CREATE SET t.placeholder=true
               SET t:LegalDocument
@@ -266,7 +267,46 @@ class LawStore {
         heads[releaseKey] = release.revision;
         await tx.run('MATCH (c:LawCollection {namespace:$ns}) SET c.release_heads=$heads', { heads: JSON.stringify(heads) });
       }
-      return { created, updated, total: graphs.length, ...(release && { skipped }) };
+      const verified = [];
+      if (verifyLinks) for (const graph of graphs) verified.push(await this.verifyGraphLinks(tx, graph));
+      return { created, updated, total: graphs.length, ...(release && { skipped }), ...(verifyLinks && { verified }) };
+    });
+  }
+
+  async verifyGraphLinks(tx, graph) {
+    const id = graph.document.canonical_id;
+    const graphUnits = graph.units || [];
+    const units = graphUnits.map(unit => ({ id: unit.id, parent: unit.parent_id || null, payload: JSON.stringify(unit) }));
+    const refs = (graph.references || []).map((ref, index) => ({ id: referenceId(id, index),
+      from: ref.from_unit_id || id, document: ref.document_canonical_id, target: ref.target_canonical_id || ref.document_canonical_id }));
+    const sources = (graph.attachments || []).map(item => ({ url: item.url, filename: item.local_file ?? null }));
+    const unitRows = await tx.run(`UNWIND $units AS item
+      MATCH (:LegalDocument {namespace:$ns,id:$id,imported:true,text_kind:'source_text'})-[:HAS_UNIT]->(u:LegalUnit {namespace:$ns,id:item.id,active:true})
+      OPTIONAL MATCH (u)<-[:CONTAINS]-(p:LegalEntity {namespace:$ns,id:item.parent})
+      WITH item, u, p WHERE u.payload=item.payload AND (item.parent IS NULL OR p IS NOT NULL)
+      RETURN count(*) AS found`, { id, units });
+    const refRows = await tx.run(`UNWIND $refs AS item
+      MATCH (:LegalDocument {namespace:$ns,id:$id})-[:HAS_REFERENCE]->(r:LegalReference {namespace:$ns,id:item.id})-[:TARGETS]->(:LegalDocument {namespace:$ns,id:item.document})
+      MATCH (r)-[:FROM_UNIT]->(:LegalEntity {namespace:$ns,id:item.from})-[:CITES {reference_id:item.id}]->(t:LegalEntity {namespace:$ns,id:item.target})
+      RETURN count(*) AS found, count(CASE WHEN t.active=true OR t.imported=true THEN 1 END) AS resolved`, { id, refs });
+    const sourceRows = await tx.run(`UNWIND $sources AS item
+      MATCH (:LegalDocument {namespace:$ns,id:$id})-[:HAS_SOURCE]->(s:Source {namespace:$ns,url:item.url})
+      WHERE item.filename IS NULL OR s.local_file=item.filename
+      RETURN count(*) AS found`, { id, sources });
+    const found = rows => Number(rows.records[0].get('found'));
+    if (found(unitRows) !== units.length || found(refRows) !== refs.length || found(sourceRows) !== sources.length) {
+      throw new Error(`The database did not preserve all source or graph links for ${id}.`);
+    }
+    const resolved = Number(refRows.records[0].get('resolved'));
+    return { id, articles: graphUnits.filter(unit => unit.unit_type === 'article').length,
+      paragraphs: graphUnits.filter(unit => unit.unit_type === 'paragraph').length,
+      citations: refs.length, resolved, pending: refs.length - resolved, sources: sources.length };
+  }
+
+  async sourceKinds(ids) {
+    return this.read(async tx => {
+      const rows = await tx.run('MATCH (d:LegalDocument {namespace:$ns,imported:true}) WHERE d.id IN $ids RETURN d.id AS id,d.text_kind AS kind', { ids });
+      return new Map(rows.records.map(row => [row.get('id'), row.get('kind')]));
     });
   }
 

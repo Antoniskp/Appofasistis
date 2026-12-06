@@ -33,6 +33,18 @@ test('Greek search folding handles accents and final sigma', () => {
   assert.equal(fold('Προστασία περιβάλλοντος'), fold('ΠΡΟΣΤΑΣΙΑ ΠΕΡΙΒΑΛΛΟΝΤΟΣ'));
 });
 
+graphTest('verified insertion rejects a missing paragraph link and rolls back the law', async () => withStore(async store => {
+  const invalid = graph();
+  const paragraph = invalid.units.find(unit => unit.parent_id);
+  paragraph.parent_id = 'law:100:2020:article:999';
+  await assert.rejects(store.saveGraphs([invalid], 'source_text', { verifyLinks: true }), /did not preserve all source or graph links/);
+  assert.equal(await store.get(invalid.document.canonical_id), null);
+  const valid = graph();
+  const result = await store.saveGraphs([valid, graph('200', 'Άρθρο 1\nΚείμενο.')], 'source_text', { verifyLinks: true });
+  assert.equal(result.verified[0].paragraphs, 1);
+  assert.equal(result.verified[0].resolved, 1);
+}));
+
 graphTest('previously imported text exposes newly recognized citations with live local availability', async () => withStore(async store => {
   const source = graph('100', 'Άρθρο 1\n[Άρθρα 4 και 5 της Οδηγίας (ΕΕ) 2024/1233]');
   source.references = [];

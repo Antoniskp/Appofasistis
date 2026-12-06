@@ -68,6 +68,10 @@ function draftByPage(sections, pageCount) {
   return pages.map(parts => parts.join('\n\n'));
 }
 
+function reviewKey(jsonHash, pdfHash, pages, digest) {
+  return sha256(JSON.stringify([jsonHash, pdfHash, pages, digest, imageSize, options, format, prompt]));
+}
+
 function poppler(tool, args, settings) {
   const bundled = path.join(runtime, 'poppler', `${tool}.exe`);
   try {
@@ -241,7 +245,7 @@ async function main() {
   const installed = models.find(entry => entry.name === model);
   if (!installed?.digest) throw new Error(`Model ${model} is missing. Run ollama pull ${model} and retry.`);
   for (const law of laws) {
-    const key = sha256(JSON.stringify([law.jsonHash, law.summary.pdfSha256, law.pages, installed.digest, imageSize, options, format, prompt]));
+    const key = reviewKey(law.jsonHash, law.summary.pdfSha256, law.pages, installed.digest);
     const cache = path.join(law.directory, 'pages', key);
     try {
       const order = [...law.pages.keys()].sort((a, b) => Number(Boolean(law.pages[b])) - Number(Boolean(law.pages[a])));
@@ -267,5 +271,5 @@ async function main() {
   }
 }
 
-module.exports = { draftByPage, makeDraft, model, ollama, startOllama };
+module.exports = { draftByPage, makeDraft, model, ollama, startOllama, reviewKey };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

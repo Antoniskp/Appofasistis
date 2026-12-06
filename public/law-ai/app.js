@@ -11,6 +11,7 @@ let selectedBatch;
 let batchStarting = false;
 let chatBusy = false;
 const messages = [];
+const readyToAdd = law => law.total && law.checked === law.total && law.report && !law.added;
 
 async function request(path, data) {
   const options = data === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-local-request': '1' }, body: JSON.stringify(data) };
@@ -60,9 +61,10 @@ function renderBatch(batch) {
   const status = $('#batch-state');
   status.dataset.state = batch.status;
   status.textContent = { running: 'Review running', complete: 'Ready for source review', paused: 'Review paused' }[batch.status];
+  if (batch.laws.every(law => law.added)) status.textContent = 'Added to LawDB';
   $('#updated').textContent = `Updated ${clock.format(batch.updated)}`;
   $('#batch-title').textContent = batch.first === batch.last ? `Law ${batch.first}/${batch.year}` : `Laws ${batch.first}–${batch.last}/${batch.year}`;
-  $('#batch-description').textContent = active ? `Reviewing law ${label(active)}` : {
+  $('#batch-description').textContent = active ? `${active.total ? 'Reviewing law' : 'Preparing Gazette for law'} ${label(active)}` : {
     running: 'Saving the latest page checks.', complete: 'The drafts and Gazette references are ready to inspect.',
     paused: 'Resume from the last saved page.',
   }[batch.status];
@@ -73,18 +75,22 @@ function renderBatch(batch) {
     <div><dt>Pages checked</dt><dd>${number(checked)} / ${number(total)}</dd></div>
     <div><dt>Draft articles</dt><dd>${number(articles)}</dd></div>`;
   $('#resume-batch').hidden = batch.status !== 'paused';
-  $('#resume-batch').disabled = batchStarting || state.busy;
+  $('#add-reviewed').hidden = !state.canWrite || !batch.laws.some(readyToAdd);
+  updateActions();
 
   $('#queue-rows').innerHTML = batch.laws.map(law => {
-    const lawStatus = law.total && law.checked === law.total && law.report ? 'complete' :
-      law.number === active?.number ? 'running' : law.checked ? 'partial' : 'queued';
-    const text = { complete: 'Ready for review', running: 'Reviewing', partial: 'Partly checked', queued: 'Queued' }[lawStatus];
+    const lawStatus = law.added || readyToAdd(law) ? 'complete' : law.preparationError ? 'partial' : law.number === active?.number ? 'running' : law.checked ? 'partial' : 'queued';
+    const text = law.added ? 'Added to LawDB' : law.preparationError ? 'Check source' :
+      { complete: 'Ready for review', running: law.total ? 'Reviewing' : 'Preparing', partial: 'Partly checked', queued: 'Queued' }[lawStatus];
+    const library = new URLSearchParams({ law: `law:${law.number}:${law.year}` });
     return `<tr${lawStatus === 'running' ? ' class="is-active"' : ''}>
       <th scope="row">${html(label(law))}${law.title ? `<span class="law-title" lang="el" title="${html(law.title)}">${html(law.title)}</span>` : ''}<span>${number(law.articles)} ${law.articles === 1 ? 'article' : 'articles'}</span></th>
-      <td><span class="law-state ${lawStatus}">${text}</span></td>
+      <td><span class="law-state ${lawStatus}"${law.preparationError ? ` title="${html(law.preparationError)}"` : ''}>${text}</span></td>
       <td><div class="row-progress"><progress value="${law.checked}" max="${Math.max(law.total, 1)}" aria-label="Pages checked for law ${html(label(law))}"></progress><span>${number(law.checked)} / ${number(law.total)}</span></div></td>
       <td><div class="file-links">${law.pdf ? pdfLink(law) : ''}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
-        ${law.checked ? findingsButton(law) : ''}${law.report ? `<a href="${html(artifact(law, 'report'))}" download>Report</a>` : ''}</div></td>
+        ${law.checked ? findingsButton(law) : ''}${law.report ? `<a href="${html(artifact(law, 'report'))}" download>Report</a>` : ''}
+        ${law.added ? `<a href="/laws/#${html(library)}">Open in LawDB</a>` : ''}</div>
+        ${law.verified ? `<p class="verification-line">${number(law.verified.citations)} citations verified · ${number(law.verified.resolved)} targets available · ${number(law.verified.pending)} pending</p>` : ''}</td>
     </tr>`;
   }).join('');
   renderLatest(batch);
@@ -94,6 +100,20 @@ function notice(message) {
   const target = $('#state-error');
   target.textContent = message;
   target.hidden = !message;
+}
+
+function progressMessage(message) {
+  $('#action-status').textContent = message;
+  $('#action-status').hidden = !message;
+}
+
+function updateActions() {
+  const disabled = batchStarting || Boolean(state?.busy);
+  $('#new-batch').disabled = disabled;
+  $('#continue-batch').hidden = !state?.canWrite || !state.batch;
+  $('#continue-batch').disabled = disabled;
+  $('#resume-batch').disabled = disabled;
+  $('#add-reviewed').disabled = batchStarting || Boolean(state?.importing) || state?.batch?.status === 'running';
 }
 
 async function refresh() {
@@ -106,7 +126,7 @@ async function refresh() {
     const model = $('#model-status');
     model.textContent = state.online ? 'Qwen 3.5 4B online' : 'Qwen is offline';
     model.classList.toggle('online', state.online);
-    $('#new-batch').disabled = batchStarting || state.busy;
+    updateActions();
     const batch = state.batch;
     $('#batch-content').hidden = !batch;
     $('#loading').hidden = Boolean(batch);
@@ -142,7 +162,7 @@ async function openFindings(law) {
 
 async function startBatch(key) {
   batchStarting = true;
-  $('#resume-batch').disabled = true;
+  updateActions();
   $('#batch-form button').disabled = true;
   try {
     await request('api/batch', { key });
@@ -153,8 +173,7 @@ async function startBatch(key) {
   } finally {
     batchStarting = false;
     $('#batch-form button').disabled = false;
-    $('#resume-batch').disabled = Boolean(state?.busy);
-    $('#new-batch').disabled = Boolean(state?.busy);
+    updateActions();
   }
 }
 
@@ -188,6 +207,55 @@ $('#batch-form').addEventListener('submit', event => {
 
 $('#resume-batch').addEventListener('click', () => startBatch(state.batch.key).catch(error => notice(error.message)));
 $('#batch-select').addEventListener('change', event => { selectedBatch = event.target.value; refresh(); });
+
+$('#continue-batch').addEventListener('click', async () => {
+  batchStarting = true;
+  updateActions();
+  progressMessage('Finding earlier laws that are missing from LawDB…');
+  try {
+    const batch = await request('api/continue', { key: state.batch.key });
+    selectedBatch = batch.key;
+    progressMessage(`Queued ${batch.numbers.length} missing laws. Downloading and preparing their official Gazettes.`);
+    await refresh();
+  } catch (issue) {
+    progressMessage(issue.message);
+  } finally {
+    batchStarting = false;
+    updateActions();
+  }
+});
+
+$('#add-reviewed').addEventListener('click', () => {
+  const form = $('#import-form');
+  form.reset();
+  $('#import-error').textContent = '';
+  $('#import-list').innerHTML = '<legend>Laws to add</legend>' + state.batch.laws.filter(readyToAdd).map(law =>
+    `<label><input type="checkbox" name="law" value="${html(law.number)}" checked><span>${html(label(law))}${law.title ? ` · ${html(law.title)}` : ''}</span></label>`).join('');
+  $('#import-dialog').showModal();
+});
+
+$('#import-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const submit = $('#import-form button');
+  batchStarting = true;
+  submit.disabled = true;
+  updateActions();
+  $('#import-error').textContent = 'Saving and checking the graph links…';
+  try {
+    const result = await request('api/import', { key: state.batch.key, numbers: form.getAll('law'), reviewed: form.has('reviewed') });
+    $('#import-dialog').close();
+    const citations = result.verified.reduce((sum, item) => sum + item.citations, 0);
+    progressMessage(`Added ${result.verified.length} ${result.verified.length === 1 ? 'law' : 'laws'} to LawDB. Verified the articles, paragraphs, Gazette files, and ${number(citations)} citation ${citations === 1 ? 'link' : 'links'}.`);
+    await refresh();
+  } catch (issue) {
+    $('#import-error').textContent = issue.message;
+  } finally {
+    batchStarting = false;
+    submit.disabled = false;
+    updateActions();
+  }
+});
 
 document.addEventListener('click', event => {
   const button = event.target.closest('button[data-law]');

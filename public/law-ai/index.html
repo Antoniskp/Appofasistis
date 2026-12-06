@@ -24,9 +24,13 @@
     <section id="review-view" aria-labelledby="review-title">
       <div class="page-heading">
         <div><h1 id="review-title">Law review</h1><p>Follow Qwen as it compares drafts with the official Gazettes.</p></div>
-        <button class="button primary" type="button" id="new-batch">New batch</button>
+        <div class="review-actions">
+          <button class="button" type="button" id="new-batch">Choose laws</button>
+          <button class="button primary" type="button" id="continue-batch" hidden>Continue with next 10</button>
+        </div>
       </div>
       <p class="notice" id="state-error" role="alert" hidden></p>
+      <p class="action-status" id="action-status" role="status" hidden></p>
       <p class="surface empty" id="loading">Loading the local review queue…</p>
       <div id="batch-content" hidden>
         <div class="overview">
@@ -37,6 +41,7 @@
             <progress id="batch-progress" value="0" max="1" aria-label="Pages checked across the batch"></progress>
             <dl class="metrics" id="metrics"></dl>
             <button type="button" class="button on-dark" id="resume-batch" hidden>Resume review</button>
+            <button type="button" class="button on-dark" id="add-reviewed" hidden>Add reviewed laws</button>
           </section>
           <section class="surface latest" aria-labelledby="latest-title">
             <div class="section-heading"><h2 id="latest-title">Latest page check</h2><span id="latest-count" class="finding-count" hidden></span></div>
@@ -89,6 +94,16 @@
   <dialog id="findings-dialog" class="findings-dialog" aria-labelledby="findings-title">
     <div class="dialog-heading"><h2 id="findings-title">Page findings</h2><form method="dialog"><button class="button" aria-label="Close page findings">Close</button></form></div>
     <p id="findings-summary" role="status"></p><div id="findings-list"></div>
+  </dialog>
+
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <div class="dialog-heading"><h2 id="import-title">Add reviewed laws</h2><form method="dialog"><button class="button" aria-label="Close import dialog">Close</button></form></div>
+    <form id="import-form">
+      <fieldset id="import-list"><legend>Laws to add</legend></fieldset>
+      <label class="import-confirm"><input type="checkbox" name="reviewed" required> I checked the selected drafts against the Gazette PDFs.</label>
+      <p id="import-error" class="form-error" role="alert"></p>
+      <button class="button primary" type="submit">Add and verify links</button>
+    </form>
   </dialog>
 </body>
 </html>

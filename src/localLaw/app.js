@@ -32,10 +32,10 @@ function officialPdfUrl(value) {
   return url;
 }
 
-async function fetchPdf(value) {
+async function fetchPdf(value, { maxBytes = 30 * 1024 * 1024, timeout = 45_000 } = {}) {
   let url = officialPdfUrl(value);
   for (let redirects = 0; redirects <= 3; redirects++) {
-    const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(45000) });
+    const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout) });
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       await response.body?.cancel();
       url = officialPdfUrl(new URL(response.headers.get('location'), url).href);
@@ -46,7 +46,7 @@ async function fetchPdf(value) {
     let size = 0;
     for await (const chunk of response.body) {
       size += chunk.length;
-      if (size > 30 * 1024 * 1024) throw badRequest('This PDF exceeds the 30 MB download limit.');
+      if (size > maxBytes) throw badRequest(`This PDF exceeds the ${maxBytes / (1024 * 1024)} MB download limit.`);
       chunks.push(chunk);
     }
     const buffer = Buffer.concat(chunks);
@@ -74,7 +74,7 @@ async function readBody(req) {
 function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: false, connected: false }), importer = importParliamentLaws } = {}) {
   const store = new LawStore({ ...graphSettings(), ...storeOptions });
   const releases = createReleaseSync(store);
-  const aiReview = createAiReviewHandler({ basePath: aiPath });
+  const aiReview = createAiReviewHandler({ basePath: aiPath, store });
   const dataDir = store.dataDirectory;
   let closed = false;
   let importing = false;
@@ -226,4 +226,4 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
   return { handle, store, async close() { closed = true; await releases.close(); await store.close(); } };
 }
 
-module.exports = { createLawApp, safeUrl, officialPdfUrl };
+module.exports = { createLawApp, safeUrl, officialPdfUrl, fetchPdf };

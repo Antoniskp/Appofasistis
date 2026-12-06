@@ -89,3 +89,32 @@ builder for article, paragraph and citation links. A law with source text or
 a scan already on record goes through correction review. Historical acts and
 incorporated codes have their own import workflows.
 [Historical sources](HISTORICAL_ORIGINS.md) · [Recent laws](RECENT_LAWS_2026.md)
+
+## Review extracted recent laws with local AI
+
+Run the pilot from the repository root in PowerShell.
+
+```powershell
+npm run laws:ai-review -- --year=2026 --only=5364,5365
+```
+
+The worker reads matched PDFs and extraction JSON from `output/laws-2026/`.
+Omit `--only` to queue all matching pairs missing from the year's recent-law
+manifest. For each law it checks the saved PDF checksum and page count, prepares
+a contribution draft, and gives Qwen 3.5 each Gazette page image alongside the
+extracted articles on that page. It saves results after every page. Rerunning the
+command resumes from the remaining pages. Use `--max-pages=3` to check a few
+pages or `--stage-only` to prepare drafts without running the model.
+
+Open `output/law-ai/<year>/<law>/review.md` for the findings and PDF page links.
+Compare the generated `*.draft.json` with the original Gazette and save any
+corrections to a separate copy. The worker regenerates draft files from the
+extraction. Use the reviewed copy with the contribution validator and importer
+above. Incorporating missing treaty text or historical scans into the database
+uses the corresponding collection import workflow.
+
+The worker connects to Ollama at `127.0.0.1:11434`. It can start a standalone
+Windows install in `.runtime/law-ai/ollama/` with cloud features disabled and
+models in `.runtime/law-ai/models/`. With an existing Ollama installation, start
+Ollama and run `ollama pull qwen3.5:4b-q4_K_M`. The worker also needs Poppler's
+`pdfinfo` and `pdftoppm` on `PATH` or in `.runtime/law-ai/poppler/`.

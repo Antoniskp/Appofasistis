@@ -13,6 +13,7 @@
     "db:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-graph.ps1",
     "db:restore": "node scripts/restore-graph.js",
     "laws:contribution": "node scripts/import-law-contribution.js",
+    "laws:ai-review": "node scripts/review-laws-local.js",
     "laws:release": "node scripts/publish-law-release.js",
     "laws:import-collection": "node scripts/import-collection-laws.js",
     "test": "node --test test/*.test.js",

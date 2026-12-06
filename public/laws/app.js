@@ -1,6 +1,8 @@
 'use strict';
 
 const $ = selector => document.querySelector(selector);
+const localAiLink = $('#local-ai-link');
+if (localAiLink && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) localAiLink.hidden = false;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const date = value => value ? new Date(value).toLocaleString('el-GR', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const number = value => Number(value || 0).toLocaleString('el-GR');

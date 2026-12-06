@@ -92,7 +92,7 @@ incorporated codes have their own import workflows.
 
 ## Review extracted recent laws with local AI
 
-Open the **Local AI** dashboard at `http://127.0.0.1:3010/` to follow page checks,
+Choose **Local AI** in the Appofasistis sidebar or open `http://127.0.0.1:3010/` directly to follow page checks,
 open source PDFs and findings, start or resume a prepared batch, or chat with
 Qwen. To start the dashboard from the repository, run `npm run laws:ai-ui`.
 

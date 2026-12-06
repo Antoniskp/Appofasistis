@@ -13,10 +13,48 @@ const lawId = (number, year) => `law:${number}:${year}`;
 const hasSource = kind => kind === 'source_text' || kind === 'archival_scan';
 const problem = (message, status = 400) => Object.assign(new Error(message), { status });
 
-async function nextLaws(store, year, before, excluded = []) {
+async function officialGazetteExists(year, number) {
+  let response;
+  try {
+    response = await fetch(`https://api.et.gr/apiLAW/1/${year}/${number}/html`,
+      { redirect: 'error', signal: AbortSignal.timeout(10_000) });
+    await response.body?.cancel();
+  } catch {
+    throw problem('Could not reach the National Printing House to check publication years. Try again.', 502);
+  }
+  if (response.status === 404) return false;
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) {
+    throw problem(`The National Printing House could not confirm law ${number}/${year} (HTTP ${response.status}). Try again.`, 502);
+  }
+  return true;
+}
+
+async function nextLaws(store, year, before, queued = [], exists = officialGazetteExists) {
   const candidates = Array.from({ length: Math.min(Number(before) - 1, 100) }, (_, index) => String(Number(before) - index - 1));
-  const kinds = await store.sourceKinds(candidates.map(number => lawId(number, year)));
-  return candidates.filter(number => !excluded.includes(number) && !hasSource(kinds.get(lawId(number, year)))).slice(0, 10).reverse();
+  const years = [year, String(Number(year) - 1)].filter(value => Number(value) >= 1833);
+  const exclusions = new Set(queued.flatMap(batch => batch.numbers.map(number => lawId(number, batch.year))));
+  const kinds = await store.sourceKinds(years.flatMap(value => candidates.map(number => lawId(number, value))));
+  const numbers = [];
+  let publicationYear;
+  let remainingLookups = 40;
+  for (let offset = 0; offset < candidates.length && numbers.length < 10 && remainingLookups; offset += 10) {
+    for (const candidateYear of publicationYear ? [publicationYear] : years) {
+      const missing = candidates.slice(offset, offset + 10).filter(number => {
+        const id = lawId(number, candidateYear);
+        return !exclusions.has(id) && !hasSource(kinds.get(id));
+      }).slice(0, remainingLookups);
+      if (!missing.length) continue;
+      remainingLookups -= missing.length;
+      const confirmed = await Promise.all(missing.map(number => exists(candidateYear, number)));
+      if (confirmed.some(Boolean)) {
+        publicationYear = candidateYear;
+        numbers.push(...missing.filter((_, index) => confirmed[index]).slice(0, 10 - numbers.length));
+        break;
+      }
+      if (publicationYear) return { year: publicationYear, numbers: numbers.reverse() };
+    }
+  }
+  return { year: publicationYear, numbers: numbers.reverse() };
 }
 
 function nativeSection(section) {

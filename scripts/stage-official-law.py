@@ -30,7 +30,79 @@ def native_page(page):
     return re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', recent.clean(''.join(parts))).strip()
 
 
+def quoted_numbered_headings(pages, headings):
+    nested = {}
+    for (prior_page, prior), (page, heading), (next_page, following) in zip(headings, headings[1:], headings[2:]):
+        if prior_page != page or next_page != page or int(following[1]) != int(prior[1]) + 1:
+            continue
+        text = pages[page - 1]
+        before = text[prior.end():heading.start()]
+        quoted = re.search(r'ως\s+εξής\s*:\s*«', before)
+        if not quoted:
+            continue
+        before_heading = before[quoted.end() - 1:]
+        after_heading = text[heading.end():following.start()]
+        depth = before_heading.count('«') - before_heading.count('»')
+        if depth <= 0 or depth + after_heading.count('«') != after_heading.count('»'):
+            continue
+        first_line = re.match(r'\n[^\n]+', after_heading)
+        if first_line:
+            nested[page, heading.start()] = dict(page=page, anchor=heading[0] + first_line[0])
+    return nested
+
+
+def reviewed_nested_headings(entry, pages, headings):
+    profile_file = recent.ROOT / 'config' / 'law-ai-extraction-profiles.json'
+    profiles = json.loads(profile_file.read_text(encoding='utf8'))['entries']
+    profile = next((p for p in profiles if (p['year'], p['number']) == (entry['year'], entry['number'])), None)
+    if not profile:
+        return {}, {}
+    if profile['pdf_sha256'] != entry['pdf_sha256']:
+        raise ValueError('The Gazette differs from the verified extraction profile.')
+    embedded = profile['embedded_articles']
+    parent = embedded['enclosing_article']
+    expected = [parent, *range(embedded['first'], embedded['last'] + 1), parent + 1]
+    labels = [int(heading[1]) for _, heading in headings]
+    matches = [i for i in range(len(labels)) if labels[i:i + len(expected)] == expected]
+    if len(matches) != 1:
+        raise ValueError('The verified sequence of embedded articles has changed.')
+    start = matches[0]
+    nested = {}
+    for page, heading in headings[start + 1:start + len(expected) - 1]:
+        title = re.match(r'\n[^\n]+', pages[page - 1][heading.end():])
+        if not title:
+            raise ValueError('A verified embedded article title is missing.')
+        nested[page, heading.start()] = dict(page=page, anchor=heading[0] + title[0])
+    return nested, {'coverage_note': profile['coverage_note'],
+                    'articles_before_structural_headings': profile.get('articles_before_structural_headings', [])}
+
+
+def sole_ratification(entry, title, pages, page, heading):
+    tail = pages[page - 1][heading.end():].lstrip()
+    body = re.match(r'(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται)\s+.+?\bως\s+ακολούθως\s*:', tail, re.S)
+    endings = [i for i, text in enumerate(pages, 1) if i > page and CLOSING.match(text)]
+    if not body or len(endings) != 1:
+        raise ValueError('The sole article and its annex boundary need manual source review.')
+    appendix = tail[body.end():].strip()
+    appendix = re.sub(r'^ΕΦΗΜΕΡΙ[Δ∆]Α\b.*?Αρ\.\s*Φύλλου\s*' + entry['fek_number'] + r'\b', '', appendix, count=1, flags=re.S).strip()
+    last = endings[0]
+    supplements = list(range(page + (not appendix), last))
+    if not supplements:
+        raise ValueError('The sole article has no identifiable continuation in the Gazette.')
+    text = body[0].strip()
+    label = heading[0].strip()
+    section = dict(number='1', label=label, original_label=label, title=None, text=text,
+                   source_pages=[page], page_spans=[dict(page=page, start=0, end=len(text))])
+    return dict(**entry, title=title, page_count=len(pages), sha256=entry['pdf_sha256'], sections=[section],
+                source_url=f"https://api.et.gr/apiLAW/1/{entry['year']}/{entry['number']}/pdf",
+                coverage='excerpt', coverage_note='Η κυρωτική διάταξη είναι μεταγραμμένη. Το κυρούμενο υλικό παραμένει στο πρωτότυπο ΦΕΚ.',
+                pdf_only_pages=supplements)
+
+
 def ratification(entry, title, pages, headings):
+    first_page, first_heading = headings[0]
+    if len(headings) == 1 and first_page <= 4 and first_heading[1].casefold() == 'μόνο':
+        return sole_ratification(entry, title, pages, first_page, first_heading)
     labels = [recent.heading_number(heading, True) for _, heading in headings]
     if len(labels) < 2 or labels != [str(i + 1) for i in range(len(labels))] or headings[0][0] > 4:
         raise ValueError('The primary ordinal headings need manual source review.')
@@ -68,7 +140,9 @@ def ratification(entry, title, pages, headings):
     note = 'Τα κυρούμενα κείμενα και τα παραρτήματά τους παραμένουν στο πρωτότυπο ΦΕΚ.'
     return dict(**entry, title=title, page_count=len(pages), sha256=entry['pdf_sha256'], sections=sections,
                 source_url=f"https://api.et.gr/apiLAW/1/{entry['year']}/{entry['number']}/pdf",
-                coverage='articles', coverage_note=note, pdf_only_pages=sorted(supplements))
+                coverage='articles', coverage_note=note, pdf_only_pages=sorted(supplements | {
+                    i for i, text in enumerate(pages, 1) if not text
+                }))
 
 
 def prepare(directory, year, number):
@@ -85,11 +159,14 @@ def prepare(directory, year, number):
     pages = [native_page(page) for page in reader.pages]
     ordinals = [(page, match) for page, text in enumerate(pages, 1) for match in recent.ORDINAL_HEADING.finditer(text)]
     numbers = [(page, match) for page, text in enumerate(pages, 1) for match in recent.HEADING.finditer(text)]
-    labels = [int(match[1]) for _, match in numbers]
+    nested = quoted_numbered_headings(pages, numbers)
+    verified, profile = reviewed_nested_headings(entry, pages, numbers)
+    nested.update(verified)
+    labels = [int(match[1]) for page, match in numbers if (page, match.start()) not in nested]
     primary_numbered = numbers and (not ordinals or (numbers[0][0], numbers[0][1].start()) <
                                                      (ordinals[0][0], ordinals[0][1].start()))
     if primary_numbered and labels == list(range(1, len(labels) + 1)):
-        recent.extract(directory, {**entry, 'article_count': len(labels)})
+        recent.extract(directory, {**entry, **profile, 'article_count': len(labels), 'reviewed_nested_headings': list(nested.values())})
     elif ordinals and recent.heading_number(ordinals[0][1], True) == '1':
         drafted = ratification(entry, ' '.join(title[1].split()), pages, ordinals)
         pdf.with_suffix('.json').write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')

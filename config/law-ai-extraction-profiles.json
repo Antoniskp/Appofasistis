@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "number": "5069",
+      "year": "2023",
+      "pdf_sha256": "5749426a5b7b030f5fad5239e2443bbb3b08352fd8e007a6d5bbd1df2ea9547e",
+      "embedded_articles": {
+        "enclosing_article": 3,
+        "first": 320,
+        "last": 333
+      },
+      "articles_before_structural_headings": ["2", "8", "19", "27", "29", "30", "37", "43", "48", "51", "62", "67"],
+      "coverage_note": "Τα παραρτήματα με τους χάρτες και τους πίνακες παραμένουν στο πρωτότυπο ΦΕΚ."
+    }
+  ]
+}

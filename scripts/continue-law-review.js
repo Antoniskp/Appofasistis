@@ -28,7 +28,7 @@ async function main(year, numbers) {
       }
       if (!fs.existsSync(base + '.json')) {
         execFileSync(python, [path.join(__dirname, 'stage-official-law.py'), directory, year, number],
-          { env, windowsHide: true, timeout: 180_000, encoding: 'utf8' });
+          { env, windowsHide: true, timeout: 180_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       }
       ready.push(number);
     } catch (issue) {
@@ -36,7 +36,7 @@ async function main(year, numbers) {
       console.error(`${name}: preparation needs attention. ${detail}`);
     }
   }
-  if (!ready.length) throw new Error('No Gazette extractions in this batch could be prepared.');
+  if (!ready.length) return 1;
   const result = spawnSync(process.execPath, [path.join(__dirname, 'review-laws-local.js'), `--year=${year}`, `--only=${ready.join(',')}`],
     { windowsHide: true, stdio: 'inherit' });
   if (result.error) throw result.error;

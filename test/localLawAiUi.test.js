@@ -7,6 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { batchFromKey, createAiReviewHandler, reviewState } = require('../src/localLaw/aiReviewUi');
 const { nextLaws } = require('../src/localLaw/aiImport');
+const { redirectToLawApp } = require('../scripts/start-law-ai-ui');
 
 test('Local AI lists live findings before the worker writes the final report', t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-'));
@@ -17,7 +18,7 @@ test('Local AI lists live findings before the worker writes the final report', t
   fs.mkdirSync(cache, { recursive: true });
   fs.writeFileSync(batch.log, 'law-5092-2024: staged 63 articles across a 64-page original.\nlaw-5092-2024: PDF page 3/64, 1 findings.\n');
   fs.writeFileSync(batch.errors, "Syntax Error: No display font for 'ArialUnicode'\n");
-  fs.writeFileSync(path.join(law, 'law-5092-2024.draft.json'), JSON.stringify({ title: 'Παραθαλάσσια δημόσια περιουσία' }));
+  fs.writeFileSync(path.join(law, 'law-5092-2024.draft.json'), JSON.stringify({ title: 'Παραθαλάσσια δημόσια περιουσία', coverage_note: 'PDF-only pages 7–8.' }));
   fs.writeFileSync(path.join(cache, '3.json'), JSON.stringify([{ kind: 'text', detail: 'Compare the heading.' }]));
 
   const result = reviewState(output, batch);
@@ -25,9 +26,33 @@ test('Local AI lists live findings before the worker writes the final report', t
   assert.equal(result.lastError, '');
   assert.equal(result.laws[0].checked, 1);
   assert.equal(result.laws[0].title, 'Παραθαλάσσια δημόσια περιουσία');
+  assert.equal(result.laws[0].coverageNote, 'PDF-only pages 7–8.');
   assert.equal(result.laws[0].report, false);
   assert.equal(result.activity[0].page, 3);
   assert.equal(result.activity[0].findings[0].detail, 'Compare the heading.');
+});
+
+test('a partial batch reports individual preparation errors and a retry reports its current law', t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-partial-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const batch = { ...batchFromKey(output, '2023-5064-5065'), active: false, updated: 1 };
+  fs.mkdirSync(batch.directory, { recursive: true });
+  const previous = 'law-5065-2023: reviewing Gazette pages.\n';
+  fs.writeFileSync(batch.log, previous);
+  fs.writeFileSync(batch.errors, 'law-5064-2023: preparation needs attention. Article boundary is unclear.\nLaw 5065/2023: PDF checksum differs.\n');
+
+  const partial = reviewState(output, batch);
+  assert.equal(partial.status, 'needs_attention');
+  assert.equal(partial.blocked, 2);
+  assert.equal(partial.laws[0].preparationError, 'Article boundary is unclear.');
+  assert.equal(partial.laws[1].preparationError, 'PDF checksum differs.');
+  assert.equal(partial.lastError, '');
+
+  fs.appendFileSync(batch.log, 'law-5064-2023: preparing official Gazette.\n');
+  const retrying = reviewState(output, { ...batch, active: true, logStart: Buffer.byteLength(previous) });
+  assert.equal(retrying.status, 'running');
+  assert.equal(retrying.activeLaw, '5064');
+  assert.equal(retrying.preparing, true);
 });
 
 test('the in-app Local AI link redirects to the directory URL for relative assets', async () => {
@@ -36,6 +61,18 @@ test('the in-app Local AI link redirects to the directory URL for relative asset
   await handler({ url: '/laws/ai?batch=2024-5092-5101', method: 'GET', headers: { host: 'localhost:3001' } }, response);
   assert.equal(response.status, 308);
   assert.equal(response.headers.location, '/laws/ai/?batch=2024-5092-5101');
+});
+
+test('old Local AI links forward to the integrated dashboard and keep their query', () => {
+  const handler = redirectToLawApp(4123);
+  const response = { writeHead(status, headers) { this.status = status; this.headers = headers; }, end() {} };
+  handler({ url: '/?batch=2024-5092-5101', method: 'GET' }, response);
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.location, 'http://127.0.0.1:4123/laws/ai/?batch=2024-5092-5101');
+  handler({ url: '/api/file?year=2024&law=5093&kind=pdf', method: 'GET' }, response);
+  assert.equal(response.headers.location, 'http://127.0.0.1:4123/laws/ai/api/file?year=2024&law=5093&kind=pdf');
+  handler({ url: '/api/continue', method: 'POST' }, response);
+  assert.equal(response.status, 405);
 });
 
 test('Local AI only accepts consecutive batches of up to ten laws', () => {
@@ -47,7 +84,22 @@ test('Local AI only accepts consecutive batches of up to ten laws', () => {
 
 test('continuing from an existing batch skips imported and queued laws', async () => {
   const store = { sourceKinds: async () => new Map([['law:5090:2024', 'source_text'], ['law:5089:2024', 'archival_scan'], ['law:5091:2024', 'parliament_metadata']]) };
-  const numbers = await nextLaws(store, '2024', '5092', ['5088']);
+  const { year, numbers } = await nextLaws(store, '2024', '5092', [{ year: '2024', numbers: ['5088'] }], async () => true);
+  assert.equal(year, '2024');
   assert.deepEqual(numbers, ['5079', '5080', '5081', '5082', '5083', '5084', '5085', '5086', '5087', '5091']);
   assert.deepEqual(batchFromKey('output', '2024-5079-5091', numbers).numbers, numbers);
+});
+
+test('continuing across January uses the verified publication year', async () => {
+  const store = { sourceKinds: async () => new Map([['law:5079:2023', 'source_text']]) };
+  const queued = [{ year: '2024', numbers: ['5073'] }, { year: '2023', numbers: ['5078'] }];
+  const exists = async (year, number) => year === '2023' && Number(number) < 5080;
+  const result = await nextLaws(store, '2024', '5080', queued, exists);
+  assert.deepEqual(result, { year: '2023', numbers: ['5068', '5069', '5070', '5071', '5072', '5073', '5074', '5075', '5076', '5077'] });
+});
+
+test('continuing keeps January and December publications in separate batches', async () => {
+  const store = { sourceKinds: async () => new Map() };
+  const exists = async (year, number) => year === (Number(number) >= 5080 ? '2024' : '2023');
+  assert.deepEqual(await nextLaws(store, '2024', '5082', [], exists), { year: '2024', numbers: ['5080', '5081'] });
 });

@@ -15,6 +15,7 @@ const model = 'qwen3.5:4b-q4_K_M';
 const lawNumber = /^[1-9]\d{0,5}$/;
 const imageSize = '1600';
 const options = { temperature: 0, num_ctx: 8192, num_predict: 600 };
+const pdfOnlyRender = 'The page rendered successfully and remains in the original Gazette PDF.';
 const kinds = ['numbering', 'text', 'coverage', 'layout', 'unreadable'];
 const format = {
   type: 'object', additionalProperties: false, required: ['findings'],
@@ -78,7 +79,7 @@ function poppler(tool, args, settings) {
     return execFileSync(fs.existsSync(bundled) ? bundled : tool, args,
       { windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024, ...settings });
   } catch (error) {
-    if (error.code === 'ENOENT') throw new Error(`Put Poppler's ${tool} on PATH and retry.`);
+    if (error.code === 'ENOENT') throw new Error(`Put Poppler's ${tool} on PATH and retry.`, { cause: error });
     throw error;
   }
 }
@@ -102,7 +103,8 @@ function stageLaw(year, number, input) {
   const draftPath = path.join(directory, `${name}.draft.json`);
   const content = JSON.stringify(draft, null, 2) + '\n';
   if (!fs.existsSync(draftPath) || fs.readFileSync(draftPath, 'utf8') !== content) atomicWrite(draftPath, content);
-  return { name, summary, jsonHash: sha256(json), directory, pdfPath, pages };
+  return { name, summary, jsonHash: sha256(json), directory, pdfPath, pages,
+    pdfOnlyPages: new Set(extracted.pdf_only_pages || []) };
 }
 
 async function ollama(route, body, timeout = 2500) {
@@ -151,10 +153,20 @@ function parseFindings(result) {
 
 async function reviewPage(law, index) {
   const page = String(index + 1);
-  const image = poppler('pdftoppm', ['-f', page, '-l', page, '-scale-to', imageSize, '-png', '-singlefile', law.pdfPath]);
-  if (!image.length) throw new Error(`PDF page ${page} could not be rendered.`);
+  let image;
+  try {
+    image = poppler('pdftoppm', ['-f', page, '-l', page, '-scale-to', imageSize, '-png', '-singlefile', law.pdfPath]);
+  } catch (issue) {
+    if (issue.cause?.code === 'ENOENT') throw issue;
+    throw new InvalidPageReview('The Gazette image could not be rendered. Open the original PDF to check this page.');
+  }
+  if (!image.length) throw new InvalidPageReview('The Gazette image is empty. Open the original PDF to check this page.');
+  const pdfOnly = law.pdfOnlyPages.has(index + 1);
+  if (pdfOnly && !law.pages[index]) {
+    return [{ kind: 'coverage', detail: pdfOnlyRender }];
+  }
   const user = { role: 'user', images: [image.toString('base64')],
-    content: `Law ${law.summary.id}. Physical PDF page ${page}.\n\nDraft article text on this page:\n${law.pages[index] || '(No draft article text on this page.)'}` };
+    content: `Law ${law.summary.id}. Physical PDF page ${page}.${pdfOnly ? ' Review the transcribed passage. The figures or annex printed on this page are provided in the original PDF.' : ''}\n\nDraft article text on this page:\n${law.pages[index] || '(No draft article text on this page.)'}` };
   const request = { model, stream: false, think: false, format, options, keep_alive: '5m',
     messages: [{ role: 'system', content: prompt }, user] };
   const result = await ollama('/api/chat', request, 180_000);
@@ -171,6 +183,7 @@ const inlineText = value => String(value).replace(/[\r\n\t]+/g, ' ').replace(/[\
 
 function writeReport(law, cache) {
   const reviewed = [];
+  const rendered = [];
   const pending = [];
   const findings = [];
   const pdfLink = path.relative(law.directory, law.pdfPath).split(path.sep).map(encodeURIComponent).join('/');
@@ -181,19 +194,20 @@ function writeReport(law, cache) {
       pending.push(page);
       continue;
     }
-    reviewed.push(page);
     const issues = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
+    if (issues.some(issue => issue.kind === 'coverage' && issue.detail === pdfOnlyRender)) rendered.push(page);
+    else reviewed.push(page);
     findings.push(...new Set(issues.map(issue =>
       `- [PDF page ${page}](${pdfLink}#page=${page}) • ${issue.kind} • ${inlineText(issue.detail)}`)));
   }
   const lines = [
     `# ${law.name}`, '', inlineText(law.summary.title), '',
     `[Local Gazette PDF](${pdfLink}) · [Official PDF](${law.summary.sourceUrl}) · [Generated draft](${law.name}.draft.json)`, '',
-    `The contribution passed structural checks for ${law.summary.articleCount} articles. ${model} reviewed ${reviewed.length} of ${law.pages.length} physical PDF pages.`,
-    `Model findings recorded: ${findings.length}.`,
+    `The contribution passed structural checks for ${law.summary.articleCount} articles. ${reviewed.length + rendered.length} of ${law.pages.length} PDF pages checked.`,
+    `${model} compared ${reviewed.length} pages. ${rendered.length} pages retained in the PDF passed a rendering check.`,
     'The model can flag text already present in the draft and miss other errors. Verify findings and compare the draft with the Gazette before importing a reviewed copy.', '',
     '## Findings', '', ...(findings.length ? findings : ['The model recorded no findings on the pages checked so far.']), '',
-    ...(pending.length ? [`Pages still waiting for model review: ${pending.join(', ')}.`, ''] : []),
+    ...(pending.length ? [`Pages still waiting for checks: ${pending.join(', ')}.`, ''] : []),
   ];
   atomicWrite(path.join(law.directory, 'review.md'), lines.join('\n'));
 }
@@ -245,6 +259,7 @@ async function main() {
   const installed = models.find(entry => entry.name === model);
   if (!installed?.digest) throw new Error(`Model ${model} is missing. Run ollama pull ${model} and retry.`);
   for (const law of laws) {
+    console.log(`${law.name}: reviewing Gazette pages.`);
     const key = reviewKey(law.jsonHash, law.summary.pdfSha256, law.pages, installed.digest);
     const cache = path.join(law.directory, 'pages', key);
     try {

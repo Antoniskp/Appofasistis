@@ -5,9 +5,9 @@ const html = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;',
 const number = value => Number(value).toLocaleString();
 const label = law => `${law.number}/${law.year}`;
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-if (location.pathname === '/') $('#lawdb-home').href = 'http://127.0.0.1:3001/';
 let state;
 let selectedBatch;
+let refreshVersion = 0;
 let batchStarting = false;
 let chatBusy = false;
 const messages = [];
@@ -34,6 +34,10 @@ function findingsButton(law, text = 'Findings') {
   return `<button type="button" class="link-button" data-law="${html(law.number)}" data-year="${html(law.year)}">${html(text)}</button>`;
 }
 
+function findingItem(item) {
+  return `<li>${item.kind === 'unreadable' ? '<strong>Hard to read.</strong> ' : ''}${html(item.detail)}</li>`;
+}
+
 function renderLatest(batch) {
   const latest = batch.activity[0];
   const count = $('#latest-count');
@@ -47,7 +51,7 @@ function renderLatest(batch) {
   count.textContent = `${findings.length} ${findings.length === 1 ? 'finding' : 'findings'}`;
   $('#latest-result').innerHTML = `<p class="latest-reference">Law ${html(label(latest))} · PDF page ${number(latest.page)} of ${number(latest.total)}</p>
     ${title ? `<p class="law-title latest-law-title" lang="el">${html(title)}</p>` : ''}
-    ${findings.length ? `<ul>${findings.slice(0, 2).map(item => `<li>${html(item.detail)}</li>`).join('')}</ul>`
+    ${findings.length ? `<ul>${findings.slice(0, 2).map(findingItem).join('')}</ul>`
       : '<p class="muted">Qwen recorded no findings on this page.</p>'}
     <div class="latest-result-actions">${pdfLink(latest, latest.page, 'Open Gazette page')}${findingsButton(latest, 'See law findings')}</div>`;
 }
@@ -55,26 +59,30 @@ function renderLatest(batch) {
 function renderBatch(batch) {
   const checked = batch.laws.reduce((sum, law) => sum + law.checked, 0);
   const total = batch.laws.reduce((sum, law) => sum + law.total, 0);
-  const articles = batch.laws.reduce((sum, law) => sum + law.articles, 0);
-  const lastActive = Math.max(0, batch.laws.findIndex(law => law.number === batch.activity[0]?.number));
-  const active = batch.status === 'running' ? batch.laws.slice(lastActive).find(law => !law.total || law.checked < law.total) : null;
+  const added = batch.laws.filter(law => law.added).length;
+  const active = batch.laws.find(law => law.number === batch.activeLaw);
   const status = $('#batch-state');
   status.dataset.state = batch.status;
-  status.textContent = { running: 'Review running', complete: 'Ready for source review', paused: 'Review paused' }[batch.status];
-  if (batch.laws.every(law => law.added)) status.textContent = 'Added to LawDB';
+  status.textContent = { running: 'Review running', complete: 'Ready for source review', paused: 'Review paused',
+    needs_attention: batch.done ? 'Partial batch' : 'Preparation stopped' }[batch.status];
+  if (added === batch.laws.length) status.textContent = 'Added to LawDB';
   $('#updated').textContent = `Updated ${clock.format(batch.updated)}`;
   $('#batch-title').textContent = batch.first === batch.last ? `Law ${batch.first}/${batch.year}` : `Laws ${batch.first}–${batch.last}/${batch.year}`;
-  $('#batch-description').textContent = active ? `${active.total ? 'Reviewing law' : 'Preparing Gazette for law'} ${label(active)}` : {
-    running: 'Saving the latest page checks.', complete: 'The drafts and Gazette references are ready to inspect.',
-    paused: 'Resume from the last saved page.',
-  }[batch.status];
+  $('#batch-description').textContent = added === batch.laws.length ? 'The saved laws and their Gazette links are available below.' :
+    active ? `${batch.preparing ? 'Preparing Gazette for law' : 'Checking Gazette pages for law'} ${label(active)}` : {
+      running: 'Starting the review worker…', complete: 'The drafts and Gazette references are ready to inspect.',
+      paused: 'Resume the remaining page checks.',
+      needs_attention: `${batch.blocked} ${batch.blocked === 1 ? 'law needs' : 'laws need'} attention. See the affected rows below.`,
+    }[batch.status];
   const progress = $('#batch-progress');
   progress.max = Math.max(total, 1);
   progress.value = checked;
   $('#metrics').innerHTML = `<div><dt>Laws checked</dt><dd>${batch.done} / ${batch.laws.length}</dd></div>
-    <div><dt>Pages checked</dt><dd>${number(checked)} / ${number(total)}</dd></div>
-    <div><dt>Draft articles</dt><dd>${number(articles)}</dd></div>`;
-  $('#resume-batch').hidden = batch.status !== 'paused';
+    <div><dt>Pages checked</dt><dd>${total ? `${number(checked)} / ${number(total)}` : '—'}</dd></div>
+    <div><dt>Added to LawDB</dt><dd>${added} / ${batch.laws.length}</dd></div>`;
+  const resume = $('#resume-batch');
+  resume.hidden = !['paused', 'needs_attention'].includes(batch.status);
+  resume.textContent = batch.status === 'needs_attention' ? 'Retry remaining laws' : 'Resume review';
   $('#add-reviewed').hidden = !state.canWrite || !batch.laws.some(readyToAdd);
   updateActions();
 
@@ -90,6 +98,8 @@ function renderBatch(batch) {
       <td><div class="file-links">${law.pdf ? pdfLink(law) : ''}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
         ${law.checked ? findingsButton(law) : ''}${law.report ? `<a href="${html(artifact(law, 'report'))}" download>Report</a>` : ''}
         ${law.added ? `<a href="/laws/#${html(library)}">Open in LawDB</a>` : ''}</div>
+        ${law.preparationError ? `<p class="verification-line">${html(law.preparationError)}</p>` : ''}
+        ${law.coverageNote ? `<p class="verification-line" lang="el">${html(law.coverageNote)}</p>` : ''}
         ${law.verified ? `<p class="verification-line">${number(law.verified.citations)} citations verified · ${number(law.verified.resolved)} targets available · ${number(law.verified.pending)} pending</p>` : ''}</td>
     </tr>`;
   }).join('');
@@ -113,13 +123,15 @@ function updateActions() {
   $('#continue-batch').hidden = !state?.canWrite || !state.batch;
   $('#continue-batch').disabled = disabled;
   $('#resume-batch').disabled = disabled;
-  $('#add-reviewed').disabled = batchStarting || Boolean(state?.importing) || state?.batch?.status === 'running';
+  $('#add-reviewed').disabled = batchStarting || Boolean(state?.importing);
 }
 
 async function refresh() {
+  const version = ++refreshVersion;
   try {
     const query = selectedBatch ? `?${new URLSearchParams({ batch: selectedBatch })}` : '';
     const next = await request('api/state' + query);
+    if (version !== refreshVersion) return;
     notice(next.batch?.lastError || '');
     if (JSON.stringify(state) === JSON.stringify(next)) return;
     state = next;
@@ -138,7 +150,7 @@ async function refresh() {
       renderBatch(batch);
     }
   } catch (error) {
-    notice(error.message || 'Could not refresh the local queue.');
+    if (version === refreshVersion) notice(error.message || 'Could not refresh the local queue.');
   }
 }
 
@@ -154,7 +166,7 @@ async function openFindings(law) {
     $('#findings-summary').textContent = `${number(result.checked)} pages checked. Compare the findings with the Gazette before changing the draft.`;
     $('#findings-list').innerHTML = result.pages.length ? result.pages.map(page => `<article>
       ${pdfLink(law, page.page, `PDF page ${page.page}`)}
-      <ul>${page.findings.map(item => `<li>${html(item.detail)}</li>`).join('')}</ul></article>`).join('') : '<p>No findings have been saved for this law.</p>';
+      <ul>${page.findings.map(findingItem).join('')}</ul></article>`).join('') : '<p>No findings have been saved for this law.</p>';
   } catch (error) {
     $('#findings-summary').textContent = error.message;
   }
@@ -162,6 +174,7 @@ async function openFindings(law) {
 
 async function startBatch(key) {
   batchStarting = true;
+  progressMessage('');
   updateActions();
   $('#batch-form button').disabled = true;
   try {
@@ -206,16 +219,16 @@ $('#batch-form').addEventListener('submit', event => {
 });
 
 $('#resume-batch').addEventListener('click', () => startBatch(state.batch.key).catch(error => notice(error.message)));
-$('#batch-select').addEventListener('change', event => { selectedBatch = event.target.value; refresh(); });
+$('#batch-select').addEventListener('change', event => { selectedBatch = event.target.value; progressMessage(''); refresh(); });
 
 $('#continue-batch').addEventListener('click', async () => {
   batchStarting = true;
   updateActions();
-  progressMessage('Finding earlier laws that are missing from LawDB…');
+  progressMessage('Checking official Gazette records for earlier missing laws…');
   try {
     const batch = await request('api/continue', { key: state.batch.key });
     selectedBatch = batch.key;
-    progressMessage(`Queued ${batch.numbers.length} missing laws. Downloading and preparing their official Gazettes.`);
+    progressMessage('');
     await refresh();
   } catch (issue) {
     progressMessage(issue.message);

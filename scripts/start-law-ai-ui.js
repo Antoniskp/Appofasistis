@@ -1,0 +1,225 @@
+'use strict';
+
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { atomicWrite } = require('../src/localLaw/releases');
+const { model, ollama, startOllama } = require('./review-laws-local');
+
+const root = path.join(__dirname, '..');
+const assets = path.join(root, 'public', 'law-ai');
+const port = 3010;
+const yearPattern = /^\d{4}$/;
+const numberPattern = /^[1-9]\d{0,5}$/;
+const batchPattern = /^(\d{4})-([1-9]\d{0,5})-([1-9]\d{0,5})$/;
+const localHeaders = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+const types = { '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'] };
+
+function error(status, message) { return Object.assign(new Error(message), { status }); }
+
+function read(filename, fallback = '') {
+  try { return fs.readFileSync(filename, 'utf8'); } catch (issue) {
+    if (issue.code !== 'ENOENT') throw issue;
+    return fallback;
+  }
+}
+
+function files(directory) {
+  try { return fs.readdirSync(directory, { withFileTypes: true }); } catch (issue) {
+    if (issue.code !== 'ENOENT') throw issue;
+    return [];
+  }
+}
+
+function workerAlive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+function checkpoints(directory) {
+  const cacheRoot = path.join(directory, 'pages');
+  const newest = files(cacheRoot).filter(item => item.isDirectory() && /^[a-f0-9]{64}$/.test(item.name))
+    .map(item => ({ directory: path.join(cacheRoot, item.name) }))
+    .sort((a, b) => fs.statSync(b.directory).mtimeMs - fs.statSync(a.directory).mtimeMs)[0];
+  const results = new Map();
+  if (!newest) return results;
+  for (const item of files(newest.directory)) {
+    if (!item.isFile() || !/^[1-9]\d{0,4}\.json$/.test(item.name)) continue;
+    results.set(Number.parseInt(item.name, 10), path.join(newest.directory, item.name));
+  }
+  return results;
+}
+
+function findings(filename) {
+  const data = JSON.parse(read(filename, '[]'));
+  if (!Array.isArray(data)) return [];
+  return data.filter(item => typeof item?.detail === 'string').map(({ kind, detail }) => ({ kind, detail }))
+    .filter((item, index, list) => list.findIndex(other => item.kind === other.kind && item.detail === other.detail) === index);
+}
+
+function batchFromKey(output, key) {
+  const match = batchPattern.exec(key);
+  if (!match) throw error(400, 'Enter a four-digit year and valid law numbers.');
+  const [, year, first, last] = match;
+  const size = Number(last) - Number(first) + 1;
+  if (size < 1 || size > 10) throw error(400, 'Choose a consecutive range of one to ten laws.');
+  const directory = path.join(output, 'law-ai', year);
+  const stem = path.join(directory, `batch-${first}-${last}`);
+  return { key, year, first, last, directory, log: stem + '.log', errors: stem + '-errors.log', run: stem + '.run.json',
+    numbers: Array.from({ length: size }, (_, i) => String(Number(first) + i)) };
+}
+
+function batches(output) {
+  const catalog = [];
+  const reviewRoot = path.join(output, 'law-ai');
+  for (const { name: year } of files(reviewRoot).filter(item => item.isDirectory() && yearPattern.test(item.name))) {
+    for (const { name } of files(path.join(reviewRoot, year)).filter(item => item.isFile())) {
+      const match = /^batch-([1-9]\d{0,5})-([1-9]\d{0,5})\.log$/.exec(name);
+      if (!match || Number(match[2]) - Number(match[1]) < 0 || Number(match[2]) - Number(match[1]) >= 10) continue;
+      const batch = batchFromKey(output, `${year}-${match[1]}-${match[2]}`);
+      const run = JSON.parse(read(batch.run, '{}'));
+      catalog.push({ ...batch, active: workerAlive(run.pid), updated: fs.statSync(batch.log).mtimeMs });
+    }
+  }
+  return catalog.sort((a, b) => Number(b.active) - Number(a.active) || b.updated - a.updated);
+}
+
+function reviewState(output, batch) {
+  const log = read(batch.log);
+  const laws = batch.numbers.map(number => {
+    const directory = path.join(batch.directory, number);
+    const draft = path.join(directory, `law-${number}-${batch.year}.draft.json`);
+    const staged = new RegExp(`^law-${number}-${batch.year}: staged (\\d+) articles across a (\\d+)-page original\\.`, 'm').exec(log);
+    const pages = checkpoints(directory);
+    return { number, year: batch.year, articles: Number(staged?.[1] || 0), total: Number(staged?.[2] || 0),
+      checked: pages.size, draft: fs.existsSync(draft), report: fs.existsSync(path.join(directory, 'review.md')),
+      pdf: fs.existsSync(path.join(output, `laws-${batch.year}`, `law-${number}-${batch.year}.pdf`)) };
+  });
+  const events = new Map();
+  for (const [, number, year, page, total, count] of log.matchAll(/^law-(\d+)-(\d{4}): PDF page (\d+)\/(\d+), (\d+) findings\./gm)) {
+    const eventKey = `${number}-${page}`;
+    if (year !== batch.year || !batch.numbers.includes(number)) continue;
+    events.delete(eventKey);
+    events.set(eventKey, { number, year, page: Number(page), total: Number(total), count: Number(count) });
+  }
+  const activity = [...events.values()].slice(-6).reverse();
+  const latest = activity[0];
+  let updated = batch.updated;
+  if (latest) {
+    const result = checkpoints(path.join(batch.directory, latest.number)).get(latest.page);
+    latest.findings = result ? findings(result) : [];
+    if (result) updated = Math.max(updated, fs.statSync(result).mtimeMs);
+  }
+  const done = laws.filter(law => law.total && law.checked === law.total && law.report).length;
+  const status = done === laws.length ? 'complete' : batch.active ? 'running' : 'paused';
+  const lastError = status === 'paused' ? read(batch.errors).split(/\r?\n/)
+    .findLast(line => line.trim() && !/^Syntax (Error|Warning):/.test(line))?.slice(0, 500) || '' : '';
+  return { key: batch.key, year: batch.year, first: batch.first, last: batch.last, updated,
+    status, done, laws, activity, lastError };
+}
+
+async function body(req) {
+  if (req.headers['x-local-request'] !== '1' || !String(req.headers['content-type']).startsWith('application/json') ||
+    (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) throw error(403, 'Use the Local AI page to make changes.');
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > 80_000) throw error(413, 'This request is too large.');
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw error(400, 'Expected valid JSON.'); }
+}
+
+function json(res, status, value) {
+  res.writeHead(status, { ...localHeaders, 'content-type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(value));
+}
+
+function sendFile(res, filename, contentType, disposition) {
+  if (!fs.existsSync(filename)) throw error(404, 'This file is not available yet.');
+  res.writeHead(200, { ...localHeaders, 'content-type': contentType, 'content-length': fs.statSync(filename).size,
+    'content-security-policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    ...(disposition ? { 'content-disposition': disposition } : {}) });
+  fs.createReadStream(filename).on('error', () => res.destroy()).pipe(res);
+}
+
+async function chat(messages) {
+  if (!Array.isArray(messages) || !messages.length || messages.length > 12 || messages.at(-1)?.role !== 'user' ||
+    messages.some(item => !['user', 'assistant'].includes(item?.role) || typeof item.content !== 'string' ||
+      !item.content.trim() || item.content.length > 5000)) throw error(400, 'Enter a message of up to 5,000 characters.');
+  await startOllama();
+  const result = await ollama('/api/chat', { model, think: false, stream: false, keep_alive: '5m',
+    options: { num_ctx: 8192, num_predict: 1200 }, messages: messages.map(({ role, content }) => ({ role, content })) }, 120_000);
+  if (!result.message?.content) throw error(502, 'Qwen did not return a message.');
+  return { content: result.message.content };
+}
+
+function createServer({ output = path.join(root, 'output') } = {}) {
+  return http.createServer(async (req, res) => {
+    try {
+      const host = new URL(`http://${req.headers.host}`).hostname;
+      if (!['127.0.0.1', 'localhost'].includes(host)) throw error(403, 'Local AI is available on this PC.');
+      const url = new URL(req.url, 'http://localhost');
+      const { pathname, searchParams } = url;
+      if (req.method === 'GET' && Object.hasOwn(types, pathname)) {
+        const [file, type] = types[pathname];
+        sendFile(res, path.join(assets, file), `${type}; charset=utf-8`);
+      } else if (req.method === 'GET' && pathname === '/api/state') {
+        const catalog = batches(output);
+        const selected = catalog.find(batch => batch.key === searchParams.get('batch')) || catalog[0];
+        const tags = await ollama('/api/tags').catch(() => null);
+        json(res, 200, { model, online: Boolean(tags?.models?.some(item => item.name === model)),
+          busy: catalog.some(batch => batch.active), catalog: catalog.map(({ key, year, first, last }) => ({ key, year, first, last })),
+          batch: selected ? reviewState(output, selected) : null });
+      } else if (req.method === 'GET' && ['/api/findings', '/api/file'].includes(pathname)) {
+        const year = searchParams.get('year');
+        const number = searchParams.get('law');
+        if (!yearPattern.test(year) || !numberPattern.test(number)) throw error(400, 'Invalid law identifier.');
+        const directory = path.join(output, 'law-ai', year, number);
+        if (pathname === '/api/findings') {
+          const pages = [...checkpoints(directory)].sort(([a], [b]) => a - b).map(([page, filename]) => ({ page, findings: findings(filename) }));
+          json(res, 200, { pages: pages.filter(page => page.findings.length), checked: pages.length });
+        } else {
+          const name = `law-${number}-${year}`;
+          const kind = searchParams.get('kind');
+          if (kind === 'pdf') sendFile(res, path.join(output, `laws-${year}`, `${name}.pdf`), 'application/pdf', 'inline');
+          else if (kind === 'draft') sendFile(res, path.join(directory, `${name}.draft.json`), 'application/json', `attachment; filename="${name}.draft.json"`);
+          else if (kind === 'report') sendFile(res, path.join(directory, 'review.md'), 'text/plain; charset=utf-8', `attachment; filename="${name}-review.md"`);
+          else throw error(400, 'Choose a law PDF, draft, or report.');
+        }
+      } else if (req.method === 'POST' && pathname === '/api/batch') {
+        const input = await body(req);
+        const batch = batchFromKey(output, String(input?.key));
+        if (batches(output).some(item => item.active)) throw error(409, 'A batch is already running.');
+        const inputDir = path.join(output, `laws-${batch.year}`);
+        for (const number of batch.numbers) {
+          const base = path.join(inputDir, `law-${number}-${batch.year}`);
+          if (!['.json', '.pdf'].every(extension => fs.existsSync(base + extension))) throw error(400, `The PDF and extraction for law ${number}/${batch.year} must be prepared first.`);
+        }
+        fs.mkdirSync(batch.directory, { recursive: true });
+        const stdout = fs.openSync(batch.log, 'a');
+        const stderr = fs.openSync(batch.errors, 'w');
+        const child = spawn(process.execPath, [path.join(root, 'scripts', 'review-laws-local.js'), `--year=${batch.year}`, `--only=${batch.numbers.join(',')}`],
+          { cwd: root, windowsHide: true, detached: true, stdio: ['ignore', stdout, stderr] });
+        fs.closeSync(stdout);
+        fs.closeSync(stderr);
+        child.on('error', issue => fs.appendFileSync(batch.errors, issue.message + '\n'));
+        atomicWrite(batch.run, JSON.stringify({ pid: child.pid }));
+        child.unref();
+        json(res, 202, { key: batch.key });
+      } else if (req.method === 'POST' && pathname === '/api/chat') {
+        json(res, 200, await chat((await body(req))?.messages));
+      } else {
+        throw error(404, 'This page does not exist.');
+      }
+    } catch (issue) {
+      if (!issue.status) console.error(issue.message);
+      json(res, issue.status || 503, { error: issue.status ? issue.message : 'Local AI could not finish this request. Try again when Ollama is available.' });
+    }
+  });
+}
+
+module.exports = { createServer, batchFromKey, reviewState };
+if (require.main === module) createServer().listen(port, '127.0.0.1', () => console.log(`LawDB Local AI is open at http://127.0.0.1:${port}`));

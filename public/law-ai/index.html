@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f2">
+  <title>Local AI · LawDB</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="http://127.0.0.1:3001/" aria-label="Open LawDB"><strong>LawDB</strong><span>Local AI</span></a>
+      <nav class="modes" aria-label="Local AI views" data-modes>
+        <button type="button" data-mode="review" aria-pressed="true" aria-controls="review-view">Law review</button>
+        <button type="button" data-mode="chat" aria-pressed="false" aria-controls="chat-view">Chat</button>
+      </nav>
+      <p class="model-status" id="model-status" role="status">Checking Qwen…</p>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section id="review-view" aria-labelledby="review-title">
+      <div class="page-heading">
+        <div><h1 id="review-title">Law review</h1><p>Follow Qwen as it compares drafts with the official Gazettes.</p></div>
+        <button class="button primary" type="button" id="new-batch">New batch</button>
+      </div>
+      <p class="notice" id="state-error" role="alert" hidden></p>
+      <p class="surface empty" id="loading">Loading the local review queue…</p>
+      <div id="batch-content" hidden>
+        <div class="overview">
+          <section class="batch-card" aria-labelledby="batch-title">
+            <div class="batch-heading"><span class="batch-state" id="batch-state"></span><span class="updated" id="updated"></span></div>
+            <h2 id="batch-title"></h2>
+            <p class="batch-description" id="batch-description"></p>
+            <progress id="batch-progress" value="0" max="1" aria-label="Pages checked across the batch"></progress>
+            <dl class="metrics" id="metrics"></dl>
+            <button type="button" class="button on-dark" id="resume-batch" hidden>Resume review</button>
+          </section>
+          <section class="surface latest" aria-labelledby="latest-title">
+            <div class="section-heading"><h2 id="latest-title">Latest page check</h2><span id="latest-count" class="finding-count" hidden></span></div>
+            <div id="latest-result"></div>
+          </section>
+        </div>
+
+        <section class="surface queue" aria-labelledby="queue-title">
+          <div class="section-heading queue-heading">
+            <div><h2 id="queue-title">Review queue</h2><p>Open the Gazette and review Qwen’s findings before importing a draft.</p></div>
+            <label class="batch-picker" id="batch-picker" hidden>Batch <select id="batch-select"></select></label>
+          </div>
+          <div class="table-scroll">
+            <table><thead><tr><th scope="col">Law</th><th scope="col">Status</th><th scope="col">Pages checked</th><th scope="col">Files and findings</th></tr></thead><tbody id="queue-rows"></tbody></table>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="chat-view" aria-labelledby="chat-title" hidden>
+      <div class="page-heading">
+        <div><h1 id="chat-title">Chat with Qwen</h1><p>Talk to the model running on this PC.</p></div>
+        <button class="button" id="clear-chat" type="button" disabled>Clear chat</button>
+      </div>
+      <div class="surface chat-panel">
+        <div class="messages" id="messages" aria-label="Chat messages" aria-live="polite"></div>
+        <form class="composer" id="chat-form">
+          <label for="chat-input">Your message</label>
+          <textarea id="chat-input" rows="3" maxlength="5000" placeholder="Ask Qwen a question…" required></textarea>
+          <div class="composer-footer"><p id="chat-status" role="status"></p><button class="button primary" type="submit">Send</button></div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="batch-dialog" aria-labelledby="batch-dialog-title">
+    <div class="dialog-heading"><h2 id="batch-dialog-title">New batch</h2><form method="dialog"><button class="button" aria-label="Close new batch dialog">Close</button></form></div>
+    <p>Choose up to ten consecutive laws with PDFs and extractions already prepared.</p>
+    <form id="batch-form">
+      <div class="batch-fields">
+        <label>Year <input name="year" type="number" min="1000" max="9999" required></label>
+        <label>First law <input name="first" type="number" min="1" max="999999" required></label>
+        <label>Last law <input name="last" type="number" min="1" max="999999" required></label>
+      </div>
+      <p id="batch-error" class="form-error" role="alert"></p>
+      <button class="button primary" type="submit">Start review</button>
+    </form>
+  </dialog>
+
+  <dialog id="findings-dialog" class="findings-dialog" aria-labelledby="findings-title">
+    <div class="dialog-heading"><h2 id="findings-title">Page findings</h2><form method="dialog"><button class="button" aria-label="Close page findings">Close</button></form></div>
+    <p id="findings-summary" role="status"></p><div id="findings-list"></div>
+  </dialog>
+</body>
+</html>

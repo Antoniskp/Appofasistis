@@ -267,5 +267,5 @@ async function main() {
   }
 }
 
-module.exports = { draftByPage, makeDraft };
+module.exports = { draftByPage, makeDraft, model, ollama, startOllama };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

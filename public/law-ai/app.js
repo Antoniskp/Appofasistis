@@ -1,0 +1,234 @@
+'use strict';
+
+const $ = selector => document.querySelector(selector);
+const html = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+const number = value => Number(value).toLocaleString();
+const label = law => `${law.number}/${law.year}`;
+const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+let state;
+let selectedBatch;
+let batchStarting = false;
+let chatBusy = false;
+const messages = [];
+
+async function request(path, data) {
+  const options = data === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-local-request': '1' }, body: JSON.stringify(data) };
+  const response = await fetch(path, options);
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error);
+  return body;
+}
+
+function artifact(law, kind, page) {
+  const query = new URLSearchParams({ year: law.year, law: law.number, kind });
+  return `/api/file?${query}${page ? '#page=' + Number(page) : ''}`;
+}
+
+function pdfLink(law, page, text = 'PDF') {
+  return `<a href="${html(artifact(law, 'pdf', page))}" target="_blank" rel="noopener">${html(text)}</a>`;
+}
+
+function findingsButton(law, text = 'Findings') {
+  return `<button type="button" class="link-button" data-law="${html(law.number)}" data-year="${html(law.year)}">${html(text)}</button>`;
+}
+
+function renderLatest(batch) {
+  const latest = batch.activity[0];
+  const count = $('#latest-count');
+  count.hidden = !latest;
+  if (!latest) {
+    $('#latest-result').innerHTML = '<p class="muted latest-reference">The first page check will appear here.</p>';
+    return;
+  }
+  const findings = latest.findings || [];
+  count.textContent = `${findings.length} ${findings.length === 1 ? 'finding' : 'findings'}`;
+  $('#latest-result').innerHTML = `<p class="latest-reference">Law ${html(label(latest))} · PDF page ${number(latest.page)} of ${number(latest.total)}</p>
+    ${findings.length ? `<ul>${findings.slice(0, 2).map(item => `<li>${html(item.detail)}</li>`).join('')}</ul>`
+      : '<p class="muted">Qwen recorded no findings on this page.</p>'}
+    <div class="latest-result-actions">${pdfLink(latest, latest.page, 'Open Gazette page')}${findingsButton(latest, 'See law findings')}</div>`;
+}
+
+function renderBatch(batch) {
+  const checked = batch.laws.reduce((sum, law) => sum + law.checked, 0);
+  const total = batch.laws.reduce((sum, law) => sum + law.total, 0);
+  const articles = batch.laws.reduce((sum, law) => sum + law.articles, 0);
+  const lastActive = Math.max(0, batch.laws.findIndex(law => law.number === batch.activity[0]?.number));
+  const active = batch.status === 'running' ? batch.laws.slice(lastActive).find(law => !law.total || law.checked < law.total) : null;
+  const status = $('#batch-state');
+  status.dataset.state = batch.status;
+  status.textContent = { running: 'Review running', complete: 'Ready for source review', paused: 'Review paused' }[batch.status];
+  $('#updated').textContent = `Updated ${clock.format(batch.updated)}`;
+  $('#batch-title').textContent = batch.first === batch.last ? `Law ${batch.first}/${batch.year}` : `Laws ${batch.first}–${batch.last}/${batch.year}`;
+  $('#batch-description').textContent = active ? `Reviewing law ${label(active)}` : {
+    running: 'Saving the latest page checks.', complete: 'The drafts and Gazette references are ready to inspect.',
+    paused: 'Resume from the last saved page.',
+  }[batch.status];
+  const progress = $('#batch-progress');
+  progress.max = Math.max(total, 1);
+  progress.value = checked;
+  $('#metrics').innerHTML = `<div><dt>Laws checked</dt><dd>${batch.done} / ${batch.laws.length}</dd></div>
+    <div><dt>Pages checked</dt><dd>${number(checked)} / ${number(total)}</dd></div>
+    <div><dt>Draft articles</dt><dd>${number(articles)}</dd></div>`;
+  $('#resume-batch').hidden = batch.status !== 'paused';
+  $('#resume-batch').disabled = batchStarting || state.busy;
+
+  $('#queue-rows').innerHTML = batch.laws.map(law => {
+    const lawStatus = law.total && law.checked === law.total && law.report ? 'complete' :
+      law.number === active?.number ? 'running' : law.checked ? 'partial' : 'queued';
+    const text = { complete: 'Ready for review', running: 'Reviewing', partial: 'Partly checked', queued: 'Queued' }[lawStatus];
+    return `<tr${lawStatus === 'running' ? ' class="is-active"' : ''}>
+      <th scope="row">${html(label(law))}<span>${number(law.articles)} ${law.articles === 1 ? 'article' : 'articles'}</span></th>
+      <td><span class="law-state ${lawStatus}">${text}</span></td>
+      <td><div class="row-progress"><progress value="${law.checked}" max="${Math.max(law.total, 1)}" aria-label="Pages checked for law ${html(label(law))}"></progress><span>${number(law.checked)} / ${number(law.total)}</span></div></td>
+      <td><div class="file-links">${law.pdf ? pdfLink(law) : ''}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
+        ${law.checked ? findingsButton(law) : ''}${law.report ? `<a href="${html(artifact(law, 'report'))}" download>Report</a>` : ''}</div></td>
+    </tr>`;
+  }).join('');
+  renderLatest(batch);
+}
+
+function notice(message) {
+  const target = $('#state-error');
+  target.textContent = message;
+  target.hidden = !message;
+}
+
+async function refresh() {
+  try {
+    const query = selectedBatch ? `?${new URLSearchParams({ batch: selectedBatch })}` : '';
+    const next = await request('/api/state' + query);
+    notice(next.batch?.lastError || '');
+    if (JSON.stringify(state) === JSON.stringify(next)) return;
+    state = next;
+    const model = $('#model-status');
+    model.textContent = state.online ? 'Qwen 3.5 4B online' : 'Qwen is offline';
+    model.classList.toggle('online', state.online);
+    $('#new-batch').disabled = batchStarting || state.busy;
+    const batch = state.batch;
+    $('#batch-content').hidden = !batch;
+    $('#loading').hidden = Boolean(batch);
+    $('#loading').textContent = 'No review batches yet. Start one from prepared Gazettes and extractions.';
+    $('#batch-picker').hidden = state.catalog.length < 2;
+    $('#batch-select').innerHTML = state.catalog.map(item => `<option value="${html(item.key)}">${html(item.first === item.last ? label({ number: item.first, year: item.year }) : `${item.first}–${item.last}/${item.year}`)}</option>`).join('');
+    if (batch) {
+      $('#batch-select').value = batch.key;
+      renderBatch(batch);
+    }
+  } catch (error) {
+    notice(error.message || 'Could not refresh the local queue.');
+  }
+}
+
+async function openFindings(law) {
+  const dialog = $('#findings-dialog');
+  $('#findings-title').textContent = `Law ${label(law)}`;
+  $('#findings-summary').textContent = 'Loading saved page checks…';
+  $('#findings-list').replaceChildren();
+  dialog.showModal();
+  try {
+    const query = new URLSearchParams({ law: law.number, year: law.year });
+    const result = await request('/api/findings?' + query);
+    $('#findings-summary').textContent = `${number(result.checked)} pages checked. Compare the findings with the Gazette before changing the draft.`;
+    $('#findings-list').innerHTML = result.pages.length ? result.pages.map(page => `<article>
+      ${pdfLink(law, page.page, `PDF page ${page.page}`)}
+      <ul>${page.findings.map(item => `<li>${html(item.detail)}</li>`).join('')}</ul></article>`).join('') : '<p>No findings have been saved for this law.</p>';
+  } catch (error) {
+    $('#findings-summary').textContent = error.message;
+  }
+}
+
+async function startBatch(key) {
+  batchStarting = true;
+  $('#resume-batch').disabled = true;
+  $('#batch-form button').disabled = true;
+  try {
+    await request('/api/batch', { key });
+    selectedBatch = key;
+    $('#batch-dialog').close();
+    state = undefined;
+    await refresh();
+  } finally {
+    batchStarting = false;
+    $('#batch-form button').disabled = false;
+    $('#resume-batch').disabled = Boolean(state?.busy);
+    $('#new-batch').disabled = Boolean(state?.busy);
+  }
+}
+
+function showMode(mode) {
+  for (const button of document.querySelectorAll('[data-mode]')) {
+    const visible = button.dataset.mode === mode;
+    button.setAttribute('aria-pressed', visible);
+    $('#' + button.dataset.mode + '-view').hidden = !visible;
+  }
+}
+
+function renderMessages() {
+  const view = $('#messages');
+  view.innerHTML = messages.map(message => `<article class="message ${message.role}"><span>${message.role === 'user' ? 'You' : 'Qwen'}</span><p>${html(message.content)}</p></article>`).join('');
+  view.scrollTop = view.scrollHeight;
+  $('#clear-chat').disabled = chatBusy || messages.length === 0;
+}
+
+$('#new-batch').addEventListener('click', () => {
+  $('#batch-form').elements.year.value = state?.batch?.year || new Date().getFullYear();
+  $('#batch-error').textContent = '';
+  $('#batch-dialog').showModal();
+});
+
+$('#batch-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const form = Object.fromEntries(new FormData(event.currentTarget));
+  $('#batch-error').textContent = '';
+  startBatch(`${Number(form.year)}-${Number(form.first)}-${Number(form.last)}`).catch(error => { $('#batch-error').textContent = error.message; });
+});
+
+$('#resume-batch').addEventListener('click', () => startBatch(state.batch.key).catch(error => notice(error.message)));
+$('#batch-select').addEventListener('change', event => { selectedBatch = event.target.value; refresh(); });
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('button[data-law]');
+  if (button) openFindings({ number: button.dataset.law, year: button.dataset.year });
+});
+
+$('[data-modes]').addEventListener('click', event => {
+  const button = event.target.closest('[data-mode]');
+  if (!button) return;
+  history.replaceState(null, '', button.dataset.mode === 'chat' ? '#chat' : '/');
+  showMode(button.dataset.mode);
+});
+
+$('#clear-chat').addEventListener('click', () => { messages.length = 0; $('#chat-status').textContent = ''; renderMessages(); });
+$('#chat-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const input = $('#chat-input');
+  const content = input.value.trim();
+  if (chatBusy || !content) return;
+  chatBusy = true;
+  const send = $('#chat-form button');
+  send.disabled = true;
+  input.value = '';
+  messages.push({ role: 'user', content });
+  renderMessages();
+  $('#chat-status').textContent = 'Qwen is replying…';
+  try {
+    const reply = await request('/api/chat', { messages: messages.slice(-11) });
+    messages.push({ role: 'assistant', content: reply.content });
+    $('#chat-status').textContent = '';
+  } catch (error) {
+    messages.pop();
+    if (!input.value) input.value = content;
+    $('#chat-status').textContent = error.message;
+  } finally {
+    chatBusy = false;
+    send.disabled = false;
+    renderMessages();
+  }
+});
+
+showMode(location.hash === '#chat' ? 'chat' : 'review');
+async function poll() {
+  await refresh();
+  setTimeout(poll, 3500);
+}
+poll();

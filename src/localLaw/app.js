@@ -8,8 +8,10 @@ const { graphSettings } = require('./runtime');
 const { importParliamentLaws } = require('../adapters/hellenicParliamentLaws');
 const { buildGreekLawDocument } = require('../legal/document');
 const { createReleaseSync } = require('./releaseSync');
+const { createAiReviewHandler } = require('./aiReviewUi');
 
 const assets = path.join(__dirname, '..', '..', 'public', 'laws');
+const aiPath = '/laws/ai';
 const json = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(body));
@@ -72,6 +74,7 @@ async function readBody(req) {
 function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: false, connected: false }), importer = importParliamentLaws } = {}) {
   const store = new LawStore({ ...graphSettings(), ...storeOptions });
   const releases = createReleaseSync(store);
+  const aiReview = createAiReviewHandler({ basePath: aiPath });
   const dataDir = store.dataDirectory;
   let closed = false;
   let importing = false;
@@ -101,6 +104,10 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
     if (!(pathname === '/' || pathname === '/laws' || pathname.startsWith('/laws/') || pathname.startsWith('/api/laws'))) return false;
+    if (pathname === aiPath || pathname.startsWith(aiPath + '/')) {
+      await aiReview(req, res);
+      return true;
+    }
     try {
       const host = new URL('http://' + req.headers.host).hostname;
       if (!['localhost', '127.0.0.1', '[::1]'].includes(host)) throw Object.assign(new Error('This application is available on this PC only.'), { statusCode: 403 });

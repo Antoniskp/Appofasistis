@@ -16,7 +16,7 @@
     <div class="nav-label">Ο ΧΩΡΟΣ ΣΟΥ</div>
     <nav aria-label="Κύρια πλοήγηση">
       <button class="nav-item active" data-view="sources"><span aria-hidden="true">◈</span> Αρχική</button>
-      <a class="nav-item local-ai-link" id="local-ai-link" href="http://127.0.0.1:3010/" hidden><span aria-hidden="true">◉</span> Local AI</a>
+      <a class="nav-item local-ai-link" href="/laws/ai/" data-local-ai hidden><span aria-hidden="true">◉</span> Local AI</a>
       <button class="nav-item" data-view="library"><span aria-hidden="true">▤</span> Βιβλιοθήκη <span id="nav-count" class="count">0</span></button>
       <button class="nav-item" data-view="gazettes"><span aria-hidden="true">▦</span> Ευρετήριο ΦΕΚ</button>
       <button class="nav-item" data-view="picks"><span aria-hidden="true">✦</span> Επιλογές για διάβασμα</button>
@@ -39,6 +39,10 @@
         <div id="picks-collections"></div>
       </section>
       <section id="sources-view" aria-label="Οδηγός και αναζήτηση νομοθεσίας">
+        <section class="gazette-home local-ai-home" aria-labelledby="local-ai-home-title" data-local-ai hidden>
+          <div><h2 id="local-ai-home-title">Local AI</h2><p>Δες την πρόοδο ελέγχου των ΦΕΚ ή συνομιλήσε με το Qwen.</p></div>
+          <a class="button primary" href="/laws/ai/">Άνοιξε το Local AI →</a>
+        </section>
         <section class="law-finder" aria-labelledby="finder-title">
           <p class="eyebrow">ΞΕΚΙΝΑ ΑΠΟ ΑΥΤΟ ΠΟΥ ΨΑΧΝΕΙΣ</p>
           <h2 id="finder-title">Ποιον νόμο θέλεις να βρεις;</h2>

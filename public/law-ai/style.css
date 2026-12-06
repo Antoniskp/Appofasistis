@@ -76,6 +76,8 @@ progress::-moz-progress-bar { background: #4a825c; border-radius: 6px; }
 .finding-count, .law-state { border-radius: 20px; padding: 3px 9px; color: #4f584e; background: #edf0eb; font-size: 12px; font-weight: 650; white-space: nowrap; }
 .finding-count { background: #f5eedb; color: #735a27; }
 .latest-reference { margin: 16px 0 5px; font-weight: 650; }
+.law-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: normal; }
+.latest-law-title { margin-bottom: 8px; color: var(--muted); font-size: 13px; }
 .latest ul, .findings-dialog ul { padding-left: 19px; margin: 11px 0; overflow-wrap: anywhere; }
 .latest li, .findings-dialog li { margin-bottom: 6px; }
 .latest li { font-size: 13px; line-height: 1.48; }
@@ -98,6 +100,7 @@ thead th { font-weight: 600; }
 tbody { font-size: 13px; }
 tbody tr.is-active { background: #f4f8ef; }
 tbody th span { display: block; color: var(--muted); font-size: 11px; font-weight: 450; }
+tbody th .law-title { display: -webkit-box; max-inline-size: 31ch; margin: 2px 0; font-size: 12px; }
 .law-state.running, .law-state.complete { background: var(--pale); color: #29573d; }
 .law-state.partial { background: #f5eedb; color: #735a27; }
 .row-progress { display: grid; grid-template-columns: minmax(35px, 115px) auto; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }

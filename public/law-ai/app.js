@@ -5,6 +5,7 @@ const html = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;',
 const number = value => Number(value).toLocaleString();
 const label = law => `${law.number}/${law.year}`;
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+if (location.pathname === '/') $('#lawdb-home').href = 'http://127.0.0.1:3001/';
 let state;
 let selectedBatch;
 let batchStarting = false;
@@ -21,7 +22,7 @@ async function request(path, data) {
 
 function artifact(law, kind, page) {
   const query = new URLSearchParams({ year: law.year, law: law.number, kind });
-  return `/api/file?${query}${page ? '#page=' + Number(page) : ''}`;
+  return `api/file?${query}${page ? '#page=' + Number(page) : ''}`;
 }
 
 function pdfLink(law, page, text = 'PDF') {
@@ -41,8 +42,10 @@ function renderLatest(batch) {
     return;
   }
   const findings = latest.findings || [];
+  const title = batch.laws.find(law => law.number === latest.number)?.title;
   count.textContent = `${findings.length} ${findings.length === 1 ? 'finding' : 'findings'}`;
   $('#latest-result').innerHTML = `<p class="latest-reference">Law ${html(label(latest))} · PDF page ${number(latest.page)} of ${number(latest.total)}</p>
+    ${title ? `<p class="law-title latest-law-title" lang="el">${html(title)}</p>` : ''}
     ${findings.length ? `<ul>${findings.slice(0, 2).map(item => `<li>${html(item.detail)}</li>`).join('')}</ul>`
       : '<p class="muted">Qwen recorded no findings on this page.</p>'}
     <div class="latest-result-actions">${pdfLink(latest, latest.page, 'Open Gazette page')}${findingsButton(latest, 'See law findings')}</div>`;
@@ -77,7 +80,7 @@ function renderBatch(batch) {
       law.number === active?.number ? 'running' : law.checked ? 'partial' : 'queued';
     const text = { complete: 'Ready for review', running: 'Reviewing', partial: 'Partly checked', queued: 'Queued' }[lawStatus];
     return `<tr${lawStatus === 'running' ? ' class="is-active"' : ''}>
-      <th scope="row">${html(label(law))}<span>${number(law.articles)} ${law.articles === 1 ? 'article' : 'articles'}</span></th>
+      <th scope="row">${html(label(law))}${law.title ? `<span class="law-title" lang="el" title="${html(law.title)}">${html(law.title)}</span>` : ''}<span>${number(law.articles)} ${law.articles === 1 ? 'article' : 'articles'}</span></th>
       <td><span class="law-state ${lawStatus}">${text}</span></td>
       <td><div class="row-progress"><progress value="${law.checked}" max="${Math.max(law.total, 1)}" aria-label="Pages checked for law ${html(label(law))}"></progress><span>${number(law.checked)} / ${number(law.total)}</span></div></td>
       <td><div class="file-links">${law.pdf ? pdfLink(law) : ''}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
@@ -96,7 +99,7 @@ function notice(message) {
 async function refresh() {
   try {
     const query = selectedBatch ? `?${new URLSearchParams({ batch: selectedBatch })}` : '';
-    const next = await request('/api/state' + query);
+    const next = await request('api/state' + query);
     notice(next.batch?.lastError || '');
     if (JSON.stringify(state) === JSON.stringify(next)) return;
     state = next;
@@ -127,7 +130,7 @@ async function openFindings(law) {
   dialog.showModal();
   try {
     const query = new URLSearchParams({ law: law.number, year: law.year });
-    const result = await request('/api/findings?' + query);
+    const result = await request('api/findings?' + query);
     $('#findings-summary').textContent = `${number(result.checked)} pages checked. Compare the findings with the Gazette before changing the draft.`;
     $('#findings-list').innerHTML = result.pages.length ? result.pages.map(page => `<article>
       ${pdfLink(law, page.page, `PDF page ${page.page}`)}
@@ -142,7 +145,7 @@ async function startBatch(key) {
   $('#resume-batch').disabled = true;
   $('#batch-form button').disabled = true;
   try {
-    await request('/api/batch', { key });
+    await request('api/batch', { key });
     selectedBatch = key;
     $('#batch-dialog').close();
     state = undefined;
@@ -194,7 +197,7 @@ document.addEventListener('click', event => {
 $('[data-modes]').addEventListener('click', event => {
   const button = event.target.closest('[data-mode]');
   if (!button) return;
-  history.replaceState(null, '', button.dataset.mode === 'chat' ? '#chat' : '/');
+  history.replaceState(null, '', location.pathname + location.search + (button.dataset.mode === 'chat' ? '#chat' : ''));
   showMode(button.dataset.mode);
 });
 
@@ -212,7 +215,7 @@ $('#chat-form').addEventListener('submit', async event => {
   renderMessages();
   $('#chat-status').textContent = 'Qwen is replying…';
   try {
-    const reply = await request('/api/chat', { messages: messages.slice(-11) });
+    const reply = await request('api/chat', { messages: messages.slice(-11) });
     messages.push({ role: 'assistant', content: reply.content });
     $('#chat-status').textContent = '';
   } catch (error) {

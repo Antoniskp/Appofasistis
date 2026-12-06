@@ -30,6 +30,16 @@ class InvalidPageReview extends Error {}
 
 const titleInBody = ({ title, text }) => Boolean(title && text.startsWith(`${title}\n`));
 
+function pageList(pages) {
+  const ranges = [];
+  for (const page of pages) {
+    const last = ranges.at(-1);
+    if (last && last[1] + 1 === page) last[1] = page;
+    else ranges.push([page, page]);
+  }
+  return ranges.map(([first, last]) => first === last ? String(first) : `${first}–${last}`).join(', ');
+}
+
 function makeDraft(extracted) {
   const { number, year, title, published_at, fek_number, source_url, page_count, sections } = extracted;
   const draft = { version: 1, number, year, title, published_at, fek_number, source_url, page_count,
@@ -41,7 +51,8 @@ function makeDraft(extracted) {
     }) };
   if (extracted.coverage_note) draft.coverage_note = extracted.coverage_note;
   if (extracted.pdf_only_pages?.length) {
-    draft.coverage_note = [draft.coverage_note, `Υλικό μόνο στο πρωτότυπο PDF (σελίδες PDF ${extracted.pdf_only_pages.join(', ')}).`]
+    const listedPages = extracted.format_pdf_page_ranges ? pageList(extracted.pdf_only_pages) : extracted.pdf_only_pages.join(', ');
+    draft.coverage_note = [draft.coverage_note, `Υλικό μόνο στο πρωτότυπο PDF (σελίδες PDF ${listedPages}).`]
       .filter(Boolean).join(' ');
   }
   return draft;

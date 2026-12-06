@@ -3,8 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { fetchPdf } = require('../src/localLaw/app');
-const { atomicWrite } = require('../src/localLaw/releases');
+const { downloadOfficialGazette } = require('./download-official-gazette');
 
 async function main(year, numbers) {
   if (!/^\d{4}$/.test(year) || !numbers.length || numbers.length > 10 || numbers.some(number => !/^[1-9]\d{0,5}$/.test(number))) {
@@ -12,6 +11,7 @@ async function main(year, numbers) {
   }
   const root = path.join(__dirname, '..');
   const directory = path.join(root, 'output', `laws-${year}`);
+  fs.mkdirSync(directory, { recursive: true });
   const bundledPython = path.join(root, '.runtime', 'law-ai', 'python');
   const python = process.env.LAWDB_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const pythonPath = [fs.existsSync(bundledPython) ? bundledPython : null, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
@@ -23,8 +23,8 @@ async function main(year, numbers) {
     try {
       console.log(`${name}: preparing official Gazette.`);
       if (!fs.existsSync(base + '.pdf')) {
-        const pdf = await fetchPdf(`https://api.et.gr/apiLAW/1/${year}/${number}/pdf`, { maxBytes: 256 * 1024 * 1024, timeout: 180_000 });
-        atomicWrite(base + '.pdf', pdf);
+        await downloadOfficialGazette(year, number, base + '.pdf', (received, total) =>
+          console.log(`${name}: downloaded ${Math.round(received / total * 100)}% of the official Gazette.`));
       }
       if (!fs.existsSync(base + '.json')) {
         execFileSync(python, [path.join(__dirname, 'stage-official-law.py'), directory, year, number],

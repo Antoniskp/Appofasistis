@@ -15,7 +15,8 @@ spec = importlib.util.spec_from_file_location('recent_laws', Path(__file__).with
 recent = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(recent)
 MONTHS = 'Ιανουαρίου Φεβρουαρίου Μαρτίου Απριλίου Μαΐου Ιουνίου Ιουλίου Αυγούστου Σεπτεμβρίου Οκτωβρίου Νοεμβρίου Δεκεμβρίου'.split()
-CLOSING = re.compile(r'(?m)^[ \t]*Παραγγέλ{1,2}(?:ομε|ουμε)\s')
+CLOSING = re.compile(r'(?m)(?:^[ \t]*Παραγγέλ{1,2}(?:ομε|ουμε)\s|'
+                     r'(?<=\.)Παραγγέλ{1,2}(?:ομε|ουμε)\s+τη\s+δημοσίευση\s+του\s+παρόντος)')
 
 
 def native_page(page):
@@ -51,14 +52,20 @@ def quoted_numbered_headings(pages, headings):
     return nested
 
 
-def reviewed_nested_headings(entry, pages, headings):
+def reviewed_profile(entry):
     profile_file = recent.ROOT / 'config' / 'law-ai-extraction-profiles.json'
     profiles = json.loads(profile_file.read_text(encoding='utf8'))['entries']
     profile = next((p for p in profiles if (p['year'], p['number']) == (entry['year'], entry['number'])), None)
     if not profile:
-        return {}, {}
+        return {}
     if profile['pdf_sha256'] != entry['pdf_sha256']:
         raise ValueError('The Gazette differs from the verified extraction profile.')
+    return profile
+
+
+def reviewed_nested_headings(profile, pages, headings):
+    if 'embedded_articles' not in profile:
+        return {}, {}
     embedded = profile['embedded_articles']
     parent = embedded['enclosing_article']
     expected = [parent, *range(embedded['first'], embedded['last'] + 1), parent + 1]
@@ -99,13 +106,13 @@ def sole_ratification(entry, title, pages, page, heading):
                 pdf_only_pages=supplements)
 
 
-def ratification(entry, title, pages, headings):
+def ratification(entry, title, pages, headings, ordinal=True):
     first_page, first_heading = headings[0]
-    if len(headings) == 1 and first_page <= 4 and first_heading[1].casefold() == 'μόνο':
+    if ordinal and len(headings) == 1 and first_page <= 4 and first_heading[1].casefold() == 'μόνο':
         return sole_ratification(entry, title, pages, first_page, first_heading)
-    labels = [recent.heading_number(heading, True) for _, heading in headings]
+    labels = [recent.heading_number(heading, ordinal) for _, heading in headings]
     if len(labels) < 2 or labels != [str(i + 1) for i in range(len(labels))] or headings[0][0] > 4:
-        raise ValueError('The primary ordinal headings need manual source review.')
+        raise ValueError('The primary ratification headings need manual source review.')
     sections = []
     supplements = set()
     for index, (page, heading) in enumerate(headings):
@@ -149,26 +156,40 @@ def prepare(directory, year, number):
     pdf = directory / f'law-{number}-{year}.pdf'
     reader = PdfReader(pdf)
     first = recent.clean(reader.pages[0].extract_text() or '')
-    issue = re.search(r'Αρ\.\s*Φύλλου\s*(\d+)', first)
-    date = re.search(r'\b(\d{1,2})\s+(' + '|'.join(MONTHS) + r')\s+' + year + r'\b', first)
+    gazette = re.search(r'\b(\d{1,2})\s+(' + '|'.join(MONTHS) + r')\s+' + year +
+                        r'\s+ΤΕΥΧΟΣ\s+ΠΡΩΤΟ\s+Αρ\.\s*Φύλλου\s*(\d+)\b', first)
     title = re.search(r'ΑΡΙΘΜ\.?\s*' + number + r'\b(.*?)\n\s*[ΟOΗH] ΠΡΟΕΔΡΟΣ', first, re.S)
-    if not issue or not date or not title:
+    if not gazette or not title:
         raise ValueError('The printed law number, date, title, or Gazette issue could not be verified.')
-    entry = dict(number=number, year=year, published_at=f'{year}-{MONTHS.index(date[2]) + 1:02d}-{int(date[1]):02d}',
-                 fek_number=issue[1], pdf_sha256=hashlib.sha256(pdf.read_bytes()).hexdigest())
+    digest = hashlib.sha256()
+    with pdf.open('rb') as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b''):
+            digest.update(chunk)
+    entry = dict(number=number, year=year, published_at=f'{year}-{MONTHS.index(gazette[2]) + 1:02d}-{int(gazette[1]):02d}',
+                 fek_number=gazette[3], pdf_sha256=digest.hexdigest())
+    profile = reviewed_profile(entry)
     pages = [native_page(page) for page in reader.pages]
     ordinals = [(page, match) for page, text in enumerate(pages, 1) for match in recent.ORDINAL_HEADING.finditer(text)]
     numbers = [(page, match) for page, text in enumerate(pages, 1) for match in recent.HEADING.finditer(text)]
+    law_title = ' '.join(title[1].split())
+    if 'numbered_ratification_pages' in profile:
+        if [page for page, _ in numbers] != profile['numbered_ratification_pages']:
+            raise ValueError('The verified ratification pages have changed.')
+        drafted = ratification(entry, law_title, pages, numbers, ordinal=False)
+        drafted['format_pdf_page_ranges'] = True
+        pdf.with_suffix('.json').write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+        return
     nested = quoted_numbered_headings(pages, numbers)
-    verified, profile = reviewed_nested_headings(entry, pages, numbers)
+    verified, extraction_options = reviewed_nested_headings(profile, pages, numbers)
     nested.update(verified)
     labels = [int(match[1]) for page, match in numbers if (page, match.start()) not in nested]
     primary_numbered = numbers and (not ordinals or (numbers[0][0], numbers[0][1].start()) <
                                                      (ordinals[0][0], ordinals[0][1].start()))
     if primary_numbered and labels == list(range(1, len(labels) + 1)):
-        recent.extract(directory, {**entry, **profile, 'article_count': len(labels), 'reviewed_nested_headings': list(nested.values())})
+        recent.extract(directory, {**entry, **extraction_options, 'article_count': len(labels),
+                                    'reviewed_nested_headings': list(nested.values()), 'native_gazette_layout': True})
     elif ordinals and recent.heading_number(ordinals[0][1], True) == '1':
-        drafted = ratification(entry, ' '.join(title[1].split()), pages, ordinals)
+        drafted = ratification(entry, law_title, pages, ordinals)
         pdf.with_suffix('.json').write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
     else:
         raise ValueError('The printed article sequence is ambiguous and needs manual source review.')

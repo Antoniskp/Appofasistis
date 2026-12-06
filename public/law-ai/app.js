@@ -68,8 +68,11 @@ function renderBatch(batch) {
   if (added === batch.laws.length) status.textContent = 'Added to LawDB';
   $('#updated').textContent = `Updated ${clock.format(batch.updated)}`;
   $('#batch-title').textContent = batch.first === batch.last ? `Law ${batch.first}/${batch.year}` : `Laws ${batch.first}–${batch.last}/${batch.year}`;
+  const activeStage = batch.preparing ? 'Preparing Gazette for law' : 'Checking Gazette pages for law';
+  let action = active && `${activeStage} ${label(active)}`;
+  if (active && batch.downloadPercent !== undefined) action = `Downloading Gazette for law ${label(active)} · ${batch.downloadPercent}%`;
   $('#batch-description').textContent = added === batch.laws.length ? 'The saved laws and their Gazette links are available below.' :
-    active ? `${batch.preparing ? 'Preparing Gazette for law' : 'Checking Gazette pages for law'} ${label(active)}` : {
+    action || {
       running: 'Starting the review worker…', complete: 'The drafts and Gazette references are ready to inspect.',
       paused: 'Resume the remaining page checks.',
       needs_attention: `${batch.blocked} ${batch.blocked === 1 ? 'law needs' : 'laws need'} attention. See the affected rows below.`,

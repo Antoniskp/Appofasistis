@@ -1,6 +1,12 @@
 {
   "entries": [
     {
+      "number": "5048",
+      "year": "2023",
+      "pdf_sha256": "abaec0f66351979081f9c1995505890737bb736937ddc3ce52fb6361b61f0451",
+      "numbered_ratification_pages": [1, 486, 494]
+    },
+    {
       "number": "5069",
       "year": "2023",
       "pdf_sha256": "5749426a5b7b030f5fad5239e2443bbb3b08352fd8e007a6d5bbd1df2ea9547e",

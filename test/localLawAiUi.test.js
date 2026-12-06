@@ -8,6 +8,7 @@ const test = require('node:test');
 const { batchFromKey, createAiReviewHandler, reviewState } = require('../src/localLaw/aiReviewUi');
 const { nextLaws } = require('../src/localLaw/aiImport');
 const { redirectToLawApp } = require('../scripts/start-law-ai-ui');
+const { downloadOfficialGazette } = require('../scripts/download-official-gazette');
 
 test('Local AI lists live findings before the worker writes the final report', t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-'));
@@ -53,6 +54,31 @@ test('a partial batch reports individual preparation errors and a retry reports 
   assert.equal(retrying.status, 'running');
   assert.equal(retrying.activeLaw, '5064');
   assert.equal(retrying.preparing, true);
+
+  fs.appendFileSync(batch.log, 'law-5064-2023: downloaded 26% of the official Gazette.\n');
+  const downloading = reviewState(output, { ...batch, active: true, logStart: Buffer.byteLength(previous) });
+  assert.equal(downloading.downloadPercent, 26);
+});
+
+test('a large Gazette is saved only after all official byte ranges arrive', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-download-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const source = Buffer.alloc(8 * 1024 * 1024 + 128, 'a');
+  Buffer.from('%PDF-').copy(source);
+  Buffer.from('final range').copy(source, source.length - 11);
+  const file = path.join(output, 'gazette.pdf');
+  const requests = t.mock.method(globalThis, 'fetch', async (_url, { headers }) => {
+    const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(headers.range);
+    const end = Math.min(Number(last), source.length - 1);
+    return new Response(source.subarray(Number(first), end + 1), { status: 206,
+      headers: { 'content-type': 'application/pdf', 'content-range': `bytes ${first}-${end}/${source.length}` } });
+  });
+  await downloadOfficialGazette('2023', '5048', file, (received, total) => {
+    assert.ok(received <= total);
+    assert.equal(fs.existsSync(file), false);
+  });
+  assert.equal(requests.mock.callCount(), 2);
+  assert.deepEqual(fs.readFileSync(file), source);
 });
 
 test('the in-app Local AI link redirects to the directory URL for relative assets', async () => {

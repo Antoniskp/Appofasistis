@@ -100,7 +100,8 @@ With Appofasistis running, `npm run laws:ai-ui` forwards old port 3010 bookmarks
 **Continue with next 10** checks the official Gazette catalogue for earlier
 laws, including the previous publication year when needed. It skips sources
 already saved in LawDB and fetches the confirmed Gazettes.
-It prepares the drafts from native PDF text and queues page checks. A Gazette
+Large Gazettes download in verified byte ranges, with progress shown in the queue.
+The worker prepares drafts from native PDF text and queues page checks. A Gazette
 with ambiguous article boundaries stays marked in its own row for source review.
 Retrying a partial batch resumes the unfinished laws from their saved checks.
 Pages with material available only in the original PDF receive a rendering check

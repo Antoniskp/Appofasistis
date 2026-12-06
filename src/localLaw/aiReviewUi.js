@@ -150,9 +150,12 @@ function reviewState(output, batch) {
   const lastError = status === 'paused' ? issues.split(/\r?\n/)
     .findLast(line => line.trim() && !/^Syntax (Error|Warning):/.test(line))?.slice(0, 500) || '' : '';
   const runLog = Number.isSafeInteger(batch.logStart) ? Buffer.from(log).subarray(batch.logStart).toString('utf8') : log;
-  const step = batch.active && [...runLog.matchAll(/^law-(\d+)-\d{4}: (preparing official Gazette|reviewing Gazette pages)\.$/gm)].at(-1);
+  const step = batch.active && [...runLog.matchAll(/^law-(\d+)-\d{4}: (preparing official Gazette|reviewing Gazette pages|downloaded (\d+)% of the official Gazette)\.$/gm)].at(-1);
   return { key: batch.key, year: batch.year, first: batch.first, last: batch.last, updated,
-    status, done, blocked, laws, activity, lastError, ...(step && { activeLaw: step[1], preparing: step[2].startsWith('preparing') }) };
+    status, done, blocked, laws, activity, lastError, ...(step && {
+      activeLaw: step[1], preparing: step[2] !== 'reviewing Gazette pages',
+      ...(step[3] && Number(step[3]) < 100 && { downloadPercent: Number(step[3]) }),
+    }) };
 }
 
 function launchBatch(output, batch, automatic, numbers = batch.numbers) {

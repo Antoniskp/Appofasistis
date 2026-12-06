@@ -19,6 +19,14 @@ def clean(text):
  text=text.replace('\xa0',' ').replace('\r','').replace('µ','μ')
  text=re.sub(r'(?<=['+GREEK+r'])[-\u00ad]\s*\n\s*(?=[α-ωάέήίόύώϊϋΐΰ])','',text)
  return re.sub(r'[ \t]+\n','\n',text).strip()
+
+def signature_only_closing(body):
+ signatures=list(re.finditer(r'(?m)^Αθήνα, \d{1,2} [Α-Ωα-ωάέήίόύώϊϋΐΰ]+ \d{4}\s*\nΗ Πρόεδρος της Δημοκρατίας\s*\n',body))
+ if len(signatures)!=1:return None
+ signature=signatures[0]
+ if re.search(r'Θεωρήθηκε και τέθηκε η Μεγάλη Σφραγίδα του Κράτους\.\s*\nΑθήνα, .+\nΟ επί της Δικαιοσύνης Υπουργός',body[signature.end():]):
+  return signature
+ return None
 def apply_table_repair(text,repair):
  for replacement in repair.get('replacements',[]):
   before=replacement['before']
@@ -273,6 +281,9 @@ def extract(directory,entry):
     for box in ordinal_regions[str(page_number)]
    ))
   if ordinal:native=select_ordinal_page(native,page_number,ordinal)
+  if page_number==1 and entry.get('native_gazette_layout'):
+   masthead=r'(?ms)\nΕΦΗΜΕΡΙ[Δ∆]Α\s*\nΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\s*ΤΗΣ ΕΛΛΗΝΙΚΗΣ [Δ∆]ΗΜΟΚΡΑΤΙΑΣ\s*\n[^\n]*Αρ\.\s*Φύλλου\s*'+re.escape(entry['fek_number'])+r'\s*$'
+   native=re.sub(masthead,'',native)
   pages.append(repair_spacing(apply_table_repair(native,repair) if repair else native))
  if bold_parts:bold_groups.append(clean(''.join(bold_parts)))
  if len(corrected)!=len(visible_corrections):raise ValueError('Missing visible-text correction source')
@@ -340,8 +351,9 @@ def extract(directory,entry):
     c=reviewed[0]
    else:
     c=re.search(r'(?m)(?:^Παραγγέλ{1,2}(?:ομε|ουμε)\s|(?<=\.)Παραγγέλ{1,2}(?:ομε|ουμε)\sτη δημοσίευση του παρόντος)',body)
+    if not c and entry.get('native_gazette_layout'):c=signature_only_closing(body)
    if not c:raise ValueError(f'Closing publication order missing: {n}')
-   closing_start=body_start+c.start();closing_text=re.split(r'(?m)^Καποδιστρίου |^Το Εθνικό Τυπογραφείο αποτελεί',body[c.start():],maxsplit=1)[0].strip()
+   closing_start=body_start+c.start();closing_text=re.split(r'(?m)^Καποδιστρίου |^Το Εθνικό Τυπογραφείο αποτελεί|Καποδιστρίου 34, Τ\.Κ\.',body[c.start():],maxsplit=1)[0].strip()
    closing_end=closing_start+len(closing_text)-1;closing=dict(text=closing_text,source_page=bisect_right(starts,closing_start),source_pages=list(range(bisect_right(starts,closing_start),bisect_right(starts,closing_end)+1)));body=body[:c.start()].rstrip()
    if annex:
     if not body_start<first<last<=closing_start or text[last:closing_start].strip():raise ValueError('Reviewed annex must end before the publication order')

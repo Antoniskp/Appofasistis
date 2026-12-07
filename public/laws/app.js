@@ -204,8 +204,15 @@ function switchView(view, updateUrl = true) {
   if (updateUrl) history.replaceState(null, '', '#' + (view === 'library' && state.type === 'law' ? 'laws' : view));
 }
 
-async function loadGazettes() {
-  const result = await api('gazettes');
+const gazetteDate = value => new Date(value).toLocaleDateString('el-GR', { timeZone: 'UTC' });
+const savedInCatalogue = group => group.total === null ? group.saved : group.total - group.missing.length;
+
+function loadGazettes() {
+  state.gazetteRequest ||= api('gazettes').then(renderGazetteIndex).finally(() => { state.gazetteRequest = null; });
+  return state.gazetteRequest;
+}
+
+function renderGazetteIndex(result) {
   if (JSON.stringify(state.gazettes) === JSON.stringify(result)) return;
   state.gazettes = result;
   const years = [...new Set(result.years.map(group => group.year))];
@@ -216,11 +223,14 @@ async function loadGazettes() {
   $('#gazette-category').innerHTML = '<option value="">Όλες οι κατηγορίες</option>' + result.categories.map(value => '<option>' + esc(value) + '</option>').join('');
   $('#gazette-category').value = result.categories.includes(category) ? category : '';
   renderGazetteSeries();
+  const latestCheck = result.years.map(group => group.verifiedAt).filter(Boolean).sort().at(-1);
+  $('#gazette-scope').textContent = 'Τα συνολικά στοιχεία αφορούν τα έτη και τα τεύχη του ευρετηρίου.' +
+    (latestCheck ? ' Πιο πρόσφατος έλεγχος καταλόγου στις ' + gazetteDate(latestCheck) + '.' : '');
   $('#gazette-stats').innerHTML = [['saved', 'ΦΕΚ με τοπικό PDF'], ['catalogued', 'ΦΕΚ στους ελεγμένους καταλόγους'], ['withText', 'ΦΕΚ με κείμενο πράξεων'], ['complete', 'Πλήρη έτη / τεύχη PDF']].map(([key, label]) => '<div class="stat"><span class="stat-label">' + label + '</span><strong class="stat-value">' + number(result.summary[key]) + '</strong></div>').join('');
-  $('#gazette-years').innerHTML = result.years.map(group => '<button type="button" class="gazette-year-card" data-gazette-year="' + group.year + '" data-gazette-series="' + esc(group.series) + '"><strong>' + group.year + ' <small>· ' + esc(group.series) + '</small></strong><span>' + number(group.saved) + ' / ' + (group.total === null ? 'άγνωστο σύνολο' : number(group.total)) + ' PDF</span><small>' + (group.total === null ? 'Σύνολο μη επαληθευμένο' : group.complete ? '✓ Πλήρες αρχείο PDF' : number(group.missing.length) + ' φύλλα απομένουν') + '</small></button>').join('');
+  $('#gazette-years').innerHTML = result.years.map(group => '<button type="button" class="gazette-year-card" data-gazette-year="' + group.year + '" data-gazette-series="' + esc(group.series) + '"><strong>' + group.year + ' <small>· ' + esc(group.series) + '</small></strong><span>' + number(savedInCatalogue(group)) + ' / ' + (group.total === null ? 'άγνωστο σύνολο' : number(group.total)) + ' PDF</span><small>' + (group.total === null ? 'Σύνολο μη επαληθευμένο' : group.complete ? '✓ Πλήρες αρχείο PDF' : number(group.missing.length) + ' φύλλα απομένουν') + '</small></button>').join('');
   const first = result.years.find(group => group.total !== null && !group.complete) || result.years[0];
-  $('#gazette-home-progress').textContent = first ? first.year + ' · τεύχος ' + first.series + ': ' + number(first.saved) + ' / ' + (first.total === null ? 'άγνωστο σύνολο' : number(first.total)) + ' PDF' + (first.total === null ? '. Δες τις καταχωρίσεις ανά έτος.' : ' · ' + number(first.missing.length) + ' φύλλα απομένουν. Δες ποιο είναι το επόμενο.') : 'Δεν υπάρχουν καταχωρισμένα ΦΕΚ ακόμη.';
-  renderGazettes();
+  $('#gazette-home-progress').textContent = first ? first.year + ' · τεύχος ' + first.series + ': ' + number(savedInCatalogue(first)) + ' / ' + (first.total === null ? 'άγνωστο σύνολο' : number(first.total)) + ' PDF' + (first.total === null ? '. Δες τις καταχωρίσεις ανά έτος.' : ' · ' + number(first.missing.length) + ' φύλλα απομένουν. Δες ποιο είναι το επόμενο.') : 'Δεν υπάρχουν καταχωρισμένα ΦΕΚ ακόμη.';
+  renderGazettes(false);
 }
 
 function renderGazetteSeries() {
@@ -244,8 +254,8 @@ function renderGazettes(resetPage = true) {
   const percent = group.percent === null ? '' : group.percent.toLocaleString('el-GR', { maximumFractionDigits: 1 }) + '%';
   const next = group.missing[0];
   const nextRow = data.issues.find(row => row.year === year && row.series === series && row.issue === next);
-  const progress = group.total === null ? '<h3>' + year + ' · ' + esc(series) + ': ' + number(group.saved) + ' αποθηκευμένα PDF</h3><p>Το συνολικό πλήθος φύλλων δεν έχει επαληθευτεί. Δεν γνωρίζουμε ακόμη πόσα λείπουν ή αν ολοκληρώθηκε το έτος.</p>' : '<h3>' + year + ' · ' + esc(series) + ': ' + number(group.saved) + ' από ' + number(group.total) + ' PDF <span>' + percent + '</span></h3><progress max="100" value="' + group.percent + '" aria-label="Πρόοδος αποθήκευσης PDF για ' + year + ' ' + esc(series) + '"></progress><p>' + (group.complete ? '✓ Όλα τα φύλλα του καταλόγου έχουν αποθηκευτεί.' : number(group.missing.length) + ' φύλλα απομένουν.' + (nextRow ? ' Επόμενο: <strong>ΦΕΚ ' + esc(series) + ' ' + next + '/' + year + '</strong> · ' + sourceLink(nextRow.sourceUrl, 'Άνοιγμα επίσημου PDF ↗') : '')) + '</p>' + (group.missing.length ? '<details><summary>Ποια φύλλα λείπουν;</summary><p>' + group.missing.join(', ') + '</p></details>' : '') + '<p class="gazette-sources">' + sourceLink(group.sourceUrl, 'Επαληθευμένος κατάλογος Εθνικού Τυπογραφείου ↗') + ' · Έλεγχος ' + esc(group.verifiedAt) + '</p>';
-  $('#gazette-year-progress').innerHTML = progress + (group.openYear ? '<p><strong>Τρέχον έτος: ο κατάλογος αφορά τον έλεγχο της ' + esc(group.verifiedAt) + ' και μπορεί να αυξηθεί. Το έτος δεν χαρακτηρίζεται ολοκληρωμένο.</strong></p>' : '') + (group.unexpected.length ? '<p>Υπάρχουν αποθηκευμένα φύλλα εκτός καταλόγου. Χρειάζεται επανέλεγχος του συνόλου.</p>' : '') + '<p class="gazette-scope">Πρόοδος ολόκληρου του έτους / τεύχους, ανεξάρτητα από τα φίλτρα. Η αποθήκευση PDF και η μεταγραφή κειμένου είναι διαφορετικά βήματα.</p>';
+  const progress = group.total === null ? '<h3>' + year + ' · ' + esc(series) + ': ' + number(group.saved) + ' αποθηκευμένα PDF</h3><p>Το συνολικό πλήθος φύλλων δεν έχει επαληθευτεί. Δεν γνωρίζουμε ακόμη πόσα λείπουν ή αν ολοκληρώθηκε το έτος.</p>' : '<h3>' + year + ' · ' + esc(series) + ': ' + number(savedInCatalogue(group)) + ' από ' + number(group.total) + ' PDF <span>' + percent + '</span></h3><progress max="100" value="' + group.percent + '" aria-label="Πρόοδος αποθήκευσης PDF για ' + year + ' ' + esc(series) + '"></progress><p>' + (group.complete ? '✓ Όλα τα φύλλα του καταλόγου έχουν αποθηκευτεί.' : number(group.missing.length) + ' φύλλα απομένουν.' + (nextRow ? ' Επόμενο: <strong>ΦΕΚ ' + esc(series) + ' ' + next + '/' + year + '</strong> · ' + sourceLink(nextRow.sourceUrl, 'Άνοιγμα επίσημου PDF ↗') : '')) + '</p>' + (group.missing.length ? '<details><summary>Ποια φύλλα λείπουν;</summary><p>' + group.missing.join(', ') + '</p></details>' : '') + '<p class="gazette-sources">' + sourceLink(group.sourceUrl, 'Επαληθευμένος κατάλογος Εθνικού Τυπογραφείου ↗') + (group.verifiedAt ? ' · Έλεγχος στις ' + gazetteDate(group.verifiedAt) : '') + '</p>';
+  $('#gazette-year-progress').innerHTML = progress + (group.openYear ? '<p><strong>Ο κατάλογος παραμένει ανοιχτός και μπορεί να προστεθούν νέα φύλλα.</strong></p>' : '') + (group.unexpected.length ? '<p>Αποθηκευμένα φύλλα εκτός του τελευταίου καταλόγου: ' + number(group.unexpected.length) + '.</p>' : '') + '<p class="gazette-scope">Πρόοδος ολόκληρου του έτους / τεύχους, ανεξάρτητα από τα φίλτρα. Η αποθήκευση PDF και η μεταγραφή κειμένου είναι διαφορετικά βήματα.</p>';
   const rows = data.issues.filter(row => row.year === year && row.series === series && (!category || row.documents.some(doc => doc.category === category)) && (!status || (status === 'saved' ? row.saved : status === 'missing' ? !row.saved : row.documents.some(doc => doc.hasText))) && (!query || (/^\d+$/.test(query) ? row.issue === Number(query) : foldQuery(row.documents.map(doc => doc.title).join(' ')).includes(query))));
   $('#gazette-result-count').textContent = number(rows.length) + ' φύλλα στην προβολή' + (category ? ' · Κατηγορία: ' + category + '. Τα φύλλα χωρίς καταχωρισμένες πράξεις δεν ταξινομούνται ακόμη.' : ' · Κάθε φύλλο μετρά μία φορά.');
   const pageSize = 24;

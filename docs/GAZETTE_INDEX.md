@@ -28,13 +28,13 @@ provision number within an act.
 
 The endpoint `GET /api/laws/gazettes` reads imported documents, active unit counts,
 and sources from Neo4j. Citation placeholders are excluded. The visible index
-refreshes with the existing status polling; PDF availability is checked again
-while the index is open. No additional database schema or import is required.
+refreshes with status polling. The saved count for each verified inventory includes
+only its issues. Saved PDFs outside the inventory still appear in the index.
 
 ## Official inventories
 
-`config/gazette-catalogue.json` stores explicit issue numbers and verification
-dates. On 17 November 2026 the official National Printing House catalogue returned:
+`config/gazette-catalogue.json` provides explicit issue numbers and verification
+dates. The bundled inventories contain:
 
 | Year | Series | Issues |
 | --- | --- | ---: |
@@ -45,28 +45,24 @@ dates. On 17 November 2026 the official National Printing House catalogue return
 | 2021 | Α | 257 |
 | 2022 | Α | 245 |
 | 2024 | Α | 212 |
-| 2026 | Α | 189 (open year; snapshot) |
+| 2026 | Α | 209 (open year, checked on 7 December 2026) |
 
-Total: 1,712 distinct issues in these eight inventories. The 1833 Α series is
+The 1833 Α series is
 the present archive classification, not a claim that modern series divisions
 were already in use in 1833.
 
-To verify or extend the inventories, use the official search at
-<https://search.et.gr/el/simple-search/> with the exact year and series. Its public
-search interface currently calls `POST https://searchetv99.azurewebsites.net/api/simplesearch`
-with JSON such as:
+Requests to the index trigger a background check of the open inventory through the
+[National Printing House search](https://search.et.gr/el/simple-search/).
+The server checks at most once per hour per tracked year and series after success
+and retries a failed check after five minutes while the index is in use. The API
+serves the last verified snapshot during a check or an outage. Successful checks
+are cached in `data/gazette-catalogue.json`, and their dates appear in the index.
+The server starts following the new calendar year for the same series and rechecks
+an open prior-year inventory before it can count as complete.
 
-```json
-{"selectYear":["1833"],"selectIssue":["1"],"documentNumber":"","searchText":"","datePublished":"","dateReleased":""}
-```
-
-The response's `data` is a JSON-encoded array. Verify successful status, all
-series IDs, distinct positive issue numbers, and absence of result truncation
-before updating the inventory. Store the explicit numbers, series code, source
-link, and verification date. Set `openYear: true` for a year still in progress;
-reverify after it closes before removing that flag. Restart the local server
-after changing configuration. Browsing the app itself makes no external calls
-to refresh these source snapshots.
+To add another historical inventory, use the official search with its exact year
+and series and record the explicit issue numbers and verification date in the
+bundled configuration. Restart the server after changing the bundled configuration.
 
 ## Validation
 

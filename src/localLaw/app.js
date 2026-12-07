@@ -9,6 +9,7 @@ const { importParliamentLaws } = require('../adapters/hellenicParliamentLaws');
 const { buildGreekLawDocument } = require('../legal/document');
 const { createReleaseSync } = require('./releaseSync');
 const { createAiReviewHandler } = require('./aiReviewUi');
+const { createGazetteCatalogue } = require('./gazetteCatalogue');
 
 const assets = path.join(__dirname, '..', '..', 'public', 'laws');
 const aiPath = '/laws/ai';
@@ -76,6 +77,7 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
   const releases = createReleaseSync(store);
   const aiReview = createAiReviewHandler({ basePath: aiPath, store });
   const dataDir = store.dataDirectory;
+  const gazetteCatalogue = createGazetteCatalogue(dataDir);
   let closed = false;
   let importing = false;
 
@@ -145,7 +147,8 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
       } else if (req.method === 'GET' && pathname === '/api/laws/guides') {
         json(res, 200, require('../../config/law-collection.json'));
       } else if (req.method === 'GET' && pathname === '/api/laws/gazettes') {
-        json(res, 200, await store.gazetteIndex());
+        void gazetteCatalogue.refresh();
+        json(res, 200, await store.gazetteIndex(gazetteCatalogue.inventories()));
       } else if (pathname === '/api/laws/releases' && url.searchParams.get('scope') !== 'source' && req.method === 'GET') {
         json(res, 200, await releases.status());
       } else if (pathname === '/api/laws/releases' && url.searchParams.get('scope') !== 'source' && req.method === 'POST') {

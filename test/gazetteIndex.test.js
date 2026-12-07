@@ -2,6 +2,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { buildGazetteIndex, gazetteIdentity } = require('../src/localLaw/gazetteIndex');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { createGazetteCatalogue } = require('../src/localLaw/gazetteCatalogue');
+const { inventories } = require('../config/gazette-catalogue.json');
 const inventory = [{ year: 1833, series: 'Α', seriesCode: 1, issues: [1, 2, 4], sourceUrl: 'https://example.org/catalogue', verifiedAt: '2026-11-17' }];
 const record = (id, issue = '1', { available = false, kind = 'source_text', units = 1 } = {}) => ({
   document: { canonical_id: id, title: id, type: id.startsWith('fek:') ? 'fek' : 'royal_decree',
@@ -62,4 +67,72 @@ test('a current-year snapshot is never called a completed year', () => {
   assert.equal(result.years[0].percent, 100);
   assert.equal(result.years[0].complete, false);
   assert.equal(result.summary.catalogued, 3);
+});
+
+function officialInventory(year, issues, seriesCode = '1') {
+  return new Response(JSON.stringify({ status: 'ok', data: JSON.stringify(issues.map(issue => ({
+    search_DocumentNumber: String(issue), search_IssueGroupID: seriesCode, search_PrimaryLabel: `Α ${issue}/${year}`,
+  }))) }));
+}
+
+test('open Gazette inventories refresh in the background and retain the last good results', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'gazette-catalogue-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const seed = inventories.find(inventory => inventory.openYear);
+  const nextIssue = Math.max(...seed.issues) + 2;
+  const updated = [...seed.issues, nextIssue];
+  let time = Date.parse(`${seed.year}-12-08T10:00:00Z`);
+  let queries = 0;
+  let issues = updated;
+  const options = { now: () => time, fetchImpl: async (url, request) => {
+    queries++;
+    assert.equal(url, 'https://searchetv99.azurewebsites.net/api/simplesearch');
+    assert.equal(request.method, 'POST');
+    const { selectYear, selectIssue } = JSON.parse(request.body);
+    assert.deepEqual(selectIssue, ['1']);
+    return officialInventory(Number(selectYear[0]), issues);
+  } };
+  const catalogue = createGazetteCatalogue(directory, options);
+  const getYear = service => service.inventories().find(inventory => inventory.year === seed.year);
+  const refresh = catalogue.refresh();
+  assert.deepEqual(getYear(catalogue).issues, seed.issues);
+  await Promise.all([refresh, catalogue.refresh()]);
+  assert.equal(queries, 1);
+  assert.deepEqual(getYear(catalogue).issues, updated);
+  assert.equal(getYear(catalogue).verifiedAt, `${seed.year}-12-08`);
+  assert.deepEqual(getYear(createGazetteCatalogue(directory, options)).issues, updated);
+  await catalogue.refresh();
+  assert.equal(queries, 1);
+
+  time += 60 * 60 * 1000;
+  issues = [nextIssue, nextIssue + 1];
+  await catalogue.refresh();
+  assert.deepEqual(getYear(catalogue).issues, updated);
+  await catalogue.refresh();
+  assert.equal(queries, 2);
+  time += 5 * 60 * 1000;
+  issues = [...updated, nextIssue + 1];
+  await catalogue.refresh();
+  assert.deepEqual(getYear(catalogue).issues, issues);
+  assert.equal(queries, 3);
+});
+
+test('the first check in the new Athens calendar year follows the new year and verifies the previous one', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'gazette-catalogue-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const seed = inventories.find(inventory => inventory.openYear);
+  const catalogue = createGazetteCatalogue(directory, {
+    now: () => Date.parse(`${seed.year}-12-31T22:30:00Z`),
+    fetchImpl: async (_url, request) => {
+      const year = Number(JSON.parse(request.body).selectYear[0]);
+      return officialInventory(year, year === seed.year ? seed.issues : [1]);
+    },
+  });
+  await catalogue.refresh();
+  const previous = catalogue.inventories().find(inventory => inventory.year === seed.year);
+  const current = catalogue.inventories().find(inventory => inventory.year === seed.year + 1);
+  assert.equal(previous.openYear, false);
+  assert.equal(previous.verifiedAt, `${seed.year + 1}-01-01`);
+  assert.equal(current.openYear, true);
+  assert.deepEqual(current.issues, [1]);
 });

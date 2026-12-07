@@ -407,7 +407,7 @@ class LawStore {
     });
   }
   async knownDocuments() { return this.read(async tx => (await tx.run('MATCH (d:LegalDocument {namespace:$ns,imported:true}) RETURN coalesce(d.catalogue_metadata,d.metadata) AS metadata')).records.map(r => parse(r.get('metadata')))); }
-  async gazetteIndex() {
+  async gazetteIndex(inventories) {
     const { buildGazetteIndex } = require('./gazetteIndex');
     const records = await this.read(async tx => (await tx.run(`MATCH (d:LegalDocument {namespace:$ns,imported:true})
       OPTIONAL MATCH (d)-[:HAS_UNIT]->(u:LegalUnit {active:true})
@@ -421,7 +421,7 @@ class LawStore {
         return { ...parse(p.payload), available: Boolean(name && path.basename(name) === name && fs.existsSync(path.join(this.dataDirectory, 'files', name))) };
       }),
     })));
-    return buildGazetteIndex(records);
+    return buildGazetteIndex(records, inventories);
   }
   async attachment(id) { return this.read(async tx => (await tx.run('MATCH (s:Source {namespace:$ns,id:$id}) RETURN s', { id })).records[0]?.get('s').properties || null); }
   async markDownloaded(id, name) { return this.write(tx => tx.run('MATCH (s:Source {namespace:$ns,id:$id}) SET s.local_file=$name', { id, name })); }

@@ -136,3 +136,34 @@ test('the first check in the new Athens calendar year follows the new year and v
   assert.equal(current.openYear, true);
   assert.deepEqual(current.issues, [1]);
 });
+
+test('newly represented historical years get a verified total in the tracked series', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'gazette-catalogue-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const seed = inventories.find(inventory => inventory.openYear);
+  const pastYear = 1978;
+  const queries = [];
+  const options = {
+    now: () => Date.parse(`${seed.year}-12-08T10:00:00Z`),
+    fetchImpl: async (_url, request) => {
+      const { selectYear, selectIssue } = JSON.parse(request.body);
+      const year = Number(selectYear[0]);
+      queries.push([year, selectIssue[0]]);
+      return officialInventory(year, year === pastYear ? [1, 2, 4] : seed.issues);
+    },
+  };
+  const catalogue = createGazetteCatalogue(directory, options);
+  const records = [record(`fek:Α:2:${pastYear}`, '2', { available: true })];
+  records[0].document.fek_year = pastYear;
+  const groups = buildGazetteIndex(records, catalogue.inventories()).years;
+  assert.equal(groups.find(group => group.year === pastYear).total, null);
+  await catalogue.refresh([...groups, { year: pastYear, series: 'Β', total: null }]);
+  assert.deepEqual(queries.sort((a, b) => a[0] - b[0]), [[pastYear, '1'], [seed.year, '1']]);
+
+  const restored = createGazetteCatalogue(directory, options);
+  const group = buildGazetteIndex(records, restored.inventories()).years.find(group => group.year === pastYear);
+  assert.equal(group.total, 3);
+  assert.equal(group.saved, 1);
+  assert.deepEqual(group.missing, [1, 4]);
+  assert.equal(group.openYear, false);
+});

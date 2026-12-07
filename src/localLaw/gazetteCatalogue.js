@@ -11,6 +11,7 @@ const checkInterval = 60 * 60 * 1000;
 const retryInterval = 5 * 60 * 1000;
 const athensDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Athens', dateStyle: 'short' });
 const inventoryKey = ({ year, seriesCode }) => `${year}:${seriesCode}`;
+const inventorySource = (year, seriesCode) => `${searchPage}?selectYear=${year}&selectIssue=${seriesCode}`;
 const isIssue = number => Number.isSafeInteger(number) && number > 0;
 
 function includesKnownIssues(issues, previous = []) {
@@ -56,10 +57,11 @@ function createGazetteCatalogue(directory, { fetchImpl = fetch, now = Date.now }
       const template = tracked.get(seriesCode);
       const key = inventoryKey(snapshot);
       const previous = current.get(key);
-      if (!template || !Number.isInteger(year) || year < template.year || !/^\d{4}-\d{2}-\d{2}$/.test(verifiedAt) ||
+      if (!template || !Number.isInteger(year) || year < 1833 || !/^\d{4}-\d{2}-\d{2}$/.test(verifiedAt) ||
+          Number(verifiedAt.slice(0, 4)) < year ||
           verifiedAt < (previous?.verifiedAt || '') || !includesKnownIssues(issues, previous?.issues)) continue;
-      const inventory = { ...snapshot, series: template.series, openYear: Number(verifiedAt.slice(0, 4)) <= year,
-        sourceUrl: `${searchPage}?selectYear=${year}&selectIssue=${seriesCode}` };
+      const inventory = { ...snapshot, series: template.series, openYear: Number(verifiedAt.slice(0, 4)) === year,
+        sourceUrl: inventorySource(year, seriesCode) };
       current.set(key, inventory);
       cached.set(key, snapshot);
     }
@@ -67,7 +69,7 @@ function createGazetteCatalogue(directory, { fetchImpl = fetch, now = Date.now }
     if (error.code !== 'ENOENT') console.warn('Could not read the cached Gazette catalogue:', error.message);
   }
 
-  async function refresh() {
+  async function refresh(groups = []) {
     const started = now();
     const verifiedAt = athensDate.format(started);
     const year = Number(verifiedAt.slice(0, 4));
@@ -75,9 +77,15 @@ function createGazetteCatalogue(directory, { fetchImpl = fetch, now = Date.now }
     for (const template of tracked.values()) {
       if (year < template.year) continue;
       const { series, seriesCode } = template;
-      const target = { year, series, seriesCode, sourceUrl: `${searchPage}?selectYear=${year}&selectIssue=${seriesCode}` };
+      const target = { year, series, seriesCode, sourceUrl: inventorySource(year, seriesCode) };
       const key = inventoryKey(target);
       targets.set(key, current.get(key) || target);
+      for (const group of groups) {
+        if (group.total !== null || group.series !== series || group.year >= year) continue;
+        const historical = { year: group.year, series, seriesCode, sourceUrl: inventorySource(group.year, seriesCode) };
+        const historicalKey = inventoryKey(historical);
+        if (!current.has(historicalKey)) targets.set(historicalKey, historical);
+      }
     }
     await Promise.all([...targets].map(async ([key, target]) => {
       if (started < (nextCheck.get(key) || 0)) return;

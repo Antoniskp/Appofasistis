@@ -147,8 +147,9 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
       } else if (req.method === 'GET' && pathname === '/api/laws/guides') {
         json(res, 200, require('../../config/law-collection.json'));
       } else if (req.method === 'GET' && pathname === '/api/laws/gazettes') {
-        void gazetteCatalogue.refresh();
-        json(res, 200, await store.gazetteIndex(gazetteCatalogue.inventories()));
+        const index = await store.gazetteIndex(gazetteCatalogue.inventories());
+        void gazetteCatalogue.refresh(index.years);
+        json(res, 200, index);
       } else if (pathname === '/api/laws/releases' && url.searchParams.get('scope') !== 'source' && req.method === 'GET') {
         json(res, 200, await releases.status());
       } else if (pathname === '/api/laws/releases' && url.searchParams.get('scope') !== 'source' && req.method === 'POST') {

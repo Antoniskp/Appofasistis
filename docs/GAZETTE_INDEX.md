@@ -34,24 +34,30 @@ only its issues. Saved PDFs outside the inventory still appear in the index.
 ## Official inventories
 
 `config/gazette-catalogue.json` provides explicit issue numbers and verification
-dates. The bundled inventories contain:
+dates. The bundled Series A inventories were verified on 7 December 2026:
 
 | Year | Series | Issues |
 | --- | --- | ---: |
 | 1833 | Α | 42 |
+| 1989 | Α | 253 |
+| 1999 | Α | 307 |
 | 2006 | Α | 284 |
+| 2010 | Α | 248 |
 | 2019 | Α | 218 |
 | 2020 | Α | 265 |
 | 2021 | Α | 257 |
 | 2022 | Α | 245 |
+| 2023 | Α | 218 |
 | 2024 | Α | 212 |
-| 2026 | Α | 209 (open year, checked on 7 December 2026) |
+| 2025 | Α | 245 |
+| 2026 | Α | 209 (open year) |
 
 The 1833 Α series is
 the present archive classification, not a claim that modern series divisions
 were already in use in 1833.
 
-Requests to the index trigger a background check of the open inventory through the
+Requests to the index trigger a background check of the open inventory and of
+newly represented years in the tracked series through the
 [National Printing House search](https://search.et.gr/el/simple-search/).
 The server checks at most once per hour per tracked year and series after success
 and retries a failed check after five minutes while the index is in use. The API

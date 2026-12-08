@@ -10,6 +10,7 @@ const { createLawApp } = require('./localLaw/app');
 const { ensureGraph } = require('./localLaw/runtime');
 const { checkLocalStartup } = require('./localLaw/startup');
 const { createLawLibraryRelay } = require('./localLaw/relay');
+const { redirectPort, startLawAiRedirect } = require('../scripts/start-law-ai-ui');
 
 async function main() {
   const startup = await checkLocalStartup(config.internalApiPort);
@@ -24,6 +25,7 @@ async function main() {
   let connection;
   let stopHeartbeat = () => {};
   let stopInternalApi;
+  let lawAiRedirect;
   let stopping = false;
   const taskRunner = createTaskRunner({ send: message => connection && connection.send(message) });
   const lawApp = createLawApp({ storeOptions: { ...graph.settings, dataDirectory: config.legalDataDirectory },
@@ -34,6 +36,7 @@ async function main() {
     stopping = true;
     logger.info('Stopping Appofasistis:', signal);
     stopHeartbeat();
+    lawAiRedirect?.close();
     if (stopInternalApi) stopInternalApi();
     if (connection) connection.close();
     await lawApp.close();
@@ -47,6 +50,13 @@ async function main() {
     stopInternalApi = startInternalApiServer({ port: config.internalApiPort, workerToken: config.workerToken, logger, lawApp });
     stopInternalApi.server.once('error', () => shutdown('Local server failed', 1));
     await new Promise((resolve, reject) => { stopInternalApi.server.once('listening', resolve); stopInternalApi.server.once('error', reject); });
+    const lawAiUrl = `http://127.0.0.1:${config.internalApiPort}/laws/ai/`;
+    if (config.internalApiPort !== redirectPort) {
+      lawAiRedirect = startLawAiRedirect(config.internalApiPort);
+      lawAiRedirect.once('error', error => {
+        logger.warn(`Local AI shortcut on port ${redirectPort} could not start (${error.code}). Open ${lawAiUrl} directly.`);
+      });
+    }
     if (config.workerEnabled) {
       const lawLibrary = config.lawLibraryShare ? createLawLibraryRelay({ port: config.internalApiPort, logger }) : null;
       connection = new Connection(message => taskRunner.handleMessage(message), lawLibrary);
@@ -54,6 +64,7 @@ async function main() {
       stopHeartbeat = startHeartbeat(connection, () => taskRunner.getActiveTasks());
     }
     logger.info('Greek laws: http://localhost:' + config.internalApiPort + '/');
+    logger.info('Local AI: ' + lawAiUrl);
     logger.info('Graph database: Neo4j on this PC');
     logger.info('Local data directory:', config.legalDataDirectory);
     if (!config.workerEnabled) logger.info('Local mode. Appofa connection is disabled.');

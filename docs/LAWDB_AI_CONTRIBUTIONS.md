@@ -95,7 +95,9 @@ incorporated codes have their own import workflows.
 Choose **Local AI** on the Appofasistis homepage or sidebar to follow page
 checks, open source PDFs and findings, start or resume a prepared batch, or chat
 with Qwen. The dashboard opens at `/laws/ai/` on the same address as the library.
-With Appofasistis running, `npm run laws:ai-ui` forwards old port 3010 bookmarks to that dashboard.
+Appofasistis also starts the port 3010 shortcut on this PC. With Appofasistis running,
+the **Local AI** button next to **Αρχική** in the Appofa reader opens the dashboard
+for signed-in admins. Sending a chat message starts the installed Ollama runtime.
 
 **Start** processes one missing law at a time from the selected batch and then
 looks for earlier Gazettes. It regenerates the source extraction, checks the

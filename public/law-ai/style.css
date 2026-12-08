@@ -52,6 +52,10 @@ a { color: var(--forest); text-underline-offset: .22em; }
 .empty { padding: 26px; color: var(--muted); }
 .notice { margin-bottom: 16px; border-radius: 7px; padding: 11px 15px; background: #f8ece0; color: #774a2d; }
 .action-status { margin-bottom: 16px; border-radius: 7px; padding: 11px 15px; background: var(--pale); color: var(--forest); }
+.automatic-review { padding: 12px 16px; margin-bottom: 16px; }
+.automatic-review p { margin: 0; }
+.automatic-review details { margin-top: 8px; }
+.automatic-review summary { cursor: pointer; }
 .overview { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; align-items: stretch; }
 .batch-card { background: var(--forest); color: #f3fbf0; border-radius: 12px; padding: 24px 26px; min-width: 0; }
 .batch-heading, .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

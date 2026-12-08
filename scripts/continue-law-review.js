@@ -1,39 +1,22 @@
 'use strict';
 
-const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
-const { downloadOfficialGazette } = require('./download-official-gazette');
+const { spawnSync } = require('node:child_process');
+const { prepareGazette } = require('./prepare-law-gazette');
 
 async function main(year, numbers) {
   if (!/^\d{4}$/.test(year) || !numbers.length || numbers.length > 10 || numbers.some(number => !/^[1-9]\d{0,5}$/.test(number))) {
     throw new Error('Expected a year and up to ten law numbers.');
   }
   const root = path.join(__dirname, '..');
-  const directory = path.join(root, 'output', `laws-${year}`);
-  fs.mkdirSync(directory, { recursive: true });
-  const bundledPython = path.join(root, '.runtime', 'law-ai', 'python');
-  const python = process.env.LAWDB_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-  const pythonPath = [fs.existsSync(bundledPython) ? bundledPython : null, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
-  const env = { ...process.env, PYTHONPATH: pythonPath, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf8' };
+  const output = path.join(root, 'output');
   const ready = [];
   for (const number of numbers) {
-    const name = `law-${number}-${year}`;
-    const base = path.join(directory, name);
     try {
-      console.log(`${name}: preparing official Gazette.`);
-      if (!fs.existsSync(base + '.pdf')) {
-        await downloadOfficialGazette(year, number, base + '.pdf', (received, total) =>
-          console.log(`${name}: downloaded ${Math.round(received / total * 100)}% of the official Gazette.`));
-      }
-      if (!fs.existsSync(base + '.json')) {
-        execFileSync(python, [path.join(__dirname, 'stage-official-law.py'), directory, year, number],
-          { env, windowsHide: true, timeout: 180_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-      }
+      await prepareGazette({ output, year, number });
       ready.push(number);
     } catch (issue) {
-      const detail = issue.stderr?.trim().split(/\r?\n/).at(-1) || issue.message;
-      console.error(`${name}: preparation needs attention. ${detail}`);
+      console.error(`law-${number}-${year}: preparation needs attention. ${issue.message}`);
     }
   }
   if (!ready.length) return 1;

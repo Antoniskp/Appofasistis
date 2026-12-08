@@ -97,6 +97,17 @@ checks, open source PDFs and findings, start or resume a prepared batch, or chat
 with Qwen. The dashboard opens at `/laws/ai/` on the same address as the library.
 With Appofasistis running, `npm run laws:ai-ui` forwards old port 3010 bookmarks to that dashboard.
 
+**Start** processes one missing law at a time from the selected batch and then
+looks for earlier Gazettes. It regenerates the source extraction, checks the
+pages with Qwen, and imports laws that pass the source and graph checks. It can
+correct publication metadata when the Gazette reproduces the saved text and
+page spans. Unresolved findings and extraction failures go into **Flagged laws**
+while other laws continue. **Stop** cancels review and prevents a new import from
+starting. An import already committing can finish. Start resumes saved progress.
+**Retry flagged laws** checks those drafts again and removes a flag when its law
+is saved. Verification can clear a missing-text claim when the exact quotation
+is already in the draft and can recognize verified printer notices and signatures.
+
 **Continue with next 10** checks the official Gazette catalogue for earlier
 laws, including the previous publication year when needed. It skips sources
 already saved in LawDB and fetches the confirmed Gazettes.

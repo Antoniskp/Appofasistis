@@ -4,9 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { Readable } = require('node:stream');
 const test = require('node:test');
 const { batchFromKey, createAiReviewHandler, reviewState } = require('../src/localLaw/aiReviewUi');
-const { nextLaws } = require('../src/localLaw/aiImport');
+const { automaticFinding, nextLaws } = require('../src/localLaw/aiImport');
+const { createAutomation } = require('../src/localLaw/aiAutomation');
 const { redirectToLawApp } = require('../scripts/start-law-ai-ui');
 const { downloadOfficialGazette } = require('../scripts/download-official-gazette');
 
@@ -128,4 +130,99 @@ test('continuing keeps January and December publications in separate batches', a
   const store = { sourceKinds: async () => new Map() };
   const exists = async (year, number) => year === (Number(number) >= 5080 ? '2024' : '2023');
   assert.deepEqual(await nextLaws(store, '2024', '5082', [], exists), { year: '2024', numbers: ['5080', '5081'] });
+});
+
+test('automatic verification flags a finding and accepts only clean or PDF-only pages', () => {
+  const checks = [[], [{ kind: 'coverage', detail: 'The annex remains in the PDF.' }], []];
+  assert.equal(automaticFinding(['Article 1', '', 'Article 2'], [2], page => checks[page - 1]), undefined);
+  assert.match(automaticFinding(['Article 1', '', 'Article 2'], [], page => checks[page - 1]), /Page 2/);
+  checks[2].push({ kind: 'numbering', detail: 'A paragraph is missing.' });
+  assert.match(automaticFinding(['Article 1', '', 'Article 2'], [2], page => checks[page - 1]), /Page 3/);
+});
+
+test('automatic verification clears exact missing-text false positives and documented printer pages', () => {
+  const findings = [
+    [{ kind: 'text', detail: "The draft is missing the phrase 'και έχει την ισχύ' found in the image." }],
+    [{ kind: 'text', detail: 'The page contains information about the National Printing Office.' }],
+  ];
+  const page = 'Κυρώνεται και έχει\nτην ισχύ νόμου.';
+  assert.equal(automaticFinding([page, ''], [], i => findings[i - 1], { publisherPages: [2] }), undefined);
+  assert.match(automaticFinding([page, ''], [], i => findings[i - 1]), /Page 2/);
+  assert.match(automaticFinding(['Κυρώνεται και αποκτά την ισχύ νόμου.', ''], [], i => findings[i - 1], { publisherPages: [2] }), /Page 1/);
+});
+
+test('automatic review flags an individual law, then stops and resumes the same unfinished law', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-auto-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const first = batchFromKey(output, '2023-5064-5066');
+  const second = batchFromKey(output, '2023-5062-5063');
+  const calls = [];
+  let stopping = true;
+  let reached;
+  const entered = new Promise(resolve => { reached = resolve; });
+  const options = { output, openBatch() {}, getBatch: key => key === first.key ? first : second,
+    nextBatch: async batch => batch.key === first.key ? second : null,
+    async process({ number, signal }) {
+      calls.push(number);
+      if (number === '5064') throw new Error('Article boundary unclear.');
+      if (number === '5066' && stopping) {
+        reached();
+        await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+      }
+      return true;
+    },
+  };
+  const initial = createAutomation(options);
+  initial.start(first);
+  await entered;
+  await initial.stop();
+  assert.deepEqual(calls, ['5064', '5065', '5066']);
+  assert.equal(initial.snapshot().status, 'stopped');
+  assert.equal(initial.snapshot().added, 1);
+  assert.equal(initial.flagsFor(first.key)[0].reason, 'Article boundary unclear.');
+
+  stopping = false;
+  const resumed = createAutomation(options);
+  resumed.start(first);
+  for (let attempt = 0; resumed.active && attempt < 30; attempt++) await new Promise(setImmediate);
+  assert.equal(resumed.snapshot().status, 'complete');
+  assert.equal(resumed.snapshot().added, 4);
+  assert.deepEqual(calls, ['5064', '5065', '5066', '5066', '5062', '5063']);
+  options.process = async ({ number }) => { calls.push(number); return true; };
+  const retrying = createAutomation(options);
+  assert.equal(retrying.retry(['law:5064:2023'], false), true);
+  for (let attempt = 0; retrying.active && attempt < 30; attempt++) await new Promise(setImmediate);
+  assert.equal(retrying.snapshot().status, 'stopped');
+  assert.equal(retrying.snapshot().flagged, 0);
+  assert.equal(calls.at(-1), '5064');
+});
+
+test('Start and Stop control automatic review while a previous manual batch finishes', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-http-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const store = { sourceKinds: async () => new Map() };
+  const batch = batchFromKey(output, '2023-5064-5065');
+  fs.mkdirSync(batch.directory, { recursive: true });
+  fs.writeFileSync(batch.log, '');
+  fs.writeFileSync(batch.run, JSON.stringify({ pid: process.pid, numbers: batch.numbers }));
+  const handler = createAiReviewHandler({ output, store });
+  const post = async (url, data) => {
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(data))]), {
+      url, method: 'POST', headers: { host: '127.0.0.1:3001', 'content-type': 'application/json', 'x-local-request': '1' },
+    });
+    const response = { writeHead(status) { this.status = status; }, end(text) { this.body = JSON.parse(text); } };
+    await handler(request, response);
+    return response;
+  };
+  try {
+    const started = await post('/api/automation/start', { key: batch.key });
+    assert.equal(started.status, 202);
+    assert.equal(started.body.status, 'running');
+    assert.equal((await post('/api/automation/start', { key: batch.key })).status, 409);
+    const stopped = await post('/api/automation/stop', {});
+    assert.equal(stopped.status, 202);
+    assert.equal(stopped.body.status, 'stopping');
+  } finally { await handler.close(); }
+  assert.equal(JSON.parse(fs.readFileSync(path.join(output, 'law-ai', 'automation.json'))).status, 'stopped');
+  assert.equal(JSON.parse(fs.readFileSync(batch.run)).pid, process.pid);
 });

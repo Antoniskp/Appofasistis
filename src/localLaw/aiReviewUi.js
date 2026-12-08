@@ -3,9 +3,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { setTimeout: delay } = require('node:timers/promises');
 const { atomicWrite } = require('./releases');
 const { model, ollama, startOllama } = require('../../scripts/review-laws-local');
 const { hasSource, importReviewedBatch, lawId, nextLaws } = require('./aiImport');
+const { createAutomation, processLaw } = require('./aiAutomation');
 
 const root = path.join(__dirname, '..', '..');
 const assets = path.join(root, 'public', 'law-ai');
@@ -184,6 +186,12 @@ function launchBatch(output, batch, automatic, numbers = batch.numbers) {
   }
 }
 
+function openAutomaticBatch(batch) {
+  fs.mkdirSync(batch.directory, { recursive: true });
+  fs.appendFileSync(batch.log, '');
+  atomicWrite(batch.run, JSON.stringify({ numbers: batch.numbers, automatic: true, logStart: fs.statSync(batch.log).size }));
+}
+
 async function body(req) {
   if (req.headers['x-local-request'] !== '1' || !String(req.headers['content-type']).startsWith('application/json') ||
     (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) throw error(403, 'Use the Local AI page to make changes.');
@@ -223,7 +231,26 @@ async function chat(messages) {
 
 function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store } = {}) {
   let importing = false;
-  return async (req, res) => {
+  let continuing = false;
+  const getBatch = key => batches(output).find(batch => batch.key === key);
+  const auto = store && createAutomation({ output, getBatch, openBatch: openAutomaticBatch,
+    process: input => processLaw({ ...input, store }),
+    async initialize(signal) {
+      while (batches(output).some(batch => batch.active)) await delay(1500, undefined, { signal });
+      signal.throwIfAborted();
+      await startOllama();
+      signal.throwIfAborted();
+      const tags = await ollama('/api/tags');
+      if (!tags.models?.some(item => item.name === model)) throw new Error('The local Qwen model is unavailable.');
+    },
+    async nextBatch(current, signal) {
+      const { year, numbers } = await nextLaws(store, current.year, current.first, [], undefined, signal);
+      if (!numbers.length) return null;
+      const key = `${year}-${numbers[0]}-${numbers.at(-1)}`;
+      return getBatch(key) || batchFromKey(output, key, numbers);
+    },
+  });
+  const handle = async (req, res) => {
     try {
       const host = new URL(`http://${req.headers.host}`).hostname;
       if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) throw error(403, 'Local AI is available on this PC.');
@@ -240,20 +267,26 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         sendFile(res, path.join(assets, file), `${type}; charset=utf-8`);
       } else if (req.method === 'GET' && pathname === '/api/state') {
         const catalog = batches(output);
-        const selected = catalog.find(batch => batch.key === searchParams.get('batch')) || catalog[0];
+        const legacyBusy = catalog.some(batch => batch.active);
+        const automation = auto && { ...auto.snapshot(), legacyBusy };
+        const selected = catalog.find(batch => batch.key === searchParams.get('batch')) ||
+          (auto?.active && catalog.find(batch => batch.key === (automation.current?.batchKey || automation.batchKey))) || catalog[0];
         const tags = await ollama('/api/tags').catch(() => null);
-        const batch = selected ? reviewState(output, selected) : null;
+        const batch = selected ? reviewState(output, { ...selected,
+          active: selected.active || Boolean(auto?.active && (automation.current?.batchKey || automation.batchKey) === selected.key) }) : null;
         if (batch && store) {
           const kinds = await store.sourceKinds(selected.numbers.map(number => lawId(number, selected.year)));
           const verified = JSON.parse(read(selected.receipt, '[]'));
+          const flags = auto.flagsFor(selected.key);
           for (const law of batch.laws) {
             const id = lawId(law.number, law.year);
             law.added = hasSource(kinds.get(id));
             law.verified = verified.find(item => item.id === id);
+            if (!law.added) law.automationFlag = flags.find(item => item.number === law.number)?.reason;
           }
         }
         json(res, 200, { model, online: Boolean(tags?.models?.some(item => item.name === model)),
-          canWrite: Boolean(store), importing, busy: importing || catalog.some(batch => batch.active),
+          canWrite: Boolean(store), automation, importing, continuing, busy: importing || continuing || Boolean(auto?.active) || legacyBusy,
           catalog: catalog.map(({ key, year, first, last }) => ({ key, year, first, last })), batch });
       } else if (req.method === 'GET' && ['/api/findings', '/api/file'].includes(pathname)) {
         const year = searchParams.get('year');
@@ -271,11 +304,32 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
           else if (kind === 'report') sendFile(res, path.join(directory, 'review.md'), 'text/plain; charset=utf-8', `attachment; filename="${name}-review.md"`);
           else throw error(400, 'Choose a law PDF, draft, or report.');
         }
+      } else if (req.method === 'POST' && pathname === '/api/automation/start') {
+        const input = await body(req);
+        if (!auto) throw error(403, 'Use Local AI inside Appofasistis to run automatic review.');
+        if (auto.active) throw error(409, 'Automatic review is already running.');
+        if (importing || continuing) throw error(409, 'Wait for the current import or Gazette search to finish.');
+        const batch = getBatch(input?.key);
+        if (!batch) throw error(400, 'Choose a batch to start from.');
+        auto.start(batch);
+        json(res, 202, auto.snapshot());
+      } else if (req.method === 'POST' && pathname === '/api/automation/stop') {
+        await body(req);
+        if (!auto) throw error(403, 'Use Local AI inside Appofasistis to stop automatic review.');
+        auto.stop();
+        json(res, 202, auto.snapshot());
+      } else if (req.method === 'POST' && pathname === '/api/automation/retry') {
+        const input = await body(req);
+        if (!auto) throw error(403, 'Use Local AI inside Appofasistis to retry flagged laws.');
+        if (input?.ids !== undefined && (!Array.isArray(input.ids) || input.ids.some(id => typeof id !== 'string'))) throw error(400, 'Invalid law selection.');
+        if (importing || continuing || auto.active) throw error(409, 'Wait for the current automatic review or import to finish.');
+        if (!auto.retry(input?.ids, input?.resume === true)) throw error(404, 'No selected laws are flagged.');
+        json(res, 202, auto.snapshot());
       } else if (req.method === 'POST' && pathname === '/api/batch') {
         const input = await body(req);
         const existing = batches(output).find(batch => batch.key === input?.key);
         const batch = existing || batchFromKey(output, String(input?.key));
-        if (importing) throw error(409, 'Wait for the current import to finish.');
+        if (importing || continuing || auto?.active) throw error(409, 'Wait for the current import or automatic review to finish.');
         const remaining = existing ? reviewState(output, existing).laws.filter(law =>
           !law.total || law.checked !== law.total || !law.report).map(law => law.number) : batch.numbers;
         if (!remaining.length) throw error(409, 'This batch has completed its page checks.');
@@ -287,13 +341,15 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         const catalog = batches(output);
         const current = catalog.find(batch => batch.key === input?.key);
         if (!current) throw error(400, 'Choose a batch to continue from.');
-        if (importing || catalog.some(batch => batch.active)) throw error(409, 'Wait for the current batch or import to finish.');
-        const { year, numbers } = await nextLaws(store, current.year, current.first, catalog);
-        if (!numbers.length) throw error(404, 'No earlier missing laws could be confirmed in the official Gazette search.');
-        if (importing) throw error(409, 'Wait for the current import to finish.');
-        const batch = batchFromKey(output, `${year}-${numbers[0]}-${numbers.at(-1)}`, numbers);
-        launchBatch(output, batch, true);
-        json(res, 202, { key: batch.key, numbers });
+        if (importing || continuing || auto?.active || catalog.some(batch => batch.active)) throw error(409, 'Wait for the current batch or import to finish.');
+        continuing = true;
+        try {
+          const { year, numbers } = await nextLaws(store, current.year, current.first, catalog);
+          if (!numbers.length) throw error(404, 'No earlier missing laws could be confirmed in the official Gazette search.');
+          const batch = batchFromKey(output, `${year}-${numbers[0]}-${numbers.at(-1)}`, numbers);
+          launchBatch(output, batch, true);
+          json(res, 202, { key: batch.key, numbers });
+        } finally { continuing = false; }
       } else if (req.method === 'POST' && pathname === '/api/import') {
         const input = await body(req);
         if (!store) throw error(403, 'Use Local AI inside Appofasistis to add reviewed laws.');
@@ -303,9 +359,13 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
           new Set(input.numbers).size !== input.numbers.length || input.numbers.some(number => !batch.numbers.includes(number))) {
           throw error(400, 'Select laws from this batch and confirm source review.');
         }
-        if (importing) throw error(409, 'Wait for the current import to finish.');
+        if (importing || continuing || auto?.active) throw error(409, 'Wait for the current import or automatic review to finish.');
         importing = true;
-        try { json(res, 200, { verified: await importReviewedBatch({ output, batch, store, numbers: input.numbers }) }); }
+        try {
+          const verified = await importReviewedBatch({ output, batch, store, numbers: input.numbers });
+          auto.clearFlags(verified.map(item => item.id));
+          json(res, 200, { verified });
+        }
         finally { importing = false; }
       } else if (req.method === 'POST' && pathname === '/api/chat') {
         json(res, 200, await chat((await body(req))?.messages));
@@ -318,6 +378,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
       json(res, status || 503, { error: status ? issue.message : 'Local AI could not finish this request. Check the local app log.' });
     }
   };
+  handle.close = async () => { await auto?.stop(); };
+  return handle;
 }
 
 module.exports = { createAiReviewHandler, batchFromKey, reviewState };

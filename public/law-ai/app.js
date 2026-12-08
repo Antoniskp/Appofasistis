@@ -6,10 +6,11 @@ const number = value => Number(value).toLocaleString();
 const label = law => `${law.number}/${law.year}`;
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 let state;
-let selectedBatch;
+let selectedBatch = new URLSearchParams(location.search).get('batch') || undefined;
 let refreshVersion = 0;
 let batchStarting = false;
 let chatBusy = false;
+let automaticAction = false;
 const messages = [];
 const readyToAdd = law => law.total && law.checked === law.total && law.report && !law.added;
 
@@ -90,18 +91,20 @@ function renderBatch(batch) {
   updateActions();
 
   $('#queue-rows').innerHTML = batch.laws.map(law => {
-    const lawStatus = law.added || readyToAdd(law) ? 'complete' : law.preparationError ? 'partial' : law.number === active?.number ? 'running' : law.checked ? 'partial' : 'queued';
-    const text = law.added ? 'Added to LawDB' : law.preparationError ? 'Check source' :
+    const problem = law.automationFlag || law.preparationError;
+    const isActive = law.number === active?.number;
+    const lawStatus = law.added ? 'complete' : isActive ? 'running' : problem ? 'partial' : readyToAdd(law) ? 'complete' : law.checked ? 'partial' : 'queued';
+    const text = law.added ? 'Added to LawDB' : problem && !isActive ? 'Needs review' :
       { complete: 'Ready for review', running: law.total ? 'Reviewing' : 'Preparing', partial: 'Partly checked', queued: 'Queued' }[lawStatus];
     const library = new URLSearchParams({ law: `law:${law.number}:${law.year}` });
     return `<tr${lawStatus === 'running' ? ' class="is-active"' : ''}>
       <th scope="row">${html(label(law))}${law.title ? `<span class="law-title" lang="el" title="${html(law.title)}">${html(law.title)}</span>` : ''}<span>${number(law.articles)} ${law.articles === 1 ? 'article' : 'articles'}</span></th>
-      <td><span class="law-state ${lawStatus}"${law.preparationError ? ` title="${html(law.preparationError)}"` : ''}>${text}</span></td>
+      <td><span class="law-state ${lawStatus}">${text}</span></td>
       <td><div class="row-progress"><progress value="${law.checked}" max="${Math.max(law.total, 1)}" aria-label="Pages checked for law ${html(label(law))}"></progress><span>${number(law.checked)} / ${number(law.total)}</span></div></td>
       <td><div class="file-links">${law.pdf ? pdfLink(law) : ''}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
         ${law.checked ? findingsButton(law) : ''}${law.report ? `<a href="${html(artifact(law, 'report'))}" download>Report</a>` : ''}
         ${law.added ? `<a href="/laws/#${html(library)}">Open in LawDB</a>` : ''}</div>
-        ${law.preparationError ? `<p class="verification-line">${html(law.preparationError)}</p>` : ''}
+        ${problem && !law.added && !isActive ? `<p class="verification-line">${html(problem)}</p>` : ''}
         ${law.coverageNote ? `<p class="verification-line" lang="el">${html(law.coverageNote)}</p>` : ''}
         ${law.verified ? `<p class="verification-line">${number(law.verified.citations)} citations verified · ${number(law.verified.resolved)} targets available · ${number(law.verified.pending)} pending</p>` : ''}</td>
     </tr>`;
@@ -122,11 +125,36 @@ function progressMessage(message) {
 
 function updateActions() {
   const disabled = batchStarting || Boolean(state?.busy);
+  const automatic = state?.automation;
+  const autoActive = ['running', 'stopping'].includes(automatic?.status);
+  $('#start-automatic').disabled = automaticAction || autoActive || batchStarting || !state?.canWrite || !state.batch || state.importing || state.continuing;
+  $('#stop-automatic').disabled = automaticAction || automatic?.status !== 'running';
+  $('#retry-flagged').disabled = automaticAction || autoActive || batchStarting || Boolean(state?.importing || state?.continuing);
   $('#new-batch').disabled = disabled;
   $('#continue-batch').hidden = !state?.canWrite || !state.batch;
   $('#continue-batch').disabled = disabled;
   $('#resume-batch').disabled = disabled;
-  $('#add-reviewed').disabled = batchStarting || Boolean(state?.importing);
+  $('#add-reviewed').disabled = batchStarting || autoActive || Boolean(state?.importing);
+}
+
+function renderAutomation(automatic) {
+  $('#automatic-review').hidden = !automatic;
+  if (!automatic) return;
+  const messages = { idle: 'Start checks and adds one law at a time from the selected batch.',
+    running: automatic.current ? `Automatic review · Law ${label(automatic.current)}` :
+      automatic.legacyBusy ? 'Automatic review will start after the current manual batch finishes.' : 'Finding the next missing law…',
+    stopping: 'Stopping automatic review. Any import already saving will finish.',
+    stopped: 'Automatic review stopped. Start resumes from saved progress.',
+    paused: 'Automatic review paused.', complete: 'Automatic review finished.' };
+  $('#automatic-status').textContent = [messages[automatic.status], automatic.message,
+    automatic.status !== 'idle' ? `${automatic.added} added · ${automatic.flagged} flagged` : ''].filter(Boolean).join(' ');
+  const details = $('#automatic-flags');
+  details.hidden = !automatic.flagged;
+  $('#automatic-flag-count').textContent = `Flagged laws (${automatic.flagged})`;
+  $('#automatic-flag-list').innerHTML = automatic.flags.map(flag => {
+    const retrying = flag.number === automatic.current?.number && flag.year === automatic.current?.year;
+    return `<li><a href="?${html(new URLSearchParams({ batch: flag.batchKey }))}">Law ${html(label(flag))}</a> · ${html(retrying ? 'Checking again…' : flag.reason)}</li>`;
+  }).join('');
 }
 
 async function refresh() {
@@ -138,6 +166,7 @@ async function refresh() {
     notice(next.batch?.lastError || '');
     if (JSON.stringify(state) === JSON.stringify(next)) return;
     state = next;
+    renderAutomation(state.automation);
     const model = $('#model-status');
     model.textContent = state.online ? 'Qwen 3.5 4B online' : 'Qwen is offline';
     model.classList.toggle('online', state.online);
@@ -156,6 +185,26 @@ async function refresh() {
     if (version === refreshVersion) notice(error.message || 'Could not refresh the local queue.');
   }
 }
+
+async function setAutomatic(action) {
+  automaticAction = true;
+  updateActions();
+  progressMessage('');
+  try {
+    await request(`api/automation/${action}`, action === 'start' ? { key: state.batch.key } : {});
+    if (action === 'start' || action === 'retry') selectedBatch = undefined;
+    await refresh();
+  } catch (issue) {
+    progressMessage(issue.message);
+  } finally {
+    automaticAction = false;
+    updateActions();
+  }
+}
+
+$('#start-automatic').addEventListener('click', () => setAutomatic('start'));
+$('#stop-automatic').addEventListener('click', () => setAutomatic('stop'));
+$('#retry-flagged').addEventListener('click', () => setAutomatic('retry'));
 
 async function openFindings(law) {
   const dialog = $('#findings-dialog');

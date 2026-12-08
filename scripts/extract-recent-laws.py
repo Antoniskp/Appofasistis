@@ -167,7 +167,7 @@ def verified_ordinal_title(body,profile,number):
 def heading_number(match,ordinal):
  return ORDINAL_NUMBERS[' '.join(match[1].casefold().split())] if ordinal else match[1]
 
-def extract(directory,entry):
+def extract(directory,entry,output=None):
  n,y=entry['number'],entry['year'];pdf=directory/f'law-{n}-{y}.pdf';raw=pdf.read_bytes()
  if not raw.startswith(b'%PDF-'):raise ValueError('Not an official PDF')
  if entry.get('pdf_sha256') and hashlib.sha256(raw).hexdigest()!=entry['pdf_sha256']:raise ValueError('Reviewed manifest PDF checksum changed')
@@ -380,7 +380,7 @@ def extract(directory,entry):
   source['coverage_note']=entry['coverage_note']
   source['text_coverage']='articles_with_pdf_only_supplements'
  if annex:source['annex']=annex
- (directory/f'law-{n}-{y}.json').write_text(json.dumps(source,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
+ (output or directory/f'law-{n}-{y}.json').write_text(json.dumps(source,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
  print(json.dumps(dict(law=n,articles=len(sections),pages=len(pages),title_fallbacks=fallback,closing_page=closing['source_page']),ensure_ascii=False),flush=True)
 if __name__=='__main__':
  sys.stdout.reconfigure(encoding='utf8')

@@ -17,6 +17,8 @@ spec.loader.exec_module(recent)
 MONTHS = 'Ιανουαρίου Φεβρουαρίου Μαρτίου Απριλίου Μαΐου Ιουνίου Ιουλίου Αυγούστου Σεπτεμβρίου Οκτωβρίου Νοεμβρίου Δεκεμβρίου'.split()
 CLOSING = re.compile(r'(?m)(?:^[ \t]*Παραγγέλ{1,2}(?:ομε|ουμε)\s|'
                      r'(?<=\.)Παραγγέλ{1,2}(?:ομε|ουμε)\s+τη\s+δημοσίευση\s+του\s+παρόντος)')
+RATIFICATION_END = re.compile(r'\bέχ(?:ει|ουν)(?:,\s*κατά\s+λέξη,)?\s+ως\s+(?:εξής|ακολούθως)\s*:')
+RATIFICATION_START = re.compile(r'\n[ \t]*(?:\d+\.\s+)?(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται|Εγκρίνονται)\s')
 
 
 def native_page(page):
@@ -64,8 +66,16 @@ def reviewed_profile(entry):
 
 
 def reviewed_nested_headings(profile, pages, headings):
+    nested = {}
+    for known in profile.get('contents_headings', []):
+        page = known['page']
+        text = pages[page - 1]
+        anchor = known['anchor']
+        if text.count(anchor) != 1 or not recent.HEADING.match(text, text.index(anchor)):
+            raise ValueError('The verified table-of-contents heading has changed.')
+        nested[page, text.index(anchor)] = known
     if 'embedded_articles' not in profile:
-        return {}, {}
+        return nested, {}
     embedded = profile['embedded_articles']
     parent = embedded['enclosing_article']
     expected = [parent, *range(embedded['first'], embedded['last'] + 1), parent + 1]
@@ -74,7 +84,6 @@ def reviewed_nested_headings(profile, pages, headings):
     if len(matches) != 1:
         raise ValueError('The verified sequence of embedded articles has changed.')
     start = matches[0]
-    nested = {}
     for page, heading in headings[start + 1:start + len(expected) - 1]:
         title = re.match(r'\n[^\n]+', pages[page - 1][heading.end():])
         if not title:
@@ -118,18 +127,22 @@ def ratification(entry, title, pages, headings, ordinal=True):
     for index, (page, heading) in enumerate(headings):
         next_page = headings[index + 1][0] if index + 1 < len(headings) else None
         tail = pages[page - 1][heading.end():].lstrip()
+        continuation = None
         if next_page == page:
             tail = pages[page - 1][heading.end():headings[index + 1][1].start()].strip()
         if next_page and next_page > page:
-            end = re.search(r'\bέχ(?:ει|ουν)(?:,\s*κατά\s+λέξη,)?\s+ως\s+εξής\s*:', tail)
-            if not end:
+            end = RATIFICATION_END.search(tail)
+            start = RATIFICATION_START.search(tail[:end.start()]) if end else None
+            if end and start:
+                body = tail[:end.end()].strip()
+                article_title = body[:start.start()].strip()
+                supplements.update(range(page + 1, next_page))
+            elif supplements and next_page == page + 1:
+                continuation = pages[page][:headings[index + 1][1].start()].strip()
+                body = tail.strip()
+                article_title = body.splitlines()[0] if body else ''
+            else:
                 raise ValueError('The ratified text boundary needs manual source review.')
-            body = tail[:end.end()].strip()
-            parts = re.split(r'\n(?=Κυρώνεται |Κυρώνονται |Εγκρίνεται )', body, maxsplit=1)
-            if len(parts) != 2 or not all(parts):
-                raise ValueError('The ratification title needs manual source review.')
-            article_title = parts[0]
-            supplements.update(range(page + 1, next_page))
         else:
             if next_page is None:
                 closing = CLOSING.search(tail)
@@ -142,8 +155,13 @@ def ratification(entry, title, pages, headings, ordinal=True):
         if not article_title or not body.startswith(article_title + '\n'):
             raise ValueError('An article is missing a source heading or body.')
         label = heading[0].strip()
+        spans = [dict(page=page, start=0, end=len(body))]
+        if continuation:
+            start = len(body) + 1
+            body += '\n' + continuation
+            spans.append(dict(page=next_page, start=start, end=len(body)))
         sections.append(dict(number=str(index + 1), label=label, original_label=label, title=article_title,
-                             text=body, source_pages=[page], page_spans=[dict(page=page, start=0, end=len(body))]))
+                             text=body, source_pages=[span['page'] for span in spans], page_spans=spans))
     note = 'Τα κυρούμενα κείμενα και τα παραρτήματά τους παραμένουν στο πρωτότυπο ΦΕΚ.'
     return dict(**entry, title=title, page_count=len(pages), sha256=entry['pdf_sha256'], sections=sections,
                 source_url=f"https://api.et.gr/apiLAW/1/{entry['year']}/{entry['number']}/pdf",
@@ -152,13 +170,14 @@ def ratification(entry, title, pages, headings, ordinal=True):
                 }))
 
 
-def prepare(directory, year, number):
+def prepare(directory, year, number, output=None):
     pdf = directory / f'law-{number}-{year}.pdf'
+    output = output or pdf.with_suffix('.json')
     reader = PdfReader(pdf)
     first = recent.clean(reader.pages[0].extract_text() or '')
     gazette = re.search(r'\b(\d{1,2})\s+(' + '|'.join(MONTHS) + r')\s+' + year +
                         r'\s+ΤΕΥΧΟΣ\s+ΠΡΩΤΟ\s+Αρ\.\s*Φύλλου\s*(\d+)\b', first)
-    title = re.search(r'ΑΡΙΘΜ\.?\s*' + number + r'\b(.*?)\n\s*[ΟOΗH] ΠΡΟΕΔΡΟΣ', first, re.S)
+    title = re.search(r'ΑΡΙΘΜ?\.?\s*' + number + r'\b(.*?)\n\s*[ΟOΗH] ΠΡΟΕΔΡΟΣ', first, re.S)
     if not gazette or not title:
         raise ValueError('The printed law number, date, title, or Gazette issue could not be verified.')
     digest = hashlib.sha256()
@@ -177,27 +196,34 @@ def prepare(directory, year, number):
             raise ValueError('The verified ratification pages have changed.')
         drafted = ratification(entry, law_title, pages, numbers, ordinal=False)
         drafted['format_pdf_page_ranges'] = True
-        pdf.with_suffix('.json').write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
-        return
-    nested = quoted_numbered_headings(pages, numbers)
-    verified, extraction_options = reviewed_nested_headings(profile, pages, numbers)
-    nested.update(verified)
-    labels = [int(match[1]) for page, match in numbers if (page, match.start()) not in nested]
-    primary_numbered = numbers and (not ordinals or (numbers[0][0], numbers[0][1].start()) <
-                                                     (ordinals[0][0], ordinals[0][1].start()))
-    if primary_numbered and labels == list(range(1, len(labels) + 1)):
-        recent.extract(directory, {**entry, **extraction_options, 'article_count': len(labels),
-                                    'reviewed_nested_headings': list(nested.values()), 'native_gazette_layout': True})
-    elif ordinals and recent.heading_number(ordinals[0][1], True) == '1':
-        drafted = ratification(entry, law_title, pages, ordinals)
-        pdf.with_suffix('.json').write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+        output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
     else:
-        raise ValueError('The printed article sequence is ambiguous and needs manual source review.')
+        nested = quoted_numbered_headings(pages, numbers)
+        verified, extraction_options = reviewed_nested_headings(profile, pages, numbers)
+        nested.update(verified)
+        labels = [int(match[1]) for page, match in numbers if (page, match.start()) not in nested]
+        primary_numbered = numbers and (not ordinals or (numbers[0][0], numbers[0][1].start()) <
+                                                         (ordinals[0][0], ordinals[0][1].start()))
+        if primary_numbered and labels == list(range(1, len(labels) + 1)):
+            recent.extract(directory, {**entry, **extraction_options, 'article_count': len(labels),
+                                        'reviewed_nested_headings': list(nested.values()), 'native_gazette_layout': True}, output)
+        elif ordinals and recent.heading_number(ordinals[0][1], True) == '1':
+            drafted = ratification(entry, law_title, pages, ordinals)
+            output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+        else:
+            raise ValueError('The printed article sequence is ambiguous and needs manual source review.')
+    return {
+        'publisherPages': [len(pages)] if pages[-1].startswith('Ταχυδρομική Διεύθυνση: Καποδιστρίου 34,')
+        and 'ΕΚΤΥΠΩΤΙΚΕΣ - ΕΚΔΟΤΙΚΕΣ ΑΝΑΓΚΕΣ' in pages[-1] and not any(i == len(pages) for i, _ in numbers + ordinals) else [],
+        'signaturePages': [i for i, text in enumerate(pages, 1) if CLOSING.search(text)],
+    }
 
 
 if __name__ == '__main__':
     logging.getLogger('pypdf').setLevel(logging.ERROR)
     try:
-        prepare(Path(sys.argv[1]), sys.argv[2], sys.argv[3])
+        evidence = prepare(Path(sys.argv[1]), sys.argv[2], sys.argv[3], Path(sys.argv[4]) if len(sys.argv) > 4 else None)
+        if len(sys.argv) > 4:
+            print(json.dumps(evidence))
     except Exception as error:
         sys.exit(str(error))

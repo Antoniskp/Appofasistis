@@ -13,13 +13,15 @@ const lawId = (number, year) => `law:${number}:${year}`;
 const hasSource = kind => kind === 'source_text' || kind === 'archival_scan';
 const problem = (message, status = 400) => Object.assign(new Error(message), { status });
 
-async function officialGazetteExists(year, number) {
+async function officialGazetteExists(year, number, signal) {
   let response;
   try {
+    const timeout = AbortSignal.timeout(10_000);
     response = await fetch(`https://api.et.gr/apiLAW/1/${year}/${number}/html`,
-      { redirect: 'error', signal: AbortSignal.timeout(10_000) });
+      { redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     await response.body?.cancel();
   } catch {
+    signal?.throwIfAborted();
     throw problem('Could not reach the National Printing House to check publication years. Try again.', 502);
   }
   if (response.status === 404) return false;
@@ -29,7 +31,7 @@ async function officialGazetteExists(year, number) {
   return true;
 }
 
-async function nextLaws(store, year, before, queued = [], exists = officialGazetteExists) {
+async function nextLaws(store, year, before, queued = [], exists = officialGazetteExists, signal) {
   const candidates = Array.from({ length: Math.min(Number(before) - 1, 100) }, (_, index) => String(Number(before) - index - 1));
   const years = [year, String(Number(year) - 1)].filter(value => Number(value) >= 1833);
   const exclusions = new Set(queued.flatMap(batch => batch.numbers.map(number => lawId(number, batch.year))));
@@ -45,7 +47,8 @@ async function nextLaws(store, year, before, queued = [], exists = officialGazet
       }).slice(0, remainingLookups);
       if (!missing.length) continue;
       remainingLookups -= missing.length;
-      const confirmed = await Promise.all(missing.map(number => exists(candidateYear, number)));
+      signal?.throwIfAborted();
+      const confirmed = await Promise.all(missing.map(number => exists(candidateYear, number, signal)));
       if (confirmed.some(Boolean)) {
         publicationYear = candidateYear;
         numbers.push(...missing.filter((_, index) => confirmed[index]).slice(0, 10 - numbers.length));
@@ -67,11 +70,38 @@ function nativeSection(section) {
     page_spans: spans.map(span => ({ page: span.page, start: offsets[span.start], end: offsets[span.end] })) };
 }
 
-function prepareReviewedLaw(output, batch, number, digest, known) {
+const normalized = text => text.normalize('NFC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('el');
+
+function verifiedFinding(finding, text, signaturePage) {
+  if (finding?.kind !== 'text' || typeof finding.detail !== 'string') return false;
+  const missing = /^(?:The )?draft(?: text)?(?: for Article [^.]+?)? (?:is )?missing (?:the )?(?:phrase|word|sentence|second paragraph of Article \d+ found in the image:)\s*['‘“]([^'’”]+)['’”]/iu.exec(finding.detail);
+  if (!missing || !/\p{Script=Greek}/u.test(missing[1])) return false;
+  const quote = normalized(missing[1]);
+  if (signaturePage && /^παραγγέλ{1,2}(?:ομε|ουμε) τη δημοσίευση του παρόντος στην εφημερίδα της κυβερνήσεως/u.test(quote)) return true;
+  const literal = quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'u').test(normalized(text));
+}
+
+function automaticFinding(pages, pdfOnlyPages, readPage, { publisherPages = [], signaturePages = [] } = {}) {
+  const pdfOnly = new Set(pdfOnlyPages);
+  for (const [index, text] of pages.entries()) {
+    const page = index + 1;
+    const findings = readPage(page);
+    if (!Array.isArray(findings)) return `Page ${page} has invalid verification results.`;
+    if (!text && (pdfOnly.has(page) || publisherPages.includes(page))) continue;
+    if (findings.some(finding => !verifiedFinding(finding, text, signaturePages.includes(page)))) {
+      return `Page ${page} has findings that need source review.`;
+    }
+  }
+}
+
+function prepareReviewedLaw(output, batch, number, digest, known, sourceProof) {
   const name = `law-${number}-${batch.year}`;
   const base = path.join(output, `laws-${batch.year}`, name);
   const directory = path.join(batch.directory, number);
   const bytes = fs.readFileSync(base + '.json');
+  const extractionHash = sha256(bytes);
+  if (sourceProof && extractionHash !== sourceProof.hash) throw problem(`${name} changed after its source was verified.`);
   const source = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
   const pdf = fs.readFileSync(base + '.pdf');
   const draft = JSON.parse(fs.readFileSync(path.join(directory, `${name}.draft.json`), 'utf8'));
@@ -82,9 +112,23 @@ function prepareReviewedLaw(output, batch, number, digest, known) {
   const { filename, summary } = prepareContribution(draft, pdf);
   if (source.sha256 !== summary.pdfSha256) throw problem(`${name} no longer matches the original Gazette checksum.`);
   const pages = draftByPage(source.sections, source.page_count);
-  const review = path.join(directory, 'pages', reviewKey(sha256(bytes), summary.pdfSha256, pages, digest));
-  if (!fs.existsSync(path.join(directory, 'review.md')) || pages.some((_, index) => !fs.existsSync(path.join(review, `${index + 1}.json`)))) {
+  const allowedReviews = sourceProof ? [true] : [false, true];
+  const review = allowedReviews.map(automatic => path.join(directory, 'pages',
+    reviewKey(extractionHash, summary.pdfSha256, pages, digest, automatic)))
+    .find(folder => pages.every((_, index) => fs.existsSync(path.join(folder, `${index + 1}.json`))));
+  if (!fs.existsSync(path.join(directory, 'review.md')) || !review) {
     throw problem(`${name} needs a complete review of this exact PDF and extraction.`);
+  }
+  if (sourceProof) {
+    const pdfOnly = new Set(source.pdf_only_pages || []);
+    if (!source.coverage_note && source.sections.some(section => {
+      const first = section.source_pages[0];
+      const last = section.source_pages.at(-1);
+      return [...pdfOnly].some(page => page >= first && page <= last && !section.source_pages.includes(page));
+    })) throw problem('An article crosses a PDF-only page. Its text coverage needs source review.', 422);
+    const finding = automaticFinding(pages, source.pdf_only_pages || [], page =>
+      JSON.parse(fs.readFileSync(path.join(review, `${page}.json`), 'utf8')), sourceProof);
+    if (finding) throw problem(finding, 422);
   }
   const sections = source.sections.map(nativeSection);
   const graph = buildRecentGraph({ ...source, sections, text: sections.map(section => `${section.original_label || section.label}\n${section.text}`).join('\n\n'),
@@ -94,21 +138,26 @@ function prepareReviewedLaw(output, batch, number, digest, known) {
   return { graph, filename, pdf };
 }
 
-async function importReviewedBatch({ output, batch, store, numbers }) {
+async function importReviewedBatch({ output, batch, store, numbers, sourceProof, signal }) {
   const kinds = await store.sourceKinds(numbers.map(number => lawId(number, batch.year)));
   const missing = numbers.filter(number => !hasSource(kinds.get(lawId(number, batch.year))));
-  if (!missing.length) throw problem('LawDB already has the selected source texts.', 409);
+  if (!missing.length) {
+    if (sourceProof) return [];
+    throw problem('LawDB already has the selected source texts.', 409);
+  }
   const tags = await ollama('/api/tags').catch(() => null);
   const digest = tags?.models?.find(item => item.name === model)?.digest;
   if (!digest) throw problem('Start the local Qwen model so the completed review can be identified.', 503);
   const known = await store.knownDocuments();
-  const prepared = missing.map(number => prepareReviewedLaw(output, batch, number, digest, known));
+  const prepared = missing.map(number => prepareReviewedLaw(output, batch, number, digest, known, sourceProof));
   const id = 'ai-review-' + randomUUID();
   const before = await store.stats();
+  signal?.throwIfAborted();
   await store.startJob(id, { source: 'national_printing_office', collection: 'local_ai_review', pageSize: prepared.length });
   let saved;
   try {
     for (const item of prepared) cachePdf(path.join(store.dataDirectory, 'files'), item.filename, item.pdf);
+    signal?.throwIfAborted();
     saved = await store.saveGraphs(prepared.map(item => item.graph), 'source_text', { requireMissingSource: true, verifyLinks: true });
   } catch (issue) {
     await store.finishJob(id, null, issue.message);
@@ -121,4 +170,4 @@ async function importReviewedBatch({ output, batch, store, numbers }) {
   return saved.verified;
 }
 
-module.exports = { hasSource, importReviewedBatch, lawId, nextLaws, prepareReviewedLaw };
+module.exports = { automaticFinding, hasSource, importReviewedBatch, lawId, nextLaws, prepareReviewedLaw };

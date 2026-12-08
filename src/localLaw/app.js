@@ -227,7 +227,7 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
     return true;
   }
 
-  return { handle, store, async close() { closed = true; await releases.close(); await store.close(); } };
+  return { handle, store, async close() { closed = true; await aiReview.close(); await releases.close(); await store.close(); } };
 }
 
 module.exports = { createLawApp, safeUrl, officialPdfUrl, fetchPdf };

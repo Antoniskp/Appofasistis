@@ -2,6 +2,18 @@
   "schema_version": 1,
   "entries": [
     {
+      "number": "4890",
+      "year": "2022",
+      "pdf_sha256": "e65587cfbada84ee6e7993036998306547740f55fb09cdffbb98b61f3100e185",
+      "pages": [{
+        "page": 12,
+        "native_fonts": ["/JCOCPE+MyriadPro-Semibold", "/JCOCPF+MyriadPro-Regular", "/JCOEFP+MyriadPro-Bold", "/JCOEIA+MyriadPro-It"],
+        "rotation_anchor": "και Πολιτικής Προστασίας, αντίστοιχα. Όπου στη νομοθεσία",
+        "replacements": [{"before":"  Καποδιστρίου 34, Τ.Κ. 104 32, Αθήνα","after":""}]
+      }],
+      "review_basis": "The rendered page puts the continuation and Articles 17–18 above the publication signatures. The text layer emits signatures first."
+    },
+    {
       "number": "5134",
       "year": "2024",
       "pdf_sha256": "32adb5d0a3cfbd09ada6573bca3c0b4f1d407893673571c806a2901f24f13729",

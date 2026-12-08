@@ -12,8 +12,14 @@ from pypdf import PdfReader
 ROOT=Path(__file__).resolve().parent.parent
 HEADING=re.compile(r'(?m)^[ \t]*Άρθρ[οo][ \t]+(\d+)[ \t]*$')
 ORDINAL_NUMBERS={word:str(i+1) for i,word in enumerate(['πρώτο','δεύτερο','τρίτο','τέταρτο','πέμπτο','έκτο','έβδομο','όγδοο','ένατο','δέκατο','ενδέκατο','δωδέκατο','δέκατο τρίτο','δέκατο τέταρτο','δέκατο πέμπτο','δέκατο έκτο','δέκατο έβδομο','δέκατο όγδοο','δέκατο ένατο','εικοστό','εικοστό πρώτο','εικοστό δεύτερο'])}
+for decade,word in enumerate(('εικοστό','τριακοστό','τεσσαρακοστό','πεντηκοστό','εξηκοστό'),2):
+ ORDINAL_NUMBERS[word]=str(decade*10)
+ for digit,unit in enumerate(('πρώτο','δεύτερο','τρίτο','τέταρτο','πέμπτο','έκτο','έβδομο','όγδοο','ένατο'),1):
+  ORDINAL_NUMBERS[f'{word} {unit}']=str(decade*10+digit)
 ORDINAL_NUMBERS['μόνο']='1'
 ORDINAL_HEADING=re.compile(r'(?m)^[ \t]*Άρθρο[ \t]+('+ '|'.join(re.escape(word).replace(r'\ ',r'[ \t]+') for word in sorted(ORDINAL_NUMBERS,key=len,reverse=True))+r')[ \t]*$',re.I)
+CLOSING=re.compile(r'(?m)(?:^[ \t]*Παραγγέλ{1,2}(?:ομε|ουμε)\s|'
+                   r'(?<=\.)[ \t]*Παραγγέλ{1,2}(?:ομε|ουμε)\s+τη\s+δημοσίευση\s+του\s+παρόντος)')
 GREEK='Α-Ωα-ωάέήίόύώϊϋΐΰ'
 def clean(text):
  text=text.replace('\xa0',' ').replace('\r','').replace('µ','μ')
@@ -27,6 +33,37 @@ def signature_only_closing(body):
  if re.search(r'Θεωρήθηκε και τέθηκε η Μεγάλη Σφραγίδα του Κράτους\.\s*\nΑθήνα, .+\nΟ επί της Δικαιοσύνης Υπουργός',body[signature.end():]):
   return signature
  return None
+
+def reviewed_page_order(text, repair):
+ if not repair:
+  return text
+ text=apply_table_repair(text,{'replacements':repair.get('replacements',[])})
+ for change in repair.get('line_breaks', []):
+  if text.count(change) != 1:
+   raise ValueError('The verified line boundary has changed.')
+  text=text.replace(change, change.replace('Άρθρο ', '\nΆρθρο ', 1), 1)
+ if 'omit_table' in repair:
+  start,end=repair['omit_table']
+  if text.count(start)!=1 or text.count(end)!=1 or text.index(start)>=text.index(end):
+   raise ValueError('The verified table boundaries have changed.')
+  text=text[:text.index(start)].rstrip()+'\n'+text[text.index(end):].lstrip()
+ if 'move_closing' in repair:
+  article_start, article_end=repair['move_closing']
+  if not CLOSING.match(text) or text.count(article_start)!=1 or text.count(article_end)!=1:
+   raise ValueError('The verified publication order has changed.')
+  before, article=text.split(article_start,1)
+  provision, after=article.split(article_end,1)
+  text=article_start+provision+article_end+'\n'+before.rstrip()+'\n'+after.lstrip()
+ if 'keep_through' in repair:
+  anchor=repair['keep_through']
+  if text.count(anchor)!=1:
+   raise ValueError('The verified end of the page text has changed.')
+  text=text[:text.index(anchor)+len(anchor)]
+ return text
+
+def without_masthead(text,issue):
+ masthead=r'(?ms)\nΕΦΗΜΕΡΙ[Δ∆]Α\s*\nΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\s*ΤΗΣ ΕΛΛΗΝΙΚΗΣ [Δ∆]ΗΜΟΚΡΑΤΙΑΣ\s*\n[^\n]*Αρ\.\s*Φύλλου\s*'+re.escape(issue)+r'\s*$'
+ return re.sub(masthead,'',text)
 def apply_table_repair(text,repair):
  for replacement in repair.get('replacements',[]):
   before=replacement['before']
@@ -229,7 +266,11 @@ def extract(directory,entry,output=None):
   geometry_document=pdfplumber.open(pdf)
  heading_pattern=ORDINAL_HEADING if ordinal else HEADING
  reader=PdfReader(pdf);pages=[];bold_groups=[];bold_parts=[]
+ reviewed_pdf_only=set(entry.get('reviewed_pdf_only_pages', ()))
  for page_number,page in enumerate(reader.pages,1):
+  if page_number in reviewed_pdf_only:
+   pages.append('')
+   continue
   if ordinal and not font_mappings and page_number not in repairs and page_number not in ordinal['native_pages']:
    pages.append('')
    continue
@@ -282,9 +323,9 @@ def extract(directory,entry,output=None):
    ))
   if ordinal:native=select_ordinal_page(native,page_number,ordinal)
   if page_number==1 and entry.get('native_gazette_layout'):
-   masthead=r'(?ms)\nΕΦΗΜΕΡΙ[Δ∆]Α\s*\nΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\s*ΤΗΣ ΕΛΛΗΝΙΚΗΣ [Δ∆]ΗΜΟΚΡΑΤΙΑΣ\s*\n[^\n]*Αρ\.\s*Φύλλου\s*'+re.escape(entry['fek_number'])+r'\s*$'
-   native=re.sub(masthead,'',native)
-  pages.append(repair_spacing(apply_table_repair(native,repair) if repair else native))
+   native=without_masthead(native,entry['fek_number'])
+  pages.append(repair_spacing(reviewed_page_order(
+   apply_table_repair(native,repair) if repair else native,entry.get('reviewed_page_order',{}).get(str(page_number)))))
  if bold_parts:bold_groups.append(clean(''.join(bold_parts)))
  if len(corrected)!=len(visible_corrections):raise ValueError('Missing visible-text correction source')
  separators=['\n\n']*len(pages)
@@ -350,7 +391,7 @@ def extract(directory,entry,output=None):
     if len(reviewed)!=1:raise ValueError(f'Reviewed closing signature boundary changed: {n}')
     c=reviewed[0]
    else:
-    c=re.search(r'(?m)(?:^Παραγγέλ{1,2}(?:ομε|ουμε)\s|(?<=\.)Παραγγέλ{1,2}(?:ομε|ουμε)\sτη δημοσίευση του παρόντος)',body)
+    c=CLOSING.search(body)
     if not c and entry.get('native_gazette_layout'):c=signature_only_closing(body)
    if not c:raise ValueError(f'Closing publication order missing: {n}')
    closing_start=body_start+c.start();closing_text=re.split(r'(?m)^Καποδιστρίου |^Το Εθνικό Τυπογραφείο αποτελεί|Καποδιστρίου 34, Τ\.Κ\.',body[c.start():],maxsplit=1)[0].strip()
@@ -379,6 +420,8 @@ def extract(directory,entry,output=None):
  if entry.get('coverage_note'):
   source['coverage_note']=entry['coverage_note']
   source['text_coverage']='articles_with_pdf_only_supplements'
+ if entry.get('coverage'):source['coverage']=entry['coverage']
+ if reviewed_pdf_only:source['format_pdf_page_ranges']=True
  if annex:source['annex']=annex
  (output or directory/f'law-{n}-{y}.json').write_text(json.dumps(source,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
  print(json.dumps(dict(law=n,articles=len(sections),pages=len(pages),title_fallbacks=fallback,closing_page=closing['source_page']),ensure_ascii=False),flush=True)

@@ -15,10 +15,9 @@ spec = importlib.util.spec_from_file_location('recent_laws', Path(__file__).with
 recent = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(recent)
 MONTHS = 'Ιανουαρίου Φεβρουαρίου Μαρτίου Απριλίου Μαΐου Ιουνίου Ιουλίου Αυγούστου Σεπτεμβρίου Οκτωβρίου Νοεμβρίου Δεκεμβρίου'.split()
-CLOSING = re.compile(r'(?m)(?:^[ \t]*Παραγγέλ{1,2}(?:ομε|ουμε)\s|'
-                     r'(?<=\.)Παραγγέλ{1,2}(?:ομε|ουμε)\s+τη\s+δημοσίευση\s+του\s+παρόντος)')
+CLOSING = recent.CLOSING
 RATIFICATION_END = re.compile(r'\bέχ(?:ει|ουν)(?:,\s*κατά\s+λέξη,)?\s+ως\s+(?:εξής|ακολούθως)\s*:')
-RATIFICATION_START = re.compile(r'\n[ \t]*(?:\d+\.\s+)?(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται|Εγκρίνονται)\s')
+RATIFICATION_START = re.compile(r'\n[ \t]*(?:\d+\.\s+)?(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται|Εγκρίνονται)[,\s]')
 
 
 def native_page(page):
@@ -93,6 +92,90 @@ def reviewed_nested_headings(profile, pages, headings):
                     'articles_before_structural_headings': profile.get('articles_before_structural_headings', [])}
 
 
+def reviewed_ratification(entry, title, pages, headings, profile):
+    first_page = profile['first_page']
+    first_anchor = profile['first_heading']
+    first_text = pages[first_page - 1]
+    if first_text.count(first_anchor) != 1:
+        raise ValueError('The verified opening heading has changed.')
+    opening = (first_page, first_text.index(first_anchor))
+    closing_page = profile['closing_page']
+    closing = list(CLOSING.finditer(pages[closing_page - 1]))
+    if len(closing) != 1:
+        raise ValueError('The verified publication order has changed.')
+    closing_start = closing[0].start()
+    ordinal = profile.get('ordinal', True)
+    headings = [(page, heading) for page, heading in headings
+                if opening <= (page, heading.start()) < (closing_page, closing_start)]
+    labels = [recent.heading_number(heading, ordinal) for _, heading in headings]
+    if not headings or (headings[0][0], headings[0][1].start()) != opening or labels != [
+        str(number) for number in range(1, profile['article_count'] + 1)
+    ]:
+        raise ValueError('The verified ratification headings have changed.')
+    sections = []
+    supplements = set()
+    ends = profile['ratified_text_after']
+    resumes = profile.get('resumed_text', {})
+    structural_ends = profile.get('articles_before_structural_headings', [])
+    for index, (page, heading) in enumerate(headings):
+        number = labels[index]
+        if index + 1 < len(headings):
+            last, following = headings[index + 1]
+            finish = following.start()
+        else:
+            last, finish = closing_page, closing_start
+        texts = [pages[i - 1][heading.end() if i == page else 0:finish if i == last else None].strip()
+                 for i in range(page, last + 1)]
+        if number in ends:
+            end_page, anchor = ends[number]
+            end_index = end_page - page
+            if not 0 <= end_index < len(texts) or texts[end_index].count(anchor) != 1:
+                raise ValueError('The verified ratified text boundary has changed.')
+            end = texts[end_index].index(anchor) + len(anchor)
+            supplements.update(range(end_page + 1, last))
+            transcribed = [*texts[:end_index], texts[end_index][:end]]
+            if number in resumes:
+                continuation = texts[-1]
+                if last <= end_page or not continuation.startswith(resumes[number]):
+                    raise ValueError('The verified continuation after a ratified text has changed.')
+                transcribed.extend([''] * (last - end_page - 1))
+                transcribed.append(continuation)
+            texts = transcribed
+        if number in structural_ends:
+            boundaries = [i for i, text in enumerate(texts)
+                          if re.search(r'(?m)^(?:ΚΕΦΑΛΑΙΟ|ΜΕΡΟΣ) ', text)]
+            if len(boundaries) != 1:
+                raise ValueError('The verified chapter or part heading has changed.')
+            boundary = boundaries[0]
+            texts = [*texts[:boundary], re.split(r'(?m)^(?:ΚΕΦΑΛΑΙΟ|ΜΕΡΟΣ) ', texts[boundary], maxsplit=1)[0].strip()]
+        if number not in ends and any(not text for text in texts[:-1]):
+            raise ValueError('A verified ratification article crosses an empty page.')
+        body = ''
+        spans = []
+        for i, text in enumerate(texts, page):
+            if not text:
+                continue
+            if body:
+                body += '\n'
+            start = len(body)
+            body += text
+            spans.append(dict(page=i, start=start, end=len(body)))
+        if not spans:
+            raise ValueError('A verified ratification article has no text.')
+        article_title = None
+        if '\n' in body and not re.match(r'^(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται|Εγκρίνονται)[,\s]', body):
+            commencement = RATIFICATION_START.search(body) if number in ends else None
+            article_title = body[:commencement.start()] if commencement else body.splitlines()[0]
+        label = heading[0].strip()
+        sections.append(dict(number=number, label=label, original_label=label, title=article_title,
+                             text=body, source_pages=[span['page'] for span in spans], page_spans=spans))
+    fully_omitted = supplements - {page for section in sections for page in section['source_pages']}
+    return dict(**entry, title=title, page_count=len(pages), sha256=entry['pdf_sha256'], sections=sections,
+                source_url=f"https://api.et.gr/apiLAW/1/{entry['year']}/{entry['number']}/pdf",
+                coverage='excerpt', coverage_note=profile['coverage_note'], pdf_only_pages=sorted(fully_omitted),
+                format_pdf_page_ranges=True)
+
+
 def sole_ratification(entry, title, pages, page, heading):
     tail = pages[page - 1][heading.end():].lstrip()
     body = re.match(r'(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται)\s+.+?\bως\s+ακολούθως\s*:', tail, re.S)
@@ -102,9 +185,10 @@ def sole_ratification(entry, title, pages, page, heading):
     appendix = tail[body.end():].strip()
     appendix = re.sub(r'^ΕΦΗΜΕΡΙ[Δ∆]Α\b.*?Αρ\.\s*Φύλλου\s*' + entry['fek_number'] + r'\b', '', appendix, count=1, flags=re.S).strip()
     last = endings[0]
-    supplements = list(range(page + (not appendix), last))
-    if not supplements:
+    annex_pages = set(range(page + (not appendix), last))
+    if not annex_pages:
         raise ValueError('The sole article has no identifiable continuation in the Gazette.')
+    supplements = sorted(annex_pages | {i for i, text in enumerate(pages, 1) if i > page and not text})
     text = body[0].strip()
     label = heading[0].strip()
     section = dict(number='1', label=label, original_label=label, title=None, text=text,
@@ -187,11 +271,24 @@ def prepare(directory, year, number, output=None):
     entry = dict(number=number, year=year, published_at=f'{year}-{MONTHS.index(gazette[2]) + 1:02d}-{int(gazette[1]):02d}',
                  fek_number=gazette[3], pdf_sha256=digest.hexdigest())
     profile = reviewed_profile(entry)
-    pages = [native_page(page) for page in reader.pages]
+    page_order = profile.get('page_order', {})
+    pdf_only = set()
+    for first_page, last_page in profile.get('pdf_only_ranges', []):
+        if not 1 <= first_page <= last_page <= len(reader.pages):
+            raise ValueError('The verified PDF-only range is invalid.')
+        pdf_only.update(range(first_page, last_page + 1))
+    pages = ['' if i in pdf_only else recent.reviewed_page_order(native_page(page), page_order.get(str(i)))
+             for i, page in enumerate(reader.pages, 1)]
+    if 'ratification' in profile:
+        pages[0] = recent.without_masthead(pages[0], entry['fek_number'])
     ordinals = [(page, match) for page, text in enumerate(pages, 1) for match in recent.ORDINAL_HEADING.finditer(text)]
     numbers = [(page, match) for page, text in enumerate(pages, 1) for match in recent.HEADING.finditer(text)]
     law_title = ' '.join(title[1].split())
-    if 'numbered_ratification_pages' in profile:
+    if 'ratification' in profile:
+        review = profile['ratification']
+        drafted = reviewed_ratification(entry, law_title, pages, ordinals if review.get('ordinal', True) else numbers, review)
+        output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+    elif 'numbered_ratification_pages' in profile:
         if [page for page, _ in numbers] != profile['numbered_ratification_pages']:
             raise ValueError('The verified ratification pages have changed.')
         drafted = ratification(entry, law_title, pages, numbers, ordinal=False)
@@ -201,12 +298,16 @@ def prepare(directory, year, number, output=None):
         nested = quoted_numbered_headings(pages, numbers)
         verified, extraction_options = reviewed_nested_headings(profile, pages, numbers)
         nested.update(verified)
+        extraction_options.update({key: profile[key] for key in ('coverage', 'coverage_note',
+                                  'articles_before_structural_headings') if key in profile})
         labels = [int(match[1]) for page, match in numbers if (page, match.start()) not in nested]
         primary_numbered = numbers and (not ordinals or (numbers[0][0], numbers[0][1].start()) <
                                                          (ordinals[0][0], ordinals[0][1].start()))
         if primary_numbered and labels == list(range(1, len(labels) + 1)):
             recent.extract(directory, {**entry, **extraction_options, 'article_count': len(labels),
-                                        'reviewed_nested_headings': list(nested.values()), 'native_gazette_layout': True}, output)
+                                        'reviewed_nested_headings': list(nested.values()), 'reviewed_page_order': page_order,
+                                        'reviewed_pdf_only_pages': sorted(pdf_only),
+                                        'native_gazette_layout': True}, output)
         elif ordinals and recent.heading_number(ordinals[0][1], True) == '1':
             drafted = ratification(entry, law_title, pages, ordinals)
             output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')

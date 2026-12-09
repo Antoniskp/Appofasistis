@@ -4,6 +4,44 @@ import importlib.util,tempfile,unittest
 ROOT=Path(__file__).resolve().parent.parent
 spec=importlib.util.spec_from_file_location('recent_extractor',ROOT/'scripts/extract-recent-laws.py')
 extractor=importlib.util.module_from_spec(spec);spec.loader.exec_module(extractor)
+
+
+class LocalGazetteExtraction(unittest.TestCase):
+ def setUp(self):
+  spec=importlib.util.spec_from_file_location('stage_official_law',ROOT/'scripts/stage-official-law.py')
+  self.stage=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.stage)
+
+ def headings(self,pages,pattern):
+  return [(i,match) for i,page in enumerate(pages,1) for match in pattern.finditer(page)]
+
+ def test_contents_requires_an_exact_match_with_enacted_articles(self):
+  contents='ΠΙΝΑΚΑΣ ΠΕΡΙΕΧΟΜΕΝΩΝ\nΆρθρο 1\nΣκοπός\nΆρθρο 2 Εφαρμογή'
+  body='Άρθρο 1\nΣκοπός\nΚείμενο.\nΆρθρο 2\nΕφαρμογή\nΚείμενο.'
+  pages=[contents,body]
+  headings=self.headings(pages,extractor.HEADING)
+  self.assertEqual(self.stage.numbered_contents(pages,headings),(2,headings[:1]))
+  pages=['Άρθρο 1\nΠρογενέστερο κείμενο\n'+contents,body]
+  self.assertIsNone(self.stage.numbered_contents(pages,self.headings(pages,extractor.HEADING)))
+  pages=[contents.replace('Άρθρο 2 Εφαρμογή','Άρθρο 3 Εφαρμογή'),body]
+  self.assertIsNone(self.stage.numbered_contents(pages,self.headings(pages,extractor.HEADING)))
+
+ def test_untitled_ratification_keeps_the_printed_provisions_and_bounds_the_treaty(self):
+  first='Άρθρο πρώτο\nΚυρώνεται και έχει την ισχύ η συμφωνία, η οποία έχει ως εξής:'
+  last='Άρθρο δεύτερο\nΠρόσθετη διάταξη.\nΆρθρο τρίτο\nΗ ισχύς του παρόντος αρχίζει από τη δημοσίευση.\nΠαραγγέλλομε τη δημοσίευση του παρόντος.'
+  pages=[first,'Κυρούμενη συμφωνία.',last,'']
+  entry=dict(year='2020',number='4705',fek_number='134',pdf_sha256='example')
+  run=lambda: self.stage.ratification(entry,'Τίτλος',pages,self.headings(pages,extractor.ORDINAL_HEADING))
+  result=run()
+  self.assertEqual([(s['title'],s['text'],s['source_pages']) for s in result['sections']], [
+   (None,first.split('\n')[1],[1]),(None,'Πρόσθετη διάταξη.',[3]),
+   (None,'Η ισχύς του παρόντος αρχίζει από τη δημοσίευση.',[3])])
+  self.assertEqual(result['coverage'],'excerpt')
+  self.assertEqual(result['pdf_only_pages'],[2,4])
+  pages[0]=first.replace('έχει ως εξής:','παρατίθεται.')
+  with self.assertRaisesRegex(ValueError,'boundary needs manual source review'):
+   run()
+
+
 class ReviewedPageRepairs(unittest.TestCase):
  def test_draft_counter_removal_requires_exact_source_prefix(self):
   rule=dict(remove_prefix='84',insertions=[])

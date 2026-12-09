@@ -18,6 +18,11 @@ MONTHS = 'Ιανουαρίου Φεβρουαρίου Μαρτίου Απριλ�
 CLOSING = recent.CLOSING
 RATIFICATION_END = re.compile(r'\bέχ(?:ει|ουν)(?:,\s*κατά\s+λέξη,)?\s+ως\s+(?:εξής|ακολούθως)\s*:')
 RATIFICATION_START = re.compile(r'\n[ \t]*(?:\d+\.\s+)?(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται|Εγκρίνονται)[,\s]')
+UNTITLED_RATIFICATION = re.compile(r'^Κυρ(?:ώνεται|ώνονται)\s+και\s+έχ(?:ει|ουν)\s+την\s+ισχύ\b')
+COMMENCEMENT = re.compile(r'^Η\s+ισχύς\s+του\s+παρόντος(?:\s+νόμου)?\s+αρχίζει\b')
+PUBLISHER_ADDRESS = re.compile(r'\s*Καποδιστρίου 34, Τ\.Κ\. 104\s*32, Αθήνα\s*$')
+CONTENTS = re.compile(r'^[ \t]*Π[ΙΊ]ΝΑΚΑΣ\s+ΠΕΡΙΕΧΟΜ[ΕΈ]ΝΩΝ[ \t]*$', re.I | re.M)
+CONTENTS_ARTICLE = re.compile(r'^[ \t]*Άρθρ[οo][ \t]+(\d+)\b(?=[ \t:.)]|$)', re.M)
 
 
 def native_page(page):
@@ -51,6 +56,24 @@ def quoted_numbered_headings(pages, headings):
         if first_line:
             nested[page, heading.start()] = dict(page=page, anchor=heading[0] + first_line[0])
     return nested
+
+
+def numbered_contents(pages, headings):
+    marker = CONTENTS.search(pages[0])
+    if not marker or any(page == 1 and heading.start() < marker.start() for page, heading in headings):
+        return None
+    contents = [(page, match) for page, text in enumerate(pages, 1) for match in CONTENTS_ARTICLE.finditer(text)
+                if page > 1 or match.start() >= marker.end()]
+    for index, (page, heading) in enumerate(headings):
+        if heading[1] != '1' or (page == 1 and heading.start() < marker.end()):
+            continue
+        labels = [int(match[1]) for _, match in headings[index:]]
+        if len(labels) < 2 or labels != list(range(1, len(labels) + 1)):
+            continue
+        listed = [int(match[1]) for i, match in contents if (i, match.start()) < (page, heading.start())]
+        if listed == labels:
+            return page, headings[:index]
+    return None
 
 
 def reviewed_profile(entry):
@@ -199,6 +222,45 @@ def sole_ratification(entry, title, pages, page, heading):
                 pdf_only_pages=supplements)
 
 
+def untitled_ratification(entry, title, pages, headings):
+    # The ratification opens before the treaty. The remaining provisions start
+    # together on the final legislative page and end at the publication order.
+    first_page, first = headings[0]
+    last_page, last = headings[-1]
+    first_text = pages[first_page - 1][first.end():].lstrip()
+    end = RATIFICATION_END.search(first_text)
+    final_page = pages[last_page - 1]
+    closing = list(CLOSING.finditer(final_page, last.end()))
+    if (not end or first_page >= last_page or any(page != last_page for page, _ in headings[1:])
+            or len(closing) != 1):
+        raise ValueError('The ratified text boundary needs manual source review.')
+    closing_body = PUBLISHER_ADDRESS.sub('', final_page[last.end():closing[0].start()]).strip()
+    if not COMMENCEMENT.match(closing_body) or not closing_body.endswith('.'):
+        raise ValueError('The ratified text boundary needs manual source review.')
+    intervening = [final_page[heading.end():following.start()].strip()
+                   for (_, heading), (_, following) in zip(headings[1:], headings[2:])]
+    if any(not body.endswith('.') or CLOSING.search(body) for body in intervening):
+        raise ValueError('The ratified text boundary needs manual source review.')
+    sections = []
+    for number, ((page, heading), body) in enumerate(zip(headings, [first_text[:end.end()], *intervening, closing_body]), 1):
+        label = heading[0].strip()
+        sections.append(dict(number=str(number), label=label, original_label=label, title=None, text=body,
+                             source_pages=[page], page_spans=[dict(page=page, start=0, end=len(body))]))
+    supplements = set(range(first_page + 1, last_page))
+    first_tail = recent.without_masthead(pages[first_page - 1], entry['fek_number'])[first.end():].lstrip()
+    if first_tail[end.end():].strip():
+        supplements.add(first_page)
+    if final_page[:headings[1][1].start()].strip():
+        supplements.add(last_page)
+    if not supplements:
+        raise ValueError('The ratified text boundary needs manual source review.')
+    supplements.update(i for i, text in enumerate(pages, 1) if i > last_page and not text)
+    return dict(**entry, title=title, page_count=len(pages), sha256=entry['pdf_sha256'], sections=sections,
+                source_url=f"https://api.et.gr/apiLAW/1/{entry['year']}/{entry['number']}/pdf",
+                coverage='excerpt', coverage_note='Οι κυρωτικές διατάξεις έχουν μεταγραφεί. Το κυρούμενο κείμενο παραμένει στο πρωτότυπο ΦΕΚ.',
+                pdf_only_pages=sorted(supplements), format_pdf_page_ranges=True)
+
+
 def ratification(entry, title, pages, headings, ordinal=True):
     first_page, first_heading = headings[0]
     if ordinal and len(headings) == 1 and first_page <= 4 and first_heading[1].casefold() == 'μόνο':
@@ -206,6 +268,8 @@ def ratification(entry, title, pages, headings, ordinal=True):
     labels = [recent.heading_number(heading, ordinal) for _, heading in headings]
     if len(labels) < 2 or labels != [str(i + 1) for i in range(len(labels))] or headings[0][0] > 4:
         raise ValueError('The primary ratification headings need manual source review.')
+    if ordinal and UNTITLED_RATIFICATION.match(pages[first_page - 1][first_heading.end():].lstrip()):
+        return untitled_ratification(entry, title, pages, headings)
     sections = []
     supplements = set()
     for index, (page, heading) in enumerate(headings):
@@ -284,6 +348,7 @@ def prepare(directory, year, number, output=None):
     ordinals = [(page, match) for page, text in enumerate(pages, 1) for match in recent.ORDINAL_HEADING.finditer(text)]
     numbers = [(page, match) for page, text in enumerate(pages, 1) for match in recent.HEADING.finditer(text)]
     law_title = ' '.join(title[1].split())
+    contents_pages = []
     if 'ratification' in profile:
         review = profile['ratification']
         drafted = reviewed_ratification(entry, law_title, pages, ordinals if review.get('ordinal', True) else numbers, review)
@@ -298,10 +363,20 @@ def prepare(directory, year, number, output=None):
         nested = quoted_numbered_headings(pages, numbers)
         verified, extraction_options = reviewed_nested_headings(profile, pages, numbers)
         nested.update(verified)
+        contents = numbered_contents(pages, [item for item in numbers if (item[0], item[1].start()) not in nested])
+        if contents:
+            first_page, contents_headings = contents
+            for page, heading in contents_headings:
+                anchor = re.match(r'\s*\S[^\n]*', pages[page - 1][heading.end():])
+                if not anchor:
+                    raise ValueError('A table-of-contents heading needs manual source review.')
+                nested[page, heading.start()] = dict(page=page, anchor=heading[0] + anchor[0])
+            contents_pages = list(range(1, first_page))
         extraction_options.update({key: profile[key] for key in ('coverage', 'coverage_note',
                                   'articles_before_structural_headings') if key in profile})
-        labels = [int(match[1]) for page, match in numbers if (page, match.start()) not in nested]
-        primary_numbered = numbers and (not ordinals or (numbers[0][0], numbers[0][1].start()) <
+        primary_numbers = [(page, match) for page, match in numbers if (page, match.start()) not in nested]
+        labels = [int(match[1]) for _, match in primary_numbers]
+        primary_numbered = primary_numbers and (not ordinals or (primary_numbers[0][0], primary_numbers[0][1].start()) <
                                                          (ordinals[0][0], ordinals[0][1].start()))
         if primary_numbered and labels == list(range(1, len(labels) + 1)):
             recent.extract(directory, {**entry, **extraction_options, 'article_count': len(labels),
@@ -314,6 +389,7 @@ def prepare(directory, year, number, output=None):
         else:
             raise ValueError('The printed article sequence is ambiguous and needs manual source review.')
     return {
+        'contentsPages': contents_pages,
         'publisherPages': [len(pages)] if pages[-1].startswith('Ταχυδρομική Διεύθυνση: Καποδιστρίου 34,')
         and 'ΕΚΤΥΠΩΤΙΚΕΣ - ΕΚΔΟΤΙΚΕΣ ΑΝΑΓΚΕΣ' in pages[-1] and not any(i == len(pages) for i, _ in numbers + ordinals) else [],
         'signaturePages': [i for i, text in enumerate(pages, 1) if CLOSING.search(text)],

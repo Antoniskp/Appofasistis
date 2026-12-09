@@ -129,7 +129,9 @@ function updateActions() {
   const autoActive = ['running', 'stopping'].includes(automatic?.status);
   $('#start-automatic').disabled = automaticAction || autoActive || batchStarting || !state?.canWrite || !state.batch || state.importing || state.continuing;
   $('#stop-automatic').disabled = automaticAction || automatic?.status !== 'running';
-  $('#retry-flagged').disabled = automaticAction || autoActive || batchStarting || Boolean(state?.importing || state?.continuing);
+  const retryDisabled = automaticAction || autoActive || batchStarting || Boolean(state?.importing || state?.continuing);
+  $('#retry-flagged').disabled = retryDisabled;
+  for (const button of $('#automatic-flag-list').querySelectorAll('[data-retry-law]')) button.disabled = retryDisabled;
   $('#new-batch').disabled = disabled;
   $('#continue-batch').hidden = !state?.canWrite || !state.batch;
   $('#continue-batch').disabled = disabled;
@@ -153,7 +155,8 @@ function renderAutomation(automatic) {
   $('#automatic-flag-count').textContent = `Flagged laws (${automatic.flagged})`;
   $('#automatic-flag-list').innerHTML = automatic.flags.map(flag => {
     const retrying = flag.number === automatic.current?.number && flag.year === automatic.current?.year;
-    return `<li><a href="?${html(new URLSearchParams({ batch: flag.batchKey }))}">Law ${html(label(flag))}</a> · ${html(retrying ? 'Checking again…' : flag.reason)}</li>`;
+    return `<li><a href="?${html(new URLSearchParams({ batch: flag.batchKey }))}">Law ${html(label(flag))}</a> · ${html(retrying ? 'Checking again…' : flag.reason)}
+      <button type="button" class="link-button" data-retry-law="${html(`law:${flag.number}:${flag.year}`)}" aria-label="Retry law ${html(label(flag))}">Retry</button></li>`;
   }).join('');
 }
 
@@ -186,12 +189,12 @@ async function refresh() {
   }
 }
 
-async function setAutomatic(action) {
+async function setAutomatic(action, input = {}) {
   automaticAction = true;
   updateActions();
   progressMessage('');
   try {
-    await request(`api/automation/${action}`, action === 'start' ? { key: state.batch.key } : {});
+    await request(`api/automation/${action}`, input);
     if (action === 'start' || action === 'retry') selectedBatch = undefined;
     await refresh();
   } catch (issue) {
@@ -202,9 +205,13 @@ async function setAutomatic(action) {
   }
 }
 
-$('#start-automatic').addEventListener('click', () => setAutomatic('start'));
+$('#start-automatic').addEventListener('click', () => setAutomatic('start', { key: state.batch.key }));
 $('#stop-automatic').addEventListener('click', () => setAutomatic('stop'));
 $('#retry-flagged').addEventListener('click', () => setAutomatic('retry'));
+$('#automatic-flag-list').addEventListener('click', event => {
+  const button = event.target.closest('[data-retry-law]');
+  if (button && !button.disabled) setAutomatic('retry', { ids: [button.dataset.retryLaw] });
+});
 
 async function openFindings(law) {
   const dialog = $('#findings-dialog');

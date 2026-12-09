@@ -132,6 +132,32 @@ test('continuing keeps January and December publications in separate batches', a
   assert.deepEqual(await nextLaws(store, '2024', '5082', [], exists), { year: '2024', numbers: ['5080', '5081'] });
 });
 
+test('continuing scans past a long stretch of saved laws without spending Gazette lookups on them', async () => {
+  const queried = [];
+  const store = { sourceKinds: async ids => new Map(ids.filter(id => {
+    const [, number, year] = id.split(':');
+    return Number(number) >= 4950 && year === (Number(number) >= 5050 ? '2024' : '2023');
+  }).map(id => [id, 'source_text'])) };
+  const exists = async (year, number) => {
+    queried.push([year, number]);
+    return year === '2023';
+  };
+  assert.deepEqual(await nextLaws(store, '2024', '5100', [], exists), {
+    year: '2023', numbers: ['4940', '4941', '4942', '4943', '4944', '4945', '4946', '4947', '4948', '4949'],
+  });
+  assert.equal(queried.length, 20);
+  assert.ok(queried.every(([, number]) => Number(number) < 4950));
+});
+
+test('exhausting the Gazette lookup limit reports an incomplete search', async () => {
+  const store = { sourceKinds: async () => new Map() };
+  let lookups = 0;
+  const exists = async () => { lookups++; return false; };
+  await assert.rejects(nextLaws(store, '2024', '5100', [], exists), { message: /lookup limit/, status: 422 });
+  assert.equal(lookups, 40);
+  assert.deepEqual(await nextLaws(store, '2024', '1', [], exists), { year: undefined, numbers: [] });
+});
+
 test('automatic verification flags a finding and accepts only clean or PDF-only pages', () => {
   const checks = [[], [{ kind: 'coverage', detail: 'The annex remains in the PDF.' }], []];
   assert.equal(automaticFinding(['Article 1', '', 'Article 2'], [2], page => checks[page - 1]), undefined);
@@ -149,6 +175,27 @@ test('automatic verification clears exact missing-text false positives and docum
   assert.equal(automaticFinding([page, ''], [], i => findings[i - 1], { publisherPages: [2] }), undefined);
   assert.match(automaticFinding([page, ''], [], i => findings[i - 1]), /Page 2/);
   assert.match(automaticFinding(['Κυρώνεται και αποκτά την ισχύ νόμου.', ''], [], i => findings[i - 1], { publisherPages: [2] }), /Page 1/);
+});
+
+test('automatic verification skips confirmed contents pages and preserves unresolved findings', () => {
+  const findings = [
+    [{ kind: 'text', detail: 'The image lists Article 1 but the page has no draft.' }],
+    [{ kind: 'text', detail: 'The draft text for Article 1 is complete and matches the image content exactly.' }],
+    [{ kind: 'text', detail: "The draft text for Article 2 is missing the introductory heading 'Τίτλος' which appears in the image." }],
+  ];
+  const options = { contentsPages: [1, 3] };
+  const pages = ['', 'Άρθρο 1\nΣκοπός', 'Άρθρο 2\nΤίτλος\nΚείμενο'];
+  const readPage = page => findings[page - 1];
+  assert.equal(automaticFinding(pages, [], readPage, options), undefined);
+  assert.match(automaticFinding(pages, [], readPage), /Page 1 needs source review/);
+  findings[2].push({ kind: 'numbering', detail: 'Paragraph 3 is missing.' });
+  assert.equal(automaticFinding(pages, [], readPage, options), 'Page 3 needs source review. Paragraph 3 is missing.');
+});
+
+test('a reported missing final colon still blocks import when the draft lacks it', () => {
+  const readPage = () => [{ kind: 'text', detail: 'The draft text is missing the final colon (:) that appears at the end of the image text.' }];
+  assert.equal(automaticFinding(['Άρθρο πρώτο\nΤο κείμενο έχει ως εξής:'], [], readPage), undefined);
+  assert.match(automaticFinding(['Άρθρο πρώτο\nΤο κείμενο έχει ως εξής'], [], readPage), /Page 1 needs source review/);
 });
 
 test('automatic review flags an individual law, then stops and resumes the same unfinished law', async t => {

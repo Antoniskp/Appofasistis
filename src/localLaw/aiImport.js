@@ -32,30 +32,38 @@ async function officialGazetteExists(year, number, signal) {
 }
 
 async function nextLaws(store, year, before, queued = [], exists = officialGazetteExists, signal) {
-  const candidates = Array.from({ length: Math.min(Number(before) - 1, 100) }, (_, index) => String(Number(before) - index - 1));
   const years = [year, String(Number(year) - 1)].filter(value => Number(value) >= 1833);
+  if (!years.length) return { year: undefined, numbers: [] };
   const exclusions = new Set(queued.flatMap(batch => batch.numbers.map(number => lawId(number, batch.year))));
-  const kinds = await store.sourceKinds(years.flatMap(value => candidates.map(number => lawId(number, value))));
   const numbers = [];
   let publicationYear;
   let remainingLookups = 40;
-  for (let offset = 0; offset < candidates.length && numbers.length < 10 && remainingLookups; offset += 10) {
-    for (const candidateYear of publicationYear ? [publicationYear] : years) {
-      const missing = candidates.slice(offset, offset + 10).filter(number => {
-        const id = lawId(number, candidateYear);
-        return !exclusions.has(id) && !hasSource(kinds.get(id));
-      }).slice(0, remainingLookups);
-      if (!missing.length) continue;
-      remainingLookups -= missing.length;
-      signal?.throwIfAborted();
-      const confirmed = await Promise.all(missing.map(number => exists(candidateYear, number, signal)));
-      if (confirmed.some(Boolean)) {
-        publicationYear = candidateYear;
-        numbers.push(...missing.filter((_, index) => confirmed[index]).slice(0, 10 - numbers.length));
-        break;
+  for (let latest = Number(before) - 1; latest > 0 && numbers.length < 10 && remainingLookups; latest -= 100) {
+    signal?.throwIfAborted();
+    const candidates = Array.from({ length: Math.min(latest, 100) }, (_, index) => String(latest - index));
+    const kinds = await store.sourceKinds(years.flatMap(value => candidates.map(number => lawId(number, value))));
+    // Modern Greek law numbering continues across publication years. A saved
+    // source identifies its year without another Gazette request for that number.
+    const unsaved = candidates.filter(number => !years.some(value => hasSource(kinds.get(lawId(number, value)))));
+    for (let offset = 0; offset < unsaved.length && numbers.length < 10 && remainingLookups; offset += 10) {
+      for (const candidateYear of publicationYear ? [publicationYear] : years) {
+        const missing = unsaved.slice(offset, offset + 10).filter(number =>
+          !exclusions.has(lawId(number, candidateYear))).slice(0, remainingLookups);
+        if (!missing.length) continue;
+        remainingLookups -= missing.length;
+        signal?.throwIfAborted();
+        const confirmed = await Promise.all(missing.map(number => exists(candidateYear, number, signal)));
+        if (confirmed.some(Boolean)) {
+          publicationYear = candidateYear;
+          numbers.push(...missing.filter((_, index) => confirmed[index]).slice(0, 10 - numbers.length));
+          break;
+        }
+        if (publicationYear) return { year: publicationYear, numbers: numbers.reverse() };
       }
-      if (publicationYear) return { year: publicationYear, numbers: numbers.reverse() };
     }
+  }
+  if (!numbers.length && !remainingLookups) {
+    throw problem('The Gazette search reached its lookup limit before confirming an earlier missing law.', 422);
   }
   return { year: publicationYear, numbers: numbers.reverse() };
 }
@@ -74,23 +82,32 @@ const normalized = text => text.normalize('NFC').replace(/\s+/gu, ' ').trim().to
 
 function verifiedFinding(finding, text, signaturePage) {
   if (finding?.kind !== 'text' || typeof finding.detail !== 'string') return false;
-  const missing = /^(?:The )?draft(?: text)?(?: for Article [^.]+?)? (?:is )?missing (?:the )?(?:phrase|word|sentence|second paragraph of Article \d+ found in the image:)\s*['‘“]([^'’”]+)['’”]/iu.exec(finding.detail);
+  const detail = finding.detail.trim();
+  if (/^The draft text(?: for Article [\d\p{L}]+(?:, Paragraph \d+)?)? is complete and matches the image(?: content)? exactly\.$/iu.test(detail)) return true;
+  const matchingArticle = /^The draft text for Article ([\d\p{L}]+)(?:, Paragraph \d+)? is complete and matches the image(?: content)? exactly\. The image shows the full text of Article \1(?: \(including the continuation at the bottom of the page\))?, while the provided draft text contains the complete article\.$/iu;
+  if (matchingArticle.test(detail)) return true;
+  const missingColon = /^The draft text is missing the final colon \(:\) that appears at the end of the image text\.$/i;
+  if (missingColon.test(detail)) return text.trimEnd().endsWith(':');
+  const missing = /^(?:The )?draft(?: text)?(?: for Article [^.]+?)? (?:is )?missing (?:the )?(?:phrase|word|sentence|introductory heading|second paragraph of Article \d+ found in the image:|paragraph \d+\s*\()\s*['‘“]([^'’”]+)['’”]/iu.exec(detail);
   if (!missing || !/\p{Script=Greek}/u.test(missing[1])) return false;
+  if (/\b(?:and\s+(?:also\s+)?(?:is\s+)?missing|but|however|instead|also)\b/i.test(detail.slice(missing[0].length))) return false;
   const quote = normalized(missing[1]);
   if (signaturePage && /^παραγγέλ{1,2}(?:ομε|ουμε) τη δημοσίευση του παρόντος στην εφημερίδα της κυβερνήσεως/u.test(quote)) return true;
   const literal = quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'u').test(normalized(text));
 }
 
-function automaticFinding(pages, pdfOnlyPages, readPage, { publisherPages = [], signaturePages = [] } = {}) {
-  const pdfOnly = new Set(pdfOnlyPages);
+function automaticFinding(pages, pdfOnlyPages, readPage, { contentsPages = [], publisherPages = [], signaturePages = [] } = {}) {
+  const outsideArticles = new Set([...pdfOnlyPages, ...contentsPages, ...publisherPages]);
   for (const [index, text] of pages.entries()) {
     const page = index + 1;
     const findings = readPage(page);
     if (!Array.isArray(findings)) return `Page ${page} has invalid verification results.`;
-    if (!text && (pdfOnly.has(page) || publisherPages.includes(page))) continue;
-    if (findings.some(finding => !verifiedFinding(finding, text, signaturePages.includes(page)))) {
-      return `Page ${page} has findings that need source review.`;
+    if (!text && outsideArticles.has(page)) continue;
+    const unresolved = findings.findIndex(finding => !verifiedFinding(finding, text, signaturePages.includes(page)));
+    if (unresolved !== -1) {
+      const detail = findings[unresolved]?.detail;
+      return `Page ${page} needs source review.${typeof detail === 'string' ? ' ' + detail : ''}`;
     }
   }
 }

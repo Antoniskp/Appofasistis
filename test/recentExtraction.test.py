@@ -1,6 +1,7 @@
 """Regression guards for reviewed original-Gazette extraction rules."""
 from pathlib import Path
 import importlib.util,tempfile,unittest
+from unittest.mock import Mock, patch
 ROOT=Path(__file__).resolve().parent.parent
 spec=importlib.util.spec_from_file_location('recent_extractor',ROOT/'scripts/extract-recent-laws.py')
 extractor=importlib.util.module_from_spec(spec);spec.loader.exec_module(extractor)
@@ -13,6 +14,16 @@ class LocalGazetteExtraction(unittest.TestCase):
 
  def headings(self,pages,pattern):
   return [(i,match) for i,page in enumerate(pages,1) for match in pattern.finditer(page)]
+
+ def test_identifies_a_gazette_when_the_pdf_uses_latin_m_in_the_law_heading(self):
+  page = Mock()
+  page.extract_text.return_value = ('ΝΟΜΟΣ ΥΠ’ ΑΡΙΘM. 4897\nΚύρωση Συμφωνίας\nΗ ΠΡΟΕΔΡΟΣ\n'
+                                    '25 Φεβρουαρίου 2022 ΤΕΥΧΟΣ ΠΡΩΤΟ Αρ. Φύλλου 35')
+  with tempfile.TemporaryDirectory() as folder, patch.object(self.stage, 'PdfReader', return_value=Mock(pages=[page])):
+   directory = Path(folder)
+   (directory / 'law-4897-2022.pdf').write_bytes(b'%PDF-1.7')
+   result = self.stage.identify_gazette(directory, '2022', '4897')
+   self.assertEqual((result['fek_number'], result['published_at'], result['page_count']), ('35', '2022-02-25', 1))
 
  def test_contents_requires_an_exact_match_with_enacted_articles(self):
   contents='ΠΙΝΑΚΑΣ ΠΕΡΙΕΧΟΜΕΝΩΝ\nΆρθρο 1\nΣκοπός\nΆρθρο 2 Εφαρμογή'

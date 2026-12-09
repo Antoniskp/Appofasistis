@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import logging
+from datetime import date
 from pathlib import Path
 import re
 import sys
@@ -318,22 +319,43 @@ def ratification(entry, title, pages, headings, ordinal=True):
                 }))
 
 
-def prepare(directory, year, number, output=None):
+def read_gazette(directory, year, number):
     pdf = directory / f'law-{number}-{year}.pdf'
-    output = output or pdf.with_suffix('.json')
     reader = PdfReader(pdf)
     first = recent.clean(reader.pages[0].extract_text() or '')
     gazette = re.search(r'\b(\d{1,2})\s+(' + '|'.join(MONTHS) + r')\s+' + year +
                         r'\s+ΤΕΥΧΟΣ\s+ΠΡΩΤΟ\s+Αρ\.\s*Φύλλου\s*(\d+)\b', first)
-    title = re.search(r'ΑΡΙΘΜ?\.?\s*' + number + r'\b(.*?)\n\s*[ΟOΗH] ΠΡΟΕΔΡΟΣ', first, re.S)
+    title = re.search(r'ΑΡΙΘ[ΜM]?\.?\s*' + number + r'\b(.*?)\n\s*[ΟOΗH] ΠΡΟΕΔΡΟΣ', first, re.S)
     if not gazette or not title:
         raise ValueError('The printed law number, date, title, or Gazette issue could not be verified.')
     digest = hashlib.sha256()
     with pdf.open('rb') as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b''):
             digest.update(chunk)
-    entry = dict(number=number, year=year, published_at=f'{year}-{MONTHS.index(gazette[2]) + 1:02d}-{int(gazette[1]):02d}',
+    published = date(int(year), MONTHS.index(gazette[2]) + 1, int(gazette[1]))
+    entry = dict(number=number, year=year, published_at=published.isoformat(),
                  fek_number=gazette[3], pdf_sha256=digest.hexdigest())
+    return reader, entry, ' '.join(title[1].split())
+
+
+def identify_gazette(directory, year, number):
+    reader, entry, _ = read_gazette(directory, year, number)
+    return {**entry, 'page_count': len(reader.pages)}
+
+
+def identify_many(directory, year, numbers):
+    results = []
+    for number in numbers:
+        try:
+            results.append({'number': number, 'proof': identify_gazette(directory, year, number)})
+        except Exception as error:
+            results.append({'number': number, 'error': str(error)})
+    return results
+
+
+def prepare(directory, year, number, output=None):
+    reader, entry, law_title = read_gazette(directory, year, number)
+    output = output or directory / f'law-{number}-{year}.json'
     profile = reviewed_profile(entry)
     page_order = profile.get('page_order', {})
     pdf_only = set()
@@ -347,7 +369,6 @@ def prepare(directory, year, number, output=None):
         pages[0] = recent.without_masthead(pages[0], entry['fek_number'])
     ordinals = [(page, match) for page, text in enumerate(pages, 1) for match in recent.ORDINAL_HEADING.finditer(text)]
     numbers = [(page, match) for page, text in enumerate(pages, 1) for match in recent.HEADING.finditer(text)]
-    law_title = ' '.join(title[1].split())
     contents_pages = []
     if 'ratification' in profile:
         review = profile['ratification']
@@ -399,8 +420,14 @@ def prepare(directory, year, number, output=None):
 if __name__ == '__main__':
     logging.getLogger('pypdf').setLevel(logging.ERROR)
     try:
-        evidence = prepare(Path(sys.argv[1]), sys.argv[2], sys.argv[3], Path(sys.argv[4]) if len(sys.argv) > 4 else None)
-        if len(sys.argv) > 4:
-            print(json.dumps(evidence))
+        directory, year, number = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+        if sys.argv[4:] == ['--identify']:
+            print(json.dumps(identify_gazette(directory, year, number)))
+        elif sys.argv[4:] == ['--identify-many']:
+            print(json.dumps(identify_many(directory, year, number.split(','))))
+        else:
+            evidence = prepare(directory, year, number, Path(sys.argv[4]) if len(sys.argv) > 4 else None)
+            if len(sys.argv) > 4:
+                print(json.dumps(evidence))
     except Exception as error:
         sys.exit(str(error))

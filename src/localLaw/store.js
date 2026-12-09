@@ -163,7 +163,25 @@ class LawStore {
     });
   }
 
-  async saveGraphs(graphs, textKind = 'parliament_metadata', { requireMissingSource = false, release, verifyLinks = false } = {}) {
+  async saveAttachments(tx, id, attachments = [], preserveExisting = false) {
+    for (const { local_file: localFile, ...attachment } of attachments) {
+      const sourceId = hash(id + '\0' + attachment.url);
+      let filename = localFile ?? null;
+      if (preserveExisting && filename) {
+        const found = await tx.run('MATCH (s:LegalEntity:Source {namespace:$ns,id:$sourceId}) RETURN s.local_file AS filename', { sourceId });
+        const saved = found.records[0]?.get('filename');
+        if (saved && /^[a-f0-9]{64}\.pdf$/.test(saved) && fs.existsSync(path.join(this.dataDirectory, 'files', saved))) filename = saved;
+      }
+      await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id})
+        MERGE (s:LegalEntity {namespace:$ns,id:$sourceId}) SET s:Source,s.url=$url,
+        s.payload=CASE WHEN $preserveExisting THEN coalesce(s.payload,$payload) ELSE $payload END,
+        s.local_file=coalesce($localFile,s.local_file)
+        MERGE (d)-[:HAS_SOURCE]->(s)`, { id, sourceId, url: attachment.url, payload: JSON.stringify(attachment),
+        localFile: filename, preserveExisting });
+    }
+  }
+
+  async saveGraphs(graphs, textKind = 'parliament_metadata', { requireMissingSource = false, preserveExisting = false, release, verifyLinks = false } = {}) {
     return this.write(async tx => {
       let created = 0;
       let updated = 0;
@@ -191,6 +209,10 @@ class LawStore {
         if (hasSource && requireMissingSource) throw fail(`LawDB already has a source for ${id}. Review the contribution as a correction.`, 409);
         if (release && hasSource && existing.release_owner !== releaseKey) {
           skipped++;
+          continue;
+        }
+        if (preserveExisting && wasImported) {
+          await this.saveAttachments(tx, id, graph.attachments, true);
           continue;
         }
         const keepSource = hasSource && sourceKind === 'parliament_metadata';
@@ -253,13 +275,7 @@ class LawStore {
             MERGE (v:LegalEntity {namespace:$ns,id:$versionId}) ON CREATE SET v:TextVersion,v.payload=$payload,v.created_at=$now
             MERGE (d)-[:HAS_TEXT_VERSION]->(v)`, { id, versionId: 'text-version:' + hash(id + snapshot), payload: snapshot, now });
         }
-        for (const { local_file: localFile, ...attachment } of graph.attachments || []) {
-          const sourceId = hash(id + '\0' + attachment.url);
-          await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id})
-            MERGE (s:LegalEntity {namespace:$ns,id:$sourceId}) SET s:Source,s.url=$url,s.payload=$payload
-            SET s.local_file=coalesce($localFile,s.local_file)
-            MERGE (d)-[:HAS_SOURCE]->(s)`, { id, sourceId, url: attachment.url, payload: JSON.stringify(attachment), localFile: localFile ?? null });
-        }
+        await this.saveAttachments(tx, id, graph.attachments);
         await this.indexDocument(tx, id);
         if (wasImported) updated++; else created++;
       }

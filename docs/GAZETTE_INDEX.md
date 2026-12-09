@@ -31,6 +31,11 @@ and sources from Neo4j. Citation placeholders are excluded. The visible index
 refreshes with status polling. The saved count for each verified inventory includes
 only its issues. Saved PDFs outside the inventory still appear in the index.
 
+Local AI verifies the issue from the PDF masthead and saves the PDF before
+reviewing articles. The issue can be opened from the index while its law text
+awaits review. Run `node scripts/archive-ai-gazettes.js` to register previously
+downloaded PDFs across the local cache, or pass a year to limit the recovery.
+
 ## Official inventories
 
 `config/gazette-catalogue.json` provides explicit issue numbers and verification

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { atomicWrite } = require('./releases');
 const { hasSource, importReviewedBatch, lawId } = require('./aiImport');
+const { archiveGazettePdf } = require('./aiGazetteArchive');
 const { prepareGazette } = require('../../scripts/prepare-law-gazette');
 
 async function reviewLaw({ output, batch, number, signal }) {
@@ -34,7 +35,8 @@ async function processLaw({ output, batch, number, signal, store }) {
   signal.throwIfAborted();
   fs.mkdirSync(batch.directory, { recursive: true });
   const log = line => fs.appendFileSync(batch.log, line + '\n');
-  const sourceProof = await prepareGazette({ output, year: batch.year, number, verify: true, log, signal });
+  const sourceProof = await prepareGazette({ output, year: batch.year, number, verify: true, log, signal,
+    onPdfReady: (filename, identity) => archiveGazettePdf(store, filename, identity) });
   await reviewLaw({ output, batch, number, signal });
   signal.throwIfAborted();
   const saved = await importReviewedBatch({ output, batch, store, numbers: [number], sourceProof, signal });
@@ -120,6 +122,7 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
 
   return {
     get active() { return Boolean(task); },
+    get current() { return state.current; },
     flagsFor(key) { return Object.values(state.flags).filter(flag => flag.batchKey === key); },
     clearFlags(ids) {
       if (!ids.some(id => state.flags[id])) return;

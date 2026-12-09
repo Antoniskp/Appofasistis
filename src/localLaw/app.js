@@ -73,9 +73,10 @@ async function readBody(req) {
 }
 
 function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: false, connected: false }), importer = importParliamentLaws } = {}) {
-  const store = new LawStore({ ...graphSettings(), ...storeOptions });
+  const settings = { ...graphSettings(), ...storeOptions };
+  const store = new LawStore(settings);
   const releases = createReleaseSync(store);
-  const aiReview = createAiReviewHandler({ basePath: aiPath, store });
+  const aiReview = createAiReviewHandler({ basePath: aiPath, store, archiveSettings: settings });
   const dataDir = store.dataDirectory;
   const gazetteCatalogue = createGazetteCatalogue(dataDir);
   let closed = false;

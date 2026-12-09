@@ -15,7 +15,29 @@ const readSource = async filename => {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
 };
 
-async function prepareGazette({ output, year, number, verify = false, log = console.log, signal }) {
+async function runStage(directory, year, number, target, signal) {
+  const python = process.env.LAWDB_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const pythonPath = [path.join(root, '.runtime', 'law-ai', 'python'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
+  const env = { ...process.env, PYTHONPATH: pythonPath, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf8' };
+  try {
+    const { stdout } = await run(python, [path.join(__dirname, 'stage-official-law.py'), directory, year, number, target],
+      { env, windowsHide: true, timeout: 180_000, encoding: 'utf8', signal });
+    return JSON.parse(stdout.trim().split(/\r?\n/).at(-1));
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw new Error(error.stderr?.trim().split(/\r?\n/).at(-1) || error.message, { cause: error });
+  }
+}
+
+function identifyGazette(directory, year, number, signal) {
+  return runStage(directory, year, number, '--identify', signal);
+}
+
+function identifyGazettes(directory, year, numbers) {
+  return runStage(directory, year, numbers.join(','), '--identify-many');
+}
+
+async function prepareGazette({ output, year, number, verify = false, log = console.log, signal, onPdfReady }) {
   const name = `law-${number}-${year}`;
   const directory = path.join(output, `laws-${year}`);
   const base = path.join(directory, name);
@@ -28,17 +50,22 @@ async function prepareGazette({ output, year, number, verify = false, log = cons
     await downloadOfficialGazette(year, number, base + '.pdf', (received, total) =>
       log(`${name}: downloaded ${Math.round(received / total * 100)}% of the official Gazette.`), signal);
   }
+  if (onPdfReady) {
+    try {
+      const identity = await identifyGazette(directory, year, number, signal);
+      await onPdfReady(base + '.pdf', identity);
+    } catch (error) {
+      signal?.throwIfAborted();
+      log(`${name}: PDF archive needs attention. ${error.message}`);
+    }
+    signal?.throwIfAborted();
+  }
   const filename = base + '.json';
   const prior = await readSource(filename);
   if (prior && !verify) return;
   const temporary = filename + '.' + randomUUID() + '.tmp';
-  const python = process.env.LAWDB_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-  const pythonPath = [path.join(root, '.runtime', 'law-ai', 'python'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
-  const env = { ...process.env, PYTHONPATH: pythonPath, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf8' };
   try {
-    const { stdout } = await run(python, [path.join(__dirname, 'stage-official-law.py'), directory, year, number, temporary],
-      { env, windowsHide: true, timeout: 180_000, encoding: 'utf8', signal });
-    const evidence = JSON.parse(stdout.trim().split(/\r?\n/).at(-1));
+    const evidence = await runStage(directory, year, number, temporary, signal);
     signal?.throwIfAborted();
     const extracted = await readSource(temporary);
     if (!extracted || !extracted.sections.length) throw new Error('No articles were extracted from the Gazette.');
@@ -63,12 +90,9 @@ async function prepareGazette({ output, year, number, verify = false, log = cons
       log(`${name}: corrected draft metadata from the Gazette masthead.`);
     }
     return { hash: sha256(await fs.readFile(filename)), ...evidence };
-  } catch (error) {
-    signal?.throwIfAborted();
-    throw new Error(error.stderr?.trim().split(/\r?\n/).at(-1) || error.message, { cause: error });
   } finally {
     await fs.rm(temporary, { force: true });
   }
 }
 
-module.exports = { prepareGazette };
+module.exports = { identifyGazette, identifyGazettes, prepareGazette };

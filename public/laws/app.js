@@ -1,7 +1,8 @@
 'use strict';
 
 const $ = selector => document.querySelector(selector);
-if (['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
+const isLocal = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+if (isLocal) {
   for (const entry of document.querySelectorAll('[data-local-ai]')) entry.hidden = false;
 }
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -190,6 +191,7 @@ function switchView(view, updateUrl = true) {
     $('#page-title').textContent = 'Ευρετήριο ΦΕΚ & πρόοδος';
     $('#page-description').textContent = 'Τι έχουμε, τι λείπει και πώς διαβάζεται η αρίθμηση — ανά έτος και τεύχος.';
     renderGazettes();
+    void loadGazetteReview();
   }
   if (view === 'picks') {
     $('#page-title').textContent = 'Επιλογές για διάβασμα';
@@ -213,6 +215,51 @@ const missingGazetteCount = value => value === 1 ? 'Απομένει 1 φύλλ�
 function loadGazettes() {
   state.gazetteRequest ||= api('gazettes').then(renderGazetteIndex).finally(() => { state.gazetteRequest = null; });
   return state.gazetteRequest;
+}
+
+function renderGazetteReview(review) {
+  $('#gazette-ai-review').hidden = !review;
+  if (!review) return;
+  const { year, number: law, checked, total, downloadPercent } = review;
+  const percent = total ? Math.min(checked / total * 100, 100) : downloadPercent;
+  const label = percent === undefined ? '' : ' · ' + percent.toLocaleString('el-GR', { maximumFractionDigits: 1 }) + '%';
+  const message = law ? 'Ν. ' + law + '/' + year + ' · ' + (total
+    ? number(checked) + ' από ' + number(total) + ' σελίδες ελέγχθηκαν'
+    : downloadPercent === undefined ? 'Προετοιμασία του ΦΕΚ…' : 'Λήψη του επίσημου ΦΕΚ') + label : 'Προετοιμασία ελέγχου…';
+  const status = $('#gazette-ai-review-status');
+  if (status.textContent !== message) status.textContent = message;
+  const bar = $('#gazette-ai-review-bar');
+  if (percent === undefined) bar.removeAttribute('value');
+  else bar.value = percent;
+}
+
+async function readGazetteReview() {
+  if (!state.gazetteReviewLegacy) {
+    const response = await fetch('/laws/ai/api/progress');
+    if (response.status !== 404) return response.ok ? (await response.json()).progress : null;
+    state.gazetteReviewLegacy = true;
+  }
+  // The running app serves updated page assets before its API is restarted.
+  const response = await fetch('/laws/ai/api/state');
+  if (!response.ok) return null;
+  const { automation, batch } = await response.json();
+  const current = automation?.current;
+  const automatic = ['running', 'stopping'].includes(automation?.status);
+  if (!automatic && batch?.status !== 'running') return null;
+  if (!batch || (automatic && !current && !automation.legacyBusy)) return {};
+  const law = batch.laws.find(item => item.number === (current?.number || batch.activeLaw));
+  if (!law) return {};
+  if (batch.activeLaw === law.number && !batch.preparing) return law;
+  return { year: law.year, number: law.number, downloadPercent: batch.activeLaw === law.number ? batch.downloadPercent : undefined };
+}
+
+function loadGazetteReview() {
+  if (!isLocal) return;
+  state.gazetteReviewRequest ||= readGazetteReview()
+    .then(renderGazetteReview)
+    .catch(() => renderGazetteReview(null))
+    .finally(() => { state.gazetteReviewRequest = null; });
+  return state.gazetteReviewRequest;
 }
 
 function renderGazetteIndex(result) {
@@ -381,6 +428,7 @@ state.loadingDoc = 0;
 
 function sourcePublicationNote(doc) {
   if (doc.historical) return '<div class="source-note publication-note"><strong>Ιστορικό τεκμήριο · ' + esc(doc.publication_label) + '</strong><br>' + esc(doc.transcription_note) + (doc.source_edition_note ? '<br>' + esc(doc.source_edition_note) : '') + ' ' + sourceLink(doc.source_url, 'Πρωτότυπο PDF ↗') + '</div>';
+  if (doc.type === 'fek' && doc.text_kind === 'archival_scan') return '<div class="source-note publication-note"><strong>Δημοσίευση · ' + esc(doc.publication_label) + '</strong><br>' + sourceLink(doc.source_url, 'Εθνικό Τυπογραφείο ↗') + '</div>';
   const aiAssisted = doc.text_provenance === 'ai_assisted_official_gazette_transcription';
   if (aiAssisted || doc.text_provenance === 'official_gazette_transcription' || doc.text_provenance === 'eu_official_journal') {
     const origin = doc.text_provenance === 'eu_official_journal' ? 'Επίσημη Εφημερίδα της Ευρωπαϊκής Ένωσης' : 'Αρχική δημοσίευση · ' + doc.publication_label;
@@ -654,7 +702,7 @@ function renderArticleText(data) {
 
 function provisionCountLabel(doc, units) {
   const count = units.filter(unit => !unit.parent_id && (doc.primary_unit_type !== 'paragraph' || unit.unit_type === 'paragraph')).length;
-  if (doc.text_kind === 'archival_scan') return 'Σάρωση · χωρίς ελεγμένη μεταγραφή';
+  if (doc.text_kind === 'archival_scan') return doc.historical ? 'Σάρωση · χωρίς ελεγμένη μεταγραφή' : 'Πρωτότυπο PDF';
   if (doc.incorporated_code_article_count) return doc.original_provision_count + ' κυρωτικά άρθρα · ' + doc.incorporated_code_article_count + ' ' + (doc.incorporated_scope_count_label || (doc.incorporated_agreement ? 'άρθρα Συμφωνίας' : 'άρθρα Κώδικα'));
   if (doc.primary_unit_type === 'paragraph') return count + ' ελεγμένες παράγραφοι' + (doc.original_provision_count ? ' από ' + doc.original_provision_count : '') + (doc.text_coverage === 'excerpt' ? ' · απόσπασμα' : '');
   return count + (doc.text_coverage === 'excerpt' ? (count === 1 ? ' ενότητα αποσπάσματος' : ' ενότητες αποσπάσματος') : ' άρθρα / ενότητες');
@@ -743,7 +791,10 @@ function renderReader() {
     body.innerHTML = renderGuide(doc) + sourcePublicationNote(doc) + renderStarterTopics(doc) + '<div class="reader-actions"><button class="button primary" data-tab="text">' + (doc.text_kind === 'archival_scan' ? 'Δες το πρωτότυπο PDF' : doc.text_coverage === 'excerpt' ? 'Διάβασε το απόσπασμα' : 'Διάβασε το κείμενο') + ' →</button><button class="button secondary" data-tab="notes">Πρόσθεσε σημειώσεις</button></div>' + (guide?.related?.length ? '<h3>Διάβασε μαζί</h3><p class="muted">Σχετικές δημοσιεύσεις της συλλογής· δεν αποτελούν πλήρες ιστορικό αλλαγών.</p>' + guide.related.map(id => '<p><button class="text-link" data-doc="' + esc(id) + '">' + esc(state.guides[id]?.short_title || id) + '</button></p>').join('') : '') + '<h3>Πρωτότυπο & πηγές</h3><p>' + sourceLink(doc.source_url) + '</p>' + data.attachments.map(attachment => '<div class="attachment-row"><div>' + sourceLink(attachment.url, attachment.file_type || attachment.title || 'Έγγραφο πηγής') + (attachment.local_file ? '<br><a href="/api/laws/files/' + attachment.id + '" target="_blank" rel="noopener">Άνοιγμα αποθηκευμένου PDF ↗</a>' : '') + '</div><button class="button secondary small" data-download="' + attachment.id + '" ' + (attachment.local_file ? 'disabled' : '') + '>' + (attachment.local_file ? 'Αποθηκευμένο ✓' : 'Αποθήκευση PDF ↓') + '</button></div>').join('') + (data.annotation.summary ? '<h3>Η προσωπική σου περίληψη</h3><p class="text-unit">' + esc(data.annotation.summary) + '</p>' : '') + data.annotation.tags.map(tag => '<span class="tag">' + esc(tag) + '</span>').join('') + '<details class="import-details"><summary>Στοιχεία αποθήκευσης</summary><p class="muted">Πρώτη εισαγωγή: ' + date(doc.imported_at) + '<br>Τελευταία αποθήκευση: ' + date(doc.updated_at) + '</p></details>';
   } else if (state.tab === 'text') {
     if (doc.text_kind === 'archival_scan') {
-      body.innerHTML = sourcePublicationNote(doc) + '<div class="archive-reader"><h3>Το πρωτότυπο, όπως διασώζεται</h3><p>Η σάρωση έχει αποθηκευτεί ολόκληρη. Δεν έχει προστεθεί ελεγμένη μεταγραφή. Διάβασε το κείμενο στις σελίδες του πρωτοτύπου.</p>' + data.attachments.filter(a => a.local_file).map(a => '<a class="button primary" href="/api/laws/files/' + esc(a.id) + '" target="_blank" rel="noopener">Άνοιξε το αποθηκευμένο PDF ↗</a>').join('') + '<p>' + sourceLink(doc.source_url, 'Άνοιγμα στην επίσημη πηγή ↗') + '</p></div>';
+      const archiveIntro = doc.historical
+        ? '<h3>Το πρωτότυπο, όπως διασώζεται</h3><p>Η σάρωση έχει αποθηκευτεί ολόκληρη. Δεν έχει προστεθεί ελεγμένη μεταγραφή. Διάβασε το κείμενο στις σελίδες του πρωτοτύπου.</p>'
+        : '<h3>Το πρωτότυπο ΦΕΚ</h3>';
+      body.innerHTML = sourcePublicationNote(doc) + '<div class="archive-reader">' + archiveIntro + data.attachments.filter(a => a.local_file).map(a => '<a class="button primary" href="/api/laws/files/' + esc(a.id) + '" target="_blank" rel="noopener">Άνοιξε το αποθηκευμένο PDF ↗</a>').join('') + '<p>' + sourceLink(doc.source_url, 'Άνοιγμα στην επίσημη πηγή ↗') + '</p></div>';
     } else body.innerHTML = sourcePublicationNote(doc) + renderArticleText(data) + (data.sourceText ? '<details><summary>' + (doc.text_coverage === 'excerpt' ? 'Αποθηκευμένο απόσπασμα' : doc.text_coverage === 'complete_greek_transcription' ? 'Μεταγραφή ελληνικού κειμένου' : doc.incorporated_code_article_count ? 'Αποθηκευμένο κείμενο κυρωτικού νόμου' : 'Πλήρες αποθηκευμένο κείμενο πηγής') + '</summary><p class="text-unit">' + esc(data.sourceText) + '</p></details><br>' : '') + (doc.historical ? '' : '<button class="button secondary" data-add-text>Προσθήκη / ενημέρωση κειμένου</button>');
   } else if (state.tab === 'links') {
     const relations = { mentions: 'Αναφορά', amends: 'Πιθανή τροποποίηση', repeals: 'Πιθανή κατάργηση', replaces: 'Πιθανή αντικατάσταση', applies: 'Πιθανή εφαρμογή' };
@@ -1185,6 +1236,7 @@ async function init() {
   else if (location.hash.startsWith('#law=')) await openReaderRoute(location.hash);
   else switchView(['sources', 'library', 'gazettes', 'picks', 'justice', 'jobs', 'settings'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'sources', false);
   setInterval(async () => {
+    if (!$('#gazettes-view').hidden) void loadGazetteReview();
     try { await Promise.all([refreshStatus(), loadJobs()]); }
     catch { notice('Η τοπική υπηρεσία δεν απαντά. Έλεγξε ότι το παράθυρο του Appofasistis παραμένει ανοιχτό.', true); }
   }, 3500);

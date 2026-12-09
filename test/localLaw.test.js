@@ -11,6 +11,8 @@ const { once } = require('node:events');
 const { LawStore, fold } = require('../src/localLaw/store');
 const { graphSettings } = require('../src/localLaw/runtime');
 const { createLawApp, officialPdfUrl } = require('../src/localLaw/app');
+const { archiveGazettePdf } = require('../src/localLaw/aiGazetteArchive');
+const { sha256 } = require('../src/localLaw/releases');
 const { buildGreekLawDocument } = require('../src/legal/document');
 const { exportYear } = require('../scripts/publish-law-release');
 const graphTest = process.env.NEO4J_TESTS === 'true' ? test : test.skip;
@@ -262,6 +264,38 @@ test('PDF downloads restrict redirects to official HTTPS sources', () => {
   assert.throws(() => officialPdfUrl('https://api.et.gr/elsewhere.pdf'));
   for (const url of ['http://www.hellenicparliament.gr/law.pdf', 'https://127.0.0.1/law.pdf', 'https://hellenicparliament.gr.evil.example/law.pdf', 'https://www.hellenicparliament.gr:444/law.pdf']) assert.throws(() => officialPdfUrl(url));
 });
+
+graphTest('verified Gazette PDFs count before law review and preserve existing text', async () => withStore(async store => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-archive-'));
+  store.dataDirectory = directory;
+  try {
+    const pdf = Buffer.from('%PDF-1.7\nFixture for the verified archive write.');
+    const file = path.join(directory, 'law-4683-2020.pdf');
+    fs.writeFileSync(file, pdf);
+    const proof = { year: '2020', fek_number: '83', published_at: '2020-04-10', page_count: 28, pdf_sha256: sha256(pdf) };
+    const inventory = [{ year: 2020, series: 'Α', seriesCode: 1, issues: [83, 84] }];
+    await assert.rejects(archiveGazettePdf(store, file, { ...proof, pdf_sha256: '0'.repeat(64) }), /changed after verification/);
+    const id = await archiveGazettePdf(store, file, proof);
+    const archived = await store.get(id);
+    assert.equal(archived.document.text_kind, 'archival_scan');
+    assert.deepEqual(archived.units, []);
+    assert.equal(archived.attachments[0].local_file, proof.pdf_sha256 + '.pdf');
+    const index = await store.gazetteIndex(inventory);
+    assert.deepEqual(index.summary, { saved: 1, registered: 1, catalogued: 2, withText: 0, complete: 0 });
+    assert.equal(index.years[0].percent, 50);
+
+    await store.saveGraphs([{ document: { ...archived.document, title: 'Reviewed issue', source_text: 'Reviewed text' },
+      units: [{ id: id + ':article:1', position: 1, text: 'Reviewed text' }] }], 'source_text');
+    await archiveGazettePdf(store, file, proof);
+    const reviewed = await store.get(id);
+    assert.equal(reviewed.document.title, 'Reviewed issue');
+    assert.equal(reviewed.sourceText, 'Reviewed text');
+    assert.equal(reviewed.units.length, 1);
+    assert.equal((await store.gazetteIndex(inventory)).summary.saved, 1);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}));
 
 
 graphTest('article and paragraph placeholders resolve after later imports and refreshes without changing the source', async () => withStore(async store => {

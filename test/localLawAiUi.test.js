@@ -11,6 +11,7 @@ const { automaticFinding, nextLaws } = require('../src/localLaw/aiImport');
 const { createAutomation } = require('../src/localLaw/aiAutomation');
 const { redirectToLawApp } = require('../scripts/start-law-ai-ui');
 const { downloadOfficialGazette } = require('../scripts/download-official-gazette');
+const { model } = require('../scripts/review-laws-local');
 
 test('Local AI lists live findings before the worker writes the final report', t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-'));
@@ -60,6 +61,58 @@ test('a partial batch reports individual preparation errors and a retry reports 
   fs.appendFileSync(batch.log, 'law-5064-2023: downloaded 26% of the official Gazette.\n');
   const downloading = reviewState(output, { ...batch, active: true, logStart: Buffer.byteLength(previous) });
   assert.equal(downloading.downloadPercent, 26);
+});
+
+test('the Gazette progress endpoint reports active review checkpoints without querying Ollama or LawDB', { timeout: 5000 }, async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-progress-'));
+  const currentLawStarted = Promise.withResolvers();
+  const continueLaw = Promise.withResolvers();
+  const store = { sourceKinds() { currentLawStarted.resolve(); return continueLaw.promise; } };
+  const fetchOllama = t.mock.method(globalThis, 'fetch', async () => Response.json({ models: [{ name: model }] }));
+  const handler = createAiReviewHandler({ output, store, basePath: '/laws/ai' });
+  t.after(async () => {
+    const stopped = handler.close();
+    continueLaw.resolve(new Map());
+    await stopped;
+    fs.rmSync(output, { recursive: true, force: true });
+  });
+  const batch = batchFromKey(output, '2020-4712-4712');
+  const cache = path.join(batch.directory, '4712', 'pages', 'a'.repeat(64));
+  fs.mkdirSync(cache, { recursive: true });
+  fs.writeFileSync(batch.log, 'law-4712-2020: reviewing Gazette pages.\r\n');
+  fs.writeFileSync(path.join(cache, '3.json'), '[]');
+
+  async function request(url, input) {
+    const req = Readable.from(input ? [Buffer.from(JSON.stringify(input))] : []);
+    Object.assign(req, { url: '/laws/ai/api/' + url, method: input ? 'POST' : 'GET',
+      headers: { host: 'localhost:3001', 'x-local-request': '1', 'content-type': 'application/json' } });
+    const response = { writeHead(status) { this.status = status; }, end(body) { this.body = JSON.parse(body); } };
+    await handler(req, response);
+    return response;
+  }
+  const progress = async () => {
+    const response = await request('progress');
+    assert.equal(response.status, 200);
+    return response.body.progress;
+  };
+  assert.equal(await progress(), null);
+  assert.equal((await request('automation/start', { key: batch.key })).status, 202);
+  await currentLawStarted.promise;
+  const law = { year: '2020', number: '4712' };
+  assert.deepEqual(await progress(), { ...law, checked: 0, total: 0 });
+
+  fs.appendFileSync(batch.log, 'law-4712-2020: downloaded 26% of the official Gazette.\r\n');
+  assert.deepEqual(await progress(), { ...law, checked: 0, total: 0, downloadPercent: 26 });
+  fs.appendFileSync(batch.log, 'law-4712-2020: staged 5 articles across a 4-page original.\r\nlaw-4712-2020: reviewing Gazette pages.\r\n');
+  assert.deepEqual(await progress(), { ...law, checked: 1, total: 4 });
+  fs.writeFileSync(path.join(cache, '4.json'), '[]');
+  assert.deepEqual(await progress(), { ...law, checked: 2, total: 4 });
+  assert.equal(fetchOllama.mock.callCount(), 2);
+
+  const stopped = handler.close();
+  continueLaw.resolve(new Map());
+  await stopped;
+  assert.equal(await progress(), null);
 });
 
 test('a large Gazette is saved only after all official byte ranges arrive', async t => {

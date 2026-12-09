@@ -160,7 +160,7 @@ function reviewState(output, batch) {
     }) };
 }
 
-function launchBatch(output, batch, automatic, numbers = batch.numbers) {
+function launchBatch({ output, batch, automatic, numbers = batch.numbers, archiveSettings }) {
   if (batches(output).some(item => item.active)) throw error(409, 'A batch is already running.');
   if (!automatic) {
     for (const number of numbers) {
@@ -172,11 +172,13 @@ function launchBatch(output, batch, automatic, numbers = batch.numbers) {
   const stdout = fs.openSync(batch.log, 'a');
   const stderr = fs.openSync(batch.errors, 'w');
   const logStart = fs.fstatSync(stdout).size;
-  const args = automatic ? ['continue-law-review.js', batch.year, ...numbers] :
-    ['review-laws-local.js', `--year=${batch.year}`, `--only=${numbers.join(',')}`];
+  const args = automatic || archiveSettings
+    ? ['continue-law-review.js', batch.year, ...numbers, `--output=${output}`]
+    : ['review-laws-local.js', `--year=${batch.year}`, `--only=${numbers.join(',')}`, `--output=${output}`];
+  const env = archiveSettings && { ...process.env, APPOFASISTIS_GAZETTE_ARCHIVE_DB: JSON.stringify(archiveSettings) };
   try {
     const child = spawn(process.execPath, [path.join(root, 'scripts', args[0]), ...args.slice(1)],
-      { cwd: root, windowsHide: true, detached: true, stdio: ['ignore', stdout, stderr] });
+      { cwd: root, env, windowsHide: true, detached: true, stdio: ['ignore', stdout, stderr] });
     child.on('error', issue => fs.appendFileSync(batch.errors, issue.message + '\n'));
     atomicWrite(batch.run, JSON.stringify({ pid: child.pid, numbers: batch.numbers, automatic, logStart }));
     child.unref();
@@ -229,7 +231,7 @@ async function chat(messages) {
   return { content: result.message.content };
 }
 
-function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store } = {}) {
+function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store, archiveSettings } = {}) {
   let importing = false;
   let continuing = false;
   const getBatch = key => batches(output).find(batch => batch.key === key);
@@ -250,6 +252,19 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
       return getBatch(key) || batchFromKey(output, key, numbers);
     },
   });
+
+  function liveProgress() {
+    const current = auto?.current;
+    const batch = current ? getBatch(current.batchKey) : batches(output).find(item => item.active);
+    if (!batch) return auto?.active ? {} : null;
+    const review = reviewState(output, { ...batch, active: true });
+    const law = review.laws.find(item => item.number === (current?.number || review.activeLaw));
+    if (!law) return {};
+    const preparing = review.activeLaw !== law.number || review.preparing;
+    return { year: law.year, number: law.number, checked: preparing ? 0 : law.checked,
+      total: preparing ? 0 : law.total, downloadPercent: preparing && review.activeLaw === law.number ? review.downloadPercent : undefined };
+  }
+
   const handle = async (req, res) => {
     try {
       const host = new URL(`http://${req.headers.host}`).hostname;
@@ -265,6 +280,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
       if (req.method === 'GET' && Object.hasOwn(types, pathname)) {
         const [file, type] = types[pathname];
         sendFile(res, path.join(assets, file), `${type}; charset=utf-8`);
+      } else if (req.method === 'GET' && pathname === '/api/progress') {
+        json(res, 200, { progress: liveProgress() });
       } else if (req.method === 'GET' && pathname === '/api/state') {
         const catalog = batches(output);
         const legacyBusy = catalog.some(batch => batch.active);
@@ -333,7 +350,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         const remaining = existing ? reviewState(output, existing).laws.filter(law =>
           !law.total || law.checked !== law.total || !law.report).map(law => law.number) : batch.numbers;
         if (!remaining.length) throw error(409, 'This batch has completed its page checks.');
-        launchBatch(output, batch, existing?.automatic === true, remaining);
+        launchBatch({ output, batch, automatic: existing?.automatic === true, numbers: remaining, archiveSettings });
         json(res, 202, { key: batch.key });
       } else if (req.method === 'POST' && pathname === '/api/continue') {
         const input = await body(req);
@@ -347,7 +364,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
           const { year, numbers } = await nextLaws(store, current.year, current.first, catalog);
           if (!numbers.length) throw error(404, 'No earlier missing laws could be confirmed in the official Gazette search.');
           const batch = batchFromKey(output, `${year}-${numbers[0]}-${numbers.at(-1)}`, numbers);
-          launchBatch(output, batch, true);
+          launchBatch({ output, batch, automatic: true, archiveSettings });
           json(res, 202, { key: batch.key, numbers });
         } finally { continuing = false; }
       } else if (req.method === 'POST' && pathname === '/api/import') {

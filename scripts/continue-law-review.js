@@ -17,10 +17,17 @@ async function main() {
   const archiveSettings = process.env.APPOFASISTIS_GAZETTE_ARCHIVE_DB;
   delete process.env.APPOFASISTIS_GAZETTE_ARCHIVE_DB;
   const store = archiveSettings && new LawStore({ ...JSON.parse(archiveSettings), recoverInterruptedJobs: false });
-  const onPdfReady = store ? (filename, proof) => archiveGazettePdf(store, filename, proof) : undefined;
   const ready = [];
   try {
-    if (store) await store.ready;
+    let onPdfReady;
+    if (store) {
+      try {
+        await store.ready;
+        onPdfReady = (filename, proof) => archiveGazettePdf(store, filename, proof);
+      } catch (issue) {
+        console.error('PDF archive needs attention. ' + issue.message);
+      }
+    }
     for (const number of numbers) {
       try {
         await prepareGazette({ output, year, number, onPdfReady });

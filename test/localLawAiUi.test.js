@@ -251,6 +251,29 @@ test('a reported missing final colon still blocks import when the draft lacks it
   assert.match(automaticFinding(['Άρθρο πρώτο\nΤο κείμενο έχει ως εξής'], [], readPage), /Page 1 needs source review/);
 });
 
+test('a missing-phrase finding is checked against the named article on the same page', () => {
+  const phrase = 'και τη χορήγηση των παροχών';
+  const sections = [
+    { number: '1', label: 'Άρθρο 1', text: phrase, source_pages: [1] },
+    { number: '2', label: 'Άρθρο 2', text: `Κείμενο για ${phrase}`, source_pages: [2] },
+  ];
+  const finding = { kind: 'text', detail: `The draft text for Article 2 is missing the final phrase "${phrase}".` };
+  assert.match(automaticFinding([phrase, phrase], [], page => page === 1 ? [finding] : [], { sections }), /Page 1/);
+  assert.equal(automaticFinding([phrase, phrase], [], page => page === 2 ? [finding] : [], { sections }), undefined);
+  finding.detail += ' Paragraph 3 is missing.';
+  assert.match(automaticFinding([phrase, phrase], [], page => page === 2 ? [finding] : [], { sections }), /Page 2/);
+});
+
+test('a claimed missing publication order clears only when the Gazette confirms the exact sentence on that page', () => {
+  const order = 'Παραγγέλλομε τη δημοσίευση του παρόντος στην Εφημερίδα της Κυβερνήσεως και την εκτέλεσή του ως νόμου του Κράτους.';
+  const missing = quote => () => [{ kind: 'text', detail: `The draft text is missing the second paragraph of Article 2, which states: '${quote}'` }];
+  const options = { publicationOrders: { 1: order.replace('Εφημερίδα της', 'Εφημερίδα\nτης') } };
+  assert.equal(automaticFinding(['Άρθρο 2'], [], missing(order), options), undefined);
+  assert.equal(automaticFinding(['Άρθρο 2'], [], missing(order.replace('Παραγγέλλομε τη δημοσίευση', 'Παραγγέλλουμε τη δημοσίευσή')), options), undefined);
+  assert.match(automaticFinding(['Άρθρο 2'], [], missing(order)), /Page 1/);
+  assert.match(automaticFinding(['Άρθρο 2'], [], missing(order.replace('Κράτους', 'Δήμου')), options), /Page 1/);
+});
+
 test('automatic review flags an individual law, then stops and resumes the same unfinished law', async t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-auto-'));
   t.after(() => fs.rmSync(output, { recursive: true, force: true }));
@@ -297,15 +320,23 @@ test('automatic review flags an individual law, then stops and resumes the same 
   assert.equal(calls.at(-1), '5064');
 });
 
-test('Start and Stop control automatic review while a previous manual batch finishes', async t => {
+test('automatic review waits for a live batch but skips a stale PID record', { timeout: 5000 }, async t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-http-'));
-  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
-  const store = { sourceKinds: async () => new Map() };
+  const reviewStarted = Promise.withResolvers();
+  const continueReview = Promise.withResolvers();
+  const store = { sourceKinds() { reviewStarted.resolve(); return continueReview.promise; } };
+  const ollama = t.mock.method(globalThis, 'fetch', async () => Response.json({ models: [{ name: model }] }));
   const batch = batchFromKey(output, '2023-5064-5065');
   fs.mkdirSync(batch.directory, { recursive: true });
   fs.writeFileSync(batch.log, '');
   fs.writeFileSync(batch.run, JSON.stringify({ pid: process.pid, numbers: batch.numbers }));
   const handler = createAiReviewHandler({ output, store });
+  t.after(async () => {
+    const stopped = handler.close();
+    continueReview.resolve(new Map());
+    await stopped;
+    fs.rmSync(output, { recursive: true, force: true });
+  });
   const post = async (url, data) => {
     const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(data))]), {
       url, method: 'POST', headers: { host: '127.0.0.1:3001', 'content-type': 'application/json', 'x-local-request': '1' },
@@ -323,6 +354,13 @@ test('Start and Stop control automatic review while a previous manual batch fini
     assert.equal(stopped.status, 202);
     assert.equal(stopped.body.status, 'stopping');
   } finally { await handler.close(); }
+  assert.equal(ollama.mock.callCount(), 0);
   assert.equal(JSON.parse(fs.readFileSync(path.join(output, 'law-ai', 'automation.json'))).status, 'stopped');
   assert.equal(JSON.parse(fs.readFileSync(batch.run)).pid, process.pid);
+
+  const old = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+  fs.utimesSync(batch.run, old, old);
+  assert.equal((await post('/api/automation/start', { key: batch.key })).status, 202);
+  await reviewStarted.promise;
+  assert.equal(JSON.parse(fs.readFileSync(batch.run)).pid, undefined);
 });

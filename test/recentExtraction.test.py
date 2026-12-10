@@ -35,6 +35,9 @@ class LocalGazetteExtraction(unittest.TestCase):
   self.assertIsNone(self.stage.numbered_contents(pages,self.headings(pages,extractor.HEADING)))
   pages=[contents.replace('Άρθρο 2 Εφαρμογή','Άρθρο 3 Εφαρμογή'),body]
   self.assertIsNone(self.stage.numbered_contents(pages,self.headings(pages,extractor.HEADING)))
+  pages=[contents.replace('ΠΙΝΑΚΑΣ ΠΕΡΙΕΧΟΜΕΝΩΝ','Περιεχόμενα'),body]
+  headings=self.headings(pages,extractor.HEADING)
+  self.assertEqual(self.stage.numbered_contents(pages,headings),(2,headings[:1]))
 
  def test_untitled_ratification_keeps_the_printed_provisions_and_bounds_the_treaty(self):
   first='Άρθρο πρώτο\nΚυρώνεται και έχει την ισχύ η συμφωνία, η οποία έχει ως εξής:'
@@ -50,6 +53,31 @@ class LocalGazetteExtraction(unittest.TestCase):
   self.assertEqual(result['pdf_only_pages'],[2,4])
   pages[0]=first.replace('έχει ως εξής:','παρατίθεται.')
   with self.assertRaisesRegex(ValueError,'boundary needs manual source review'):
+   run()
+
+ def test_ratification_recognizes_the_printed_contract_intro_and_titleless_commencement(self):
+  clause='Κυρώνεται και αποκτά ισχύ νόμου η σύμβαση, το κείμενο της οποίας ακολουθεί στην ελληνική και αγγλική γλώσσα:'
+  commencement='H ισχύς του παρόντος αρχίζει από τη δημοσίευσή του στην Εφημερίδα της Κυβερνήσεως.'
+  pages=['Άρθρο πρώτο\nΚύρωση της Σύμβασης\n'+clause,'Κυρούμενη σύμβαση.',
+         'Άρθρο δεύτερο\n'+commencement+'\nΠαραγγέλλομε τη δημοσίευση του παρόντος.']
+  entry=dict(year='2019',number='4629',fek_number='154',pdf_sha256='example')
+  run=lambda: self.stage.ratification(entry,'Τίτλος',pages,self.headings(pages,extractor.ORDINAL_HEADING))
+  result=run()
+  self.assertEqual([(s['title'],s['text'],s['source_pages']) for s in result['sections']], [
+   ('Κύρωση της Σύμβασης','Κύρωση της Σύμβασης\n'+clause,[1]),(None,commencement,[3])])
+  self.assertEqual(result['pdf_only_pages'],[2])
+  pages[0]+='\nΜια επιπλέον διάταξη.'
+  with self.assertRaisesRegex(ValueError,'boundary needs manual source review'):
+   run()
+
+ def test_sole_ratification_accepts_a_printer_address_before_the_publication_order(self):
+  pages=['Άρθρο Μόνο\nΚυρώνεται ο Ισολογισμός του Κράτους, ως ακολούθως:', '',
+         'Καποδιστρίου 34, Τ.Κ. 104 32, Αθήνα\nΠαραγγέλλομε τη δημοσίευση του παρόντος.']
+  entry=dict(year='2019',number='4642',fek_number='192',pdf_sha256='example')
+  run=lambda: self.stage.ratification(entry,'Τίτλος',pages,self.headings(pages,extractor.ORDINAL_HEADING))
+  self.assertEqual(run()['pdf_only_pages'],[2])
+  pages[2]='Τελική διάταξη του νόμου.\n'+pages[2]
+  with self.assertRaisesRegex(ValueError,'boundary need manual source review'):
    run()
 
 

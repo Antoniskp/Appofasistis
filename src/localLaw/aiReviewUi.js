@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const { atomicWrite } = require('./releases');
 const { model, ollama, startOllama } = require('../../scripts/review-laws-local');
@@ -17,6 +17,8 @@ const batchPattern = /^(\d{4})-([1-9]\d{0,5})-([1-9]\d{0,5})$/;
 const localHeaders = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 const types = { '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'] };
 const draftDetails = new Map();
+const launchedWorkers = new Map();
+const workerProbes = new Map();
 
 function error(status, message) { return Object.assign(new Error(message), { status }); }
 
@@ -51,9 +53,39 @@ function readDraftDetails(filename) {
   return details;
 }
 
-function workerAlive(pid) {
+function workerStartTime(pid) {
+  const options = { encoding: 'utf8', windowsHide: true, timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] };
+  if (process.platform === 'win32') {
+    const result = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `([DateTimeOffset](Get-Process -Id ${pid} -ErrorAction Stop).StartTime).ToUnixTimeMilliseconds()`], options);
+    return Number(result.trim());
+  }
+  return Date.parse(execFileSync('ps', ['-p', String(pid), '-o', 'lstart='],
+    { ...options, env: { ...process.env, LC_ALL: 'C' } }).trim());
+}
+
+function workerAlive(pid, runFile) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch { return false; }
+  const launched = launchedWorkers.get(pid);
+  if (launched) return launched.runFile === runFile && launched.child.exitCode === null && launched.child.signalCode === null;
+  try { process.kill(pid, 0); } catch {
+    workerProbes.delete(pid);
+    return false;
+  }
+  const recorded = fs.statSync(runFile, { throwIfNoEntry: false })?.mtimeMs;
+  if (!recorded) return false;
+
+  const now = Date.now();
+  let probe = workerProbes.get(pid);
+  // A detached worker can outlive the app. A PID reused since this record was written cannot own the batch.
+  if (!probe || (probe.started <= recorded && now - probe.checked >= 5000)) {
+    let started;
+    try { started = workerStartTime(pid); } catch { started = NaN; }
+    if (!Number.isFinite(started) || started <= 0) return false;
+    probe = { started, checked: now };
+    workerProbes.set(pid, probe);
+  }
+  return probe.started <= recorded;
 }
 
 function checkpoints(directory) {
@@ -102,7 +134,7 @@ function batches(output) {
       if (!match) continue;
       const run = JSON.parse(read(path.join(reviewRoot, year, name.replace(/\.log$/, '.run.json')), '{}'));
       const batch = batchFromKey(output, `${year}-${match[1]}-${match[2]}`, run.numbers);
-      catalog.push({ ...batch, automatic: run.automatic === true, active: workerAlive(run.pid),
+      catalog.push({ ...batch, automatic: run.automatic === true, active: workerAlive(run.pid, batch.run),
         logStart: run.logStart, updated: fs.statSync(batch.log).mtimeMs });
     }
   }
@@ -179,6 +211,13 @@ function launchBatch({ output, batch, automatic, numbers = batch.numbers, archiv
   try {
     const child = spawn(process.execPath, [path.join(root, 'scripts', args[0]), ...args.slice(1)],
       { cwd: root, env, windowsHide: true, detached: true, stdio: ['ignore', stdout, stderr] });
+    if (child.pid !== undefined) {
+      const worker = { runFile: batch.run, child };
+      launchedWorkers.set(child.pid, worker);
+      child.once('close', () => {
+        if (launchedWorkers.get(child.pid) === worker) launchedWorkers.delete(child.pid);
+      });
+    }
     child.on('error', issue => fs.appendFileSync(batch.errors, issue.message + '\n'));
     atomicWrite(batch.run, JSON.stringify({ pid: child.pid, numbers: batch.numbers, automatic, logStart }));
     child.unref();

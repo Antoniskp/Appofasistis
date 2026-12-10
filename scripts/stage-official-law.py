@@ -19,10 +19,19 @@ MONTHS = 'Ιανουαρίου Φεβρουαρίου Μαρτίου Απριλ�
 CLOSING = recent.CLOSING
 RATIFICATION_END = re.compile(r'\bέχ(?:ει|ουν)(?:,\s*κατά\s+λέξη,)?\s+ως\s+(?:εξής|ακολούθως)\s*:')
 RATIFICATION_START = re.compile(r'\n[ \t]*(?:\d+\.\s+)?(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται|Εγκρίνονται)[,\s]')
-UNTITLED_RATIFICATION = re.compile(r'^Κυρ(?:ώνεται|ώνονται)\s+και\s+έχ(?:ει|ουν)\s+την\s+ισχύ\b')
-COMMENCEMENT = re.compile(r'^Η\s+ισχύς\s+του\s+παρόντος(?:\s+νόμου)?\s+αρχίζει\b')
+UNTITLED_RATIFICATION = re.compile(
+    r'^Κυρ(?:ώνεται|ώνονται)(?:\s+σήμερα)?\s+και\s+(?:έχ(?:ει|ουν)\s+την\s+ισχύ|αποκτ(?:ά|ούν)\s+ισχύ\s+νόμου)\b')
+COMMENCEMENT = re.compile(r'^[ΗH]\s+ισχύς\s+του\s+(?:παρόντος(?:\s+νόμου)?|νόμου\s+αυτού)\s+αρχίζει\b')
+CONTRACT_INTRO = re.compile(
+    r'\bτο\s+κείμενο\s+(?:της\s+οποίας|του\s+οποίου|των\s+οποίων)\s+ακολουθεί'
+    r'(?:\s+στ(?:ην|η)\s+ελληνική\s+και\s+(?:την\s+)?αγγλική\s+γλώσσα'
+    r'|,\s+μαζί\s+με\s+τα\s+προσαρτώμενα\s+σε\s+αυτήν?\s+Παραρτήματα[^:.\n]*(?:\n[^:.\n]+){0,4})?'
+    r'\s*:\s*$')
 PUBLISHER_ADDRESS = re.compile(r'\s*Καποδιστρίου 34, Τ\.Κ\. 104\s*32, Αθήνα\s*$')
-CONTENTS = re.compile(r'^[ \t]*Π[ΙΊ]ΝΑΚΑΣ\s+ΠΕΡΙΕΧΟΜ[ΕΈ]ΝΩΝ[ \t]*$', re.I | re.M)
+PUBLICATION_ORDER = re.compile(
+    r'Παραγγέλ{1,2}(?:ομε|ουμε)\s+τη\s+δημοσίευση\s+του\s+παρόντος\s+στην\s+Εφημερίδα\s+της\s+Κυβερνήσεως'
+    r'\s+και\s+την\s+εκτέλεσή\s+του\s+ως\s+νόμου\s+του\s+Κράτους\.')
+CONTENTS = re.compile(r'^[ \t]*(?:Π[ΙΊ]ΝΑΚΑΣ\s+ΠΕΡΙΕΧΟΜ[ΕΈ]ΝΩΝ|ΠΕΡΙΕΧ[ΟΌ]ΜΕΝΑ)[ \t]*$', re.I | re.M)
 CONTENTS_ARTICLE = re.compile(r'^[ \t]*Άρθρ[οo][ \t]+(\d+)\b(?=[ \t:.)]|$)', re.M)
 
 
@@ -203,7 +212,7 @@ def reviewed_ratification(entry, title, pages, headings, profile):
 def sole_ratification(entry, title, pages, page, heading):
     tail = pages[page - 1][heading.end():].lstrip()
     body = re.match(r'(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται)\s+.+?\bως\s+ακολούθως\s*:', tail, re.S)
-    endings = [i for i, text in enumerate(pages, 1) if i > page and CLOSING.match(text)]
+    endings = [i for i, text in enumerate(pages, 1) if i > page and publication_order_only(text)]
     if not body or len(endings) != 1:
         raise ValueError('The sole article and its annex boundary need manual source review.')
     appendix = tail[body.end():].strip()
@@ -223,13 +232,22 @@ def sole_ratification(entry, title, pages, page, heading):
                 pdf_only_pages=supplements)
 
 
+def publication_order_only(text):
+    closing = CLOSING.search(text)
+    return closing is not None and not PUBLISHER_ADDRESS.sub('', text[:closing.start()]).strip()
+
+
+def ratification_end(text, issue):
+    return RATIFICATION_END.search(text) or CONTRACT_INTRO.search(recent.without_masthead(text, issue))
+
+
 def untitled_ratification(entry, title, pages, headings):
     # The ratification opens before the treaty. The remaining provisions start
     # together on the final legislative page and end at the publication order.
     first_page, first = headings[0]
     last_page, last = headings[-1]
     first_text = pages[first_page - 1][first.end():].lstrip()
-    end = RATIFICATION_END.search(first_text)
+    end = ratification_end(first_text, entry['fek_number'])
     final_page = pages[last_page - 1]
     closing = list(CLOSING.finditer(final_page, last.end()))
     if (not end or first_page >= last_page or any(page != last_page for page, _ in headings[1:])
@@ -280,7 +298,7 @@ def ratification(entry, title, pages, headings, ordinal=True):
         if next_page == page:
             tail = pages[page - 1][heading.end():headings[index + 1][1].start()].strip()
         if next_page and next_page > page:
-            end = RATIFICATION_END.search(tail)
+            end = ratification_end(tail, entry['fek_number'])
             start = RATIFICATION_START.search(tail[:end.start()]) if end else None
             if end and start:
                 body = tail[:end.end()].strip()
@@ -297,11 +315,12 @@ def ratification(entry, title, pages, headings, ordinal=True):
                 closing = CLOSING.search(tail)
                 if closing:
                     tail = tail[:closing.start()].strip()
-                elif page >= len(pages) or not CLOSING.match(pages[page]):
+                elif page >= len(pages) or not publication_order_only(pages[page]):
                     raise ValueError('The publication closing needs manual source review.')
-            body = tail.strip()
-            article_title = body.splitlines()[0] if body else ''
-        if not article_title or not body.startswith(article_title + '\n'):
+            body = (PUBLISHER_ADDRESS.sub('', tail) if next_page is None else tail).strip()
+            article_title = None if next_page is None and COMMENCEMENT.match(body) and body.endswith('.') else (
+                body.splitlines()[0] if body else '')
+        if article_title is not None and (not article_title or not body.startswith(article_title + '\n')):
             raise ValueError('An article is missing a source heading or body.')
         label = heading[0].strip()
         spans = [dict(page=page, start=0, end=len(body))]
@@ -409,11 +428,18 @@ def prepare(directory, year, number, output=None):
             output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
         else:
             raise ValueError('The printed article sequence is ambiguous and needs manual source review.')
+    publication_orders = {}
+    for i, text in enumerate(pages, 1):
+        order = CLOSING.search(text)
+        if order:
+            sentence = PUBLICATION_ORDER.match(text[order.start():].lstrip())
+            if sentence:
+                publication_orders[i] = sentence[0]
     return {
         'contentsPages': contents_pages,
         'publisherPages': [len(pages)] if pages[-1].startswith('Ταχυδρομική Διεύθυνση: Καποδιστρίου 34,')
         and 'ΕΚΤΥΠΩΤΙΚΕΣ - ΕΚΔΟΤΙΚΕΣ ΑΝΑΓΚΕΣ' in pages[-1] and not any(i == len(pages) for i, _ in numbers + ordinals) else [],
-        'signaturePages': [i for i, text in enumerate(pages, 1) if CLOSING.search(text)],
+        'publicationOrders': publication_orders,
     }
 
 

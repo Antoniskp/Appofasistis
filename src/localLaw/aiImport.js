@@ -79,8 +79,20 @@ function nativeSection(section) {
 }
 
 const normalized = text => text.normalize('NFC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('el');
+const normalizedOrder = text => normalized(text)
+  .replace(/^παραγγέλ{1,2}(?:ομε|ουμε) τη δημοσίευσ[ηή] /u, 'παραγγέλλομε τη δημοσίευση ')
+  .replace(/\.$/, '');
+const missingQuote = new RegExp(
+  /^(?:The )?draft(?: text)?(?: for Article ([\d\p{L}]+)(?:, Paragraph [\d\p{L}]+)?)? (?:is )?missing (?:the )?/.source +
+  '(?:' + [
+    /(?:final |last )?(?:phrase|word|sentence)|introductory heading/.source,
+    /(?:final |last )?sentence of the article found in the image:/.source,
+    /second paragraph of Article (\d+)(?: found in the image:|, which states:)/.source,
+    /paragraph \d+\s*\(/.source,
+  ].join('|') + ')\\s*' +
+  /(?:'([^']+)'|‘([^’]+)’|“([^”]+)”|"([^"]+)"|«([^»]+)»)/.source, 'iu');
 
-function verifiedFinding(finding, text, signaturePage) {
+function verifiedFinding(finding, text, publicationOrder, articleText) {
   if (finding?.kind !== 'text' || typeof finding.detail !== 'string') return false;
   const detail = finding.detail.trim();
   if (/^The draft text(?: for Article [\d\p{L}]+(?:, Paragraph \d+)?)? is complete and matches the image(?: content)? exactly\.$/iu.test(detail)) return true;
@@ -88,23 +100,33 @@ function verifiedFinding(finding, text, signaturePage) {
   if (matchingArticle.test(detail)) return true;
   const missingColon = /^The draft text is missing the final colon \(:\) that appears at the end of the image text\.$/i;
   if (missingColon.test(detail)) return text.trimEnd().endsWith(':');
-  const missing = /^(?:The )?draft(?: text)?(?: for Article [^.]+?)? (?:is )?missing (?:the )?(?:phrase|word|sentence|introductory heading|second paragraph of Article \d+ found in the image:|paragraph \d+\s*\()\s*['‘“]([^'’”]+)['’”]/iu.exec(detail);
-  if (!missing || !/\p{Script=Greek}/u.test(missing[1])) return false;
-  if (/\b(?:and\s+(?:also\s+)?(?:is\s+)?missing|but|however|instead|also)\b/i.test(detail.slice(missing[0].length))) return false;
-  const quote = normalized(missing[1]);
-  if (signaturePage && /^παραγγέλ{1,2}(?:ομε|ουμε) τη δημοσίευση του παρόντος στην εφημερίδα της κυβερνήσεως/u.test(quote)) return true;
+  const missing = missingQuote.exec(detail);
+  if (!missing) return false;
+  const [, namedArticle, paragraphArticle, ...quotes] = missing;
+  const evidence = quotes.find(Boolean);
+  if (!/\p{Script=Greek}/u.test(evidence)) return false;
+  if (/\b(?:missing|omits?|omitted|but|however|instead|also|incorrect|differs?|truncat\w*)\b/i.test(detail.slice(missing[0].length))) return false;
+  const quote = normalized(evidence);
+  if (publicationOrder && normalizedOrder(evidence) === normalizedOrder(publicationOrder)) return true;
+  if (namedArticle && paragraphArticle && namedArticle !== paragraphArticle) return false;
   const literal = quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'u').test(normalized(text));
+  const article = namedArticle || paragraphArticle;
+  const passage = article && articleText ? articleText(article) : text;
+  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'u').test(normalized(passage));
 }
 
-function automaticFinding(pages, pdfOnlyPages, readPage, { contentsPages = [], publisherPages = [], signaturePages = [] } = {}) {
+function automaticFinding(pages, pdfOnlyPages, readPage, { contentsPages = [], publisherPages = [], publicationOrders = {}, sections } = {}) {
   const outsideArticles = new Set([...pdfOnlyPages, ...contentsPages, ...publisherPages]);
   for (const [index, text] of pages.entries()) {
     const page = index + 1;
     const findings = readPage(page);
     if (!Array.isArray(findings)) return `Page ${page} has invalid verification results.`;
     if (!text && outsideArticles.has(page)) continue;
-    const unresolved = findings.findIndex(finding => !verifiedFinding(finding, text, signaturePages.includes(page)));
+    const articleText = sections && (article => {
+      const section = sections.find(item => item.number === article && item.source_pages.includes(page));
+      return section ? draftByPage([section], pages.length)[index] : '';
+    });
+    const unresolved = findings.findIndex(finding => !verifiedFinding(finding, text, publicationOrders[page], articleText));
     if (unresolved !== -1) {
       const detail = findings[unresolved]?.detail;
       return `Page ${page} needs source review.${typeof detail === 'string' ? ' ' + detail : ''}`;
@@ -144,7 +166,7 @@ function prepareReviewedLaw(output, batch, number, digest, known, sourceProof) {
       return [...pdfOnly].some(page => page >= first && page <= last && !section.source_pages.includes(page));
     })) throw problem('An article crosses a PDF-only page. Its text coverage needs source review.', 422);
     const finding = automaticFinding(pages, source.pdf_only_pages || [], page =>
-      JSON.parse(fs.readFileSync(path.join(review, `${page}.json`), 'utf8')), sourceProof);
+      JSON.parse(fs.readFileSync(path.join(review, `${page}.json`), 'utf8')), { ...sourceProof, sections: source.sections });
     if (finding) throw problem(finding, 422);
   }
   const sections = source.sections.map(nativeSection);

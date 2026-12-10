@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { draftByPage, makeDraft } = require('../scripts/review-laws-local');
+const { draftByPage, makeDraft, requestPageReview } = require('../scripts/review-laws-local');
 
 const section = {
   number: '1', label: 'Άρθρο 1', original_label: 'Άρθρο πρώτο', title: 'Τίτλος', text: 'Α𐅃\n\nΒ',
@@ -26,4 +26,32 @@ test('extractions with an inline title produce one heading in the review and the
   assert.deepEqual(makeDraft({ sections: [extracted] }).sections, [
     { number: '1', label: 'Άρθρο πρώτο', title: 'Τίτλος', text: 'Κείμενο', source_pages: [1] },
   ]);
+});
+
+test('a dense Gazette page is retried once with more context and the same inputs', async () => {
+  const request = { options: { num_ctx: 8192, num_predict: 600 }, messages: [{ images: ['image'], content: 'draft' }] };
+  const result = { done: true };
+  const contexts = [];
+  const respond = async (route, input) => {
+    assert.equal(route, '/api/chat');
+    assert.equal(input.messages, request.messages);
+    contexts.push(input.options.num_ctx);
+    if (contexts.length === 1) {
+      throw Object.assign(new Error('request (9974 tokens) exceeds the available context size (8192 tokens)'), { ollamaStatus: 400 });
+    }
+    return result;
+  };
+  assert.equal(await requestPageReview(request, respond), result);
+  assert.deepEqual(contexts, [8192, 16384]);
+});
+
+test('a page that exceeds the larger context remains pending', async () => {
+  const request = { options: { num_ctx: 8192, num_predict: 600 } };
+  const contexts = [];
+  const respond = async (route, input) => {
+    contexts.push(input.options.num_ctx);
+    throw Object.assign(new Error('request (9974 tokens) exceeds the available context size'), { ollamaStatus: 400 });
+  };
+  await assert.rejects(requestPageReview(request, respond), /Check this page against the original PDF/);
+  assert.deepEqual(contexts, [8192, 16384]);
 });

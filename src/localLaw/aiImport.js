@@ -98,37 +98,54 @@ const normalizedOrder = text => normalized(text)
   .replace(/^παραγγέλ{1,2}(?:ομε|ουμε) τη δημοσίευσ[ηή] του(?: παρόντος)?(?= στην εφημερίδα της κυβερνήσεως)/u,
     'παραγγέλλομε τη δημοσίευση του παρόντος')
   .replace(/\.$/, '');
+const articleReference = /Article ([\d\p{L}]+)(?:,\s*(?:Paragraph|item) (?:\([\d\p{L}]+\)|[\d\p{L}]+)(?:\s+(?:«[^»]+»|'[^']+'))?)?/.source;
 const missingQuote = new RegExp(
-  /^(?:The )?draft(?: text)?(?: for Article ([\d\p{L}]+)(?:, Paragraph [\d\p{L}]+)?)? (?:is )?missing (?:the )?/.source +
+  '^(?:The )?draft(?: text)?(?: for ' + articleReference + ')? (?:is )?missing (?:the )?' +
   '(?:' + [
-    /(?:final |last )?(?:phrase|word|sentence)|introductory heading/.source,
+    /(?:final |last )?(?:phrase|word|sentence|line|clause)|introductory heading/.source,
     /(?:final |last )?sentence of the article found in the image:/.source,
     /second paragraph of Article (\d+)(?: found in the image:|, which states:)/.source,
     /paragraph \d+\s*\(/.source,
   ].join('|') + ')\\s*' +
   /(?:'([^']+)'|‘([^’]+)’|“([^”]+)”|"([^"]+)"|«([^»]+)»)/.source, 'iu');
+const missingTextClaim = /\b(?:missing|omits?|omitted|absent|but|however|instead|also|incorrect|differs?|truncat\w*|discrepanc\w*)\b/i;
+const exactAgreement = new RegExp('^The draft text(?: for ' + articleReference + ',?)? ' +
+  /(?:is identical to the image|matches the image exactly(?:, including [^.!?]+)?)\.$/.source, 'iu');
+const quotedTypo = /^The draft text contains a typo in the [^.!?\n]+ line: '([^']+)' is written as '([^']+)'\. The image shows '([^']+)', not '([^']+)'\.$/i;
+
+function containsQuote(text, evidence) {
+  const quote = normalized(evidence).replace(/^\s*(?:…|\.{3})\s*|\s*(?:…|\.{3})\s*$/gu, '');
+  if (!/\p{Script=Greek}/u.test(quote)) return false;
+  const literal = quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'u').test(normalized(text));
+}
 
 function verifiedFinding(finding, text, publicationOrder, articleText) {
   if (finding?.kind !== 'text' || typeof finding.detail !== 'string') return false;
   const detail = finding.detail.trim();
+  if (exactAgreement.test(detail) && !missingTextClaim.test(detail)) return true;
   if (/^The draft text(?: for Article [\d\p{L}]+(?:, Paragraph \d+)?)? is complete and matches the image(?: content)? exactly\.$/iu.test(detail)) return true;
   const matchingArticle = /^The draft text for Article ([\d\p{L}]+)(?:, Paragraph \d+)? is complete and matches the image(?: content)? exactly\. The image shows the full text of Article \1(?: \(including the continuation at the bottom of the page\))?, while the provided draft text contains the complete article\.$/iu;
   if (matchingArticle.test(detail)) return true;
   const missingColon = /^The draft text is missing the final colon \(:\) that appears at the end of the image text\.$/i;
   if (missingColon.test(detail)) return text.trimEnd().endsWith(':');
+  const typo = quotedTypo.exec(detail);
+  if (typo) {
+    const [, expected, reportedDraft, expectedWord, reportedWord] = typo;
+    if (!containsQuote(text, expected) || !containsQuote(expected, expectedWord) || !containsQuote(reportedDraft, reportedWord)) return false;
+    if (normalized(expected) === normalized(reportedDraft)) return normalized(expectedWord) === normalized(reportedWord);
+    return !containsQuote(text, reportedDraft);
+  }
   const missing = missingQuote.exec(detail);
   if (!missing) return false;
   const [, namedArticle, paragraphArticle, ...quotes] = missing;
   const evidence = quotes.find(Boolean);
-  if (!/\p{Script=Greek}/u.test(evidence)) return false;
-  if (/\b(?:missing|omits?|omitted|but|however|instead|also|incorrect|differs?|truncat\w*)\b/i.test(detail.slice(missing[0].length))) return false;
-  const quote = normalized(evidence);
+  if (missingTextClaim.test(detail.slice(missing[0].length))) return false;
   if (publicationOrder && normalizedOrder(evidence) === normalizedOrder(publicationOrder)) return true;
   if (namedArticle && paragraphArticle && namedArticle !== paragraphArticle) return false;
-  const literal = quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const article = namedArticle || paragraphArticle;
   const passage = article && articleText ? articleText(article) : text;
-  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'u').test(normalized(passage));
+  return containsQuote(passage, evidence);
 }
 
 function automaticFinding(pages, pdfOnlyPages, readPage, { contentsPages = [], publisherPages = [], publicationOrders = {}, sections } = {}) {

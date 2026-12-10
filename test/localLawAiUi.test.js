@@ -331,6 +331,29 @@ test('a missing-phrase finding is checked against the named article on the same 
   assert.match(automaticFinding([phrase, phrase], [], page => page === 2 ? [finding] : [], { sections }), /Page 2/);
 });
 
+test('a quoted missing clause in a lettered item clears only when the draft contains it', () => {
+  const phrase = 'και την ασφάλεια της επικοινωνίας';
+  const finding = { kind: 'text', detail: `The draft text for Article 2, item (γ) «ηλεκτρονικά μέσα» is missing the final clause «...${phrase}», which appears in the image.` };
+  const readPage = () => [finding];
+  assert.equal(automaticFinding([phrase], [], readPage), undefined);
+  assert.match(automaticFinding(['και την προστασία της επικοινωνίας'], [], readPage), /Page 1/);
+  finding.detail += ' Article 2 also omits a date.';
+  assert.match(automaticFinding([phrase], [], readPage), /Page 1/);
+});
+
+test('text findings that report agreement or a contradicted typo do not block import', () => {
+  const expected = 'Υπουργείο Οικονομίας και Ανάπτυξης';
+  const wrong = 'Υπουργείο Οικονομικών και Ανάπτυξης';
+  const agreement = { kind: 'text', detail: 'The draft text for Article 2, Paragraph 1, is identical to the image.' };
+  const typo = { kind: 'text', detail: `The draft text contains a typo in the ministry line: '${expected}' is written as '${wrong}'. The image shows 'Οικονομίας', not 'Οικονομικών'.` };
+  const readPage = () => [agreement, typo];
+  assert.equal(automaticFinding([expected], [], readPage), undefined);
+  assert.match(automaticFinding([wrong], [], readPage), /typo/);
+  assert.match(automaticFinding([`${expected}\n${wrong}`], [], readPage), /typo/);
+  const qualified = { ...agreement, detail: 'The draft text matches the image exactly, including paragraph 1 but missing paragraph 2.' };
+  assert.match(automaticFinding([expected], [], () => [qualified]), /missing paragraph 2/);
+});
+
 test('a claimed missing publication order clears only when the Gazette confirms the exact sentence on that page', () => {
   const order = 'Παραγγέλλομε τη δημοσίευση του παρόντος στην Εφημερίδα της Κυβερνήσεως και την εκτέλεσή του ως νόμου του Κράτους.';
   const missing = quote => () => [{ kind: 'text', detail: `The draft text is missing the second paragraph of Article 2, which states: '${quote}'` }];

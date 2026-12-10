@@ -15,6 +15,7 @@ const model = 'qwen3.5:4b-q4_K_M';
 const lawNumber = /^[1-9]\d{0,5}$/;
 const imageSize = '1600';
 const options = { temperature: 0, num_ctx: 8192, num_predict: 600 };
+const maxPageContext = 16384;
 const pdfOnlyRender = 'The page rendered successfully and remains in the original Gazette PDF.';
 const kinds = ['numbering', 'text', 'coverage', 'layout', 'unreadable'];
 const format = {
@@ -122,7 +123,10 @@ function stageLaw(year, number, input, output) {
 async function ollama(route, body, timeout = 2500) {
   const request = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
   const response = await fetch(endpoint + route, { ...request, redirect: 'error', signal: AbortSignal.timeout(timeout) });
-  if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}: ${(await response.text()).slice(0, 350)}`);
+  if (!response.ok) {
+    throw Object.assign(new Error(`Ollama returned HTTP ${response.status}: ${(await response.text()).slice(0, 350)}`),
+      { ollamaStatus: response.status });
+  }
   return response.json();
 }
 
@@ -163,6 +167,20 @@ function parseFindings(result) {
   return findings;
 }
 
+async function requestPageReview(request, chat = ollama) {
+  try {
+    return await chat('/api/chat', request, 180_000);
+  } catch (issue) {
+    const overflow = issue.ollamaStatus === 400 && /request \((\d+) tokens\) exceeds the available context size/.exec(issue.message);
+    if (!overflow) throw issue;
+    if (request.options.num_ctx >= maxPageContext || Number(overflow[1]) + request.options.num_predict > maxPageContext) {
+      throw new InvalidPageReview('The Gazette image and draft text exceed the model’s review context. Check this page against the original PDF.');
+    }
+    request.options = { ...request.options, num_ctx: maxPageContext };
+    return requestPageReview(request, chat);
+  }
+}
+
 async function reviewPage(law, index, automatic) {
   const page = String(index + 1);
   let image;
@@ -181,13 +199,13 @@ async function reviewPage(law, index, automatic) {
     content: `Law ${law.summary.id}. Physical PDF page ${page}.${pdfOnly ? ' Review the transcribed passage. The figures or annex printed on this page are provided in the original PDF.' : ''}\n\nDraft article text on this page:\n${law.pages[index] || '(No draft article text on this page.)'}` };
   const request = { model, stream: false, think: false, format, options, keep_alive: '5m',
     messages: [{ role: 'system', content: automatic ? automaticPrompt : prompt }, user] };
-  const result = await ollama('/api/chat', request, 180_000);
+  const result = await requestPageReview(request);
   try { return parseFindings(result); } catch (error) {
     if (!(error instanceof InvalidPageReview)) throw error;
     user.content += '\nReturn at most two distinct findings, each in one short sentence.';
     request.format = { ...format, properties: { findings: { ...format.properties.findings, maxItems: 2 } } };
-    request.options = { ...options, num_predict: 1000, repeat_penalty: 1.1 };
-    return parseFindings(await ollama('/api/chat', request, 180_000));
+    request.options = { ...request.options, num_predict: 1000, repeat_penalty: 1.1 };
+    return parseFindings(await requestPageReview(request));
   }
 }
 
@@ -314,5 +332,5 @@ async function main() {
   }
 }
 
-module.exports = { draftByPage, makeDraft, model, ollama, startOllama, reviewKey };
+module.exports = { draftByPage, makeDraft, model, ollama, startOllama, reviewKey, requestPageReview };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

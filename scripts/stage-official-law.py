@@ -21,7 +21,8 @@ RATIFICATION_END = re.compile(r'\bέχ(?:ει|ουν)(?:,\s*κατά\s+λέξη,
 RATIFICATION_START = re.compile(r'\n[ \t]*(?:\d+\.\s+)?(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται|Εγκρίνονται)[,\s]')
 UNTITLED_RATIFICATION = re.compile(
     r'^Κυρ(?:ώνεται|ώνονται)(?:\s+σήμερα)?\s+και\s+(?:έχ(?:ει|ουν)\s+την\s+ισχύ|αποκτ(?:ά|ούν)\s+ισχύ\s+νόμου)\b')
-COMMENCEMENT = re.compile(r'^[ΗH]\s+ισχύς\s+του\s+(?:παρόντος(?:\s+νόμου)?|νόμου\s+αυτού)\s+αρχίζει\b')
+COMMENCEMENT = re.compile(r'^[ΗH]\s+ισχύς\s+του\s+(?:παρόντος(?:\s+νόμου)?|νόμου(?:\s+αυτού)?)\s+αρχίζει\b')
+COMMENCEMENT_TITLE = re.compile(r'^(?:Έναρξη[ \t]+ισχύος|Ισχύς)[ \t]*\n')
 CONTRACT_INTRO = re.compile(
     r'\bτο\s+κείμενο\s+(?:της\s+οποίας|του\s+οποίου|των\s+οποίων)\s+ακολουθεί'
     r'(?:\s+στ(?:ην|η)\s+ελληνική\s+και\s+(?:την\s+)?αγγλική\s+γλώσσα'
@@ -242,35 +243,45 @@ def ratification_end(text, issue):
 
 
 def untitled_ratification(entry, title, pages, headings):
-    # The ratification opens before the treaty. The remaining provisions start
-    # together on the final legislative page and end at the publication order.
+    # The ratification opens before the treaty. Later provisions must be bounded
+    # by printed headings or by the closing publication order.
     first_page, first = headings[0]
+    resumed_page, resumed = headings[1]
     last_page, last = headings[-1]
     first_text = pages[first_page - 1][first.end():].lstrip()
     end = ratification_end(first_text, entry['fek_number'])
     final_page = pages[last_page - 1]
     closing = list(CLOSING.finditer(final_page, last.end()))
-    if (not end or first_page >= last_page or any(page != last_page for page, _ in headings[1:])
-            or len(closing) != 1):
+    if not end or first_page >= resumed_page or len(closing) > 1:
         raise ValueError('The ratified text boundary needs manual source review.')
-    closing_body = PUBLISHER_ADDRESS.sub('', final_page[last.end():closing[0].start()]).strip()
-    if not COMMENCEMENT.match(closing_body) or not closing_body.endswith('.'):
+    if not closing and (last_page >= len(pages) or not publication_order_only(pages[last_page])):
         raise ValueError('The ratified text boundary needs manual source review.')
-    intervening = [final_page[heading.end():following.start()].strip()
-                   for (_, heading), (_, following) in zip(headings[1:], headings[2:])]
-    if any(not body.endswith('.') or CLOSING.search(body) for body in intervening):
+    closing_body = PUBLISHER_ADDRESS.sub('', final_page[last.end():closing[0].start() if closing else None]).strip()
+    title_match = COMMENCEMENT_TITLE.match(closing_body)
+    final_title = closing_body.splitlines()[0] if title_match else None
+    commencement = closing_body[title_match.end():].lstrip() if title_match else closing_body
+    if not COMMENCEMENT.match(re.sub(r'^1\.\s*', '', commencement)) or not closing_body.endswith('.'):
         raise ValueError('The ratified text boundary needs manual source review.')
+    intervening = []
+    for (page, heading), (next_page, following) in zip(headings[1:], headings[2:]):
+        if next_page != page and (next_page != page + 1 or pages[next_page - 1][:following.start()].strip()):
+            raise ValueError('The ratified text boundary needs manual source review.')
+        body = pages[page - 1][heading.end():following.start() if page == next_page else None].strip()
+        if not body.endswith(('.', '.»')) or CLOSING.search(body):
+            raise ValueError('The ratified text boundary needs manual source review.')
+        intervening.append(body)
     sections = []
     for number, ((page, heading), body) in enumerate(zip(headings, [first_text[:end.end()], *intervening, closing_body]), 1):
         label = heading[0].strip()
-        sections.append(dict(number=str(number), label=label, original_label=label, title=None, text=body,
+        article_title = final_title if number == len(headings) else None
+        sections.append(dict(number=str(number), label=label, original_label=label, title=article_title, text=body,
                              source_pages=[page], page_spans=[dict(page=page, start=0, end=len(body))]))
-    supplements = set(range(first_page + 1, last_page))
+    supplements = set(range(first_page + 1, resumed_page))
     first_tail = recent.without_masthead(pages[first_page - 1], entry['fek_number'])[first.end():].lstrip()
     if first_tail[end.end():].strip():
         supplements.add(first_page)
-    if final_page[:headings[1][1].start()].strip():
-        supplements.add(last_page)
+    if pages[resumed_page - 1][:resumed.start()].strip():
+        supplements.add(resumed_page)
     if not supplements:
         raise ValueError('The ratified text boundary needs manual source review.')
     supplements.update(i for i, text in enumerate(pages, 1) if i > last_page and not text)

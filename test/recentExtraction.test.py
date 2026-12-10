@@ -70,6 +70,22 @@ class LocalGazetteExtraction(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'boundary needs manual source review'):
    run()
 
+ def test_untitled_ratification_accepts_complete_provisions_on_consecutive_pages(self):
+  clause='Κυρώνεται και έχει την ισχύ η συμφωνία, η οποία έχει ως εξής:'
+  last='Έναρξη ισχύος\nΗ ισχύς του νόμου αρχίζει από τη δημοσίευσή του στην Εφημερίδα της Κυβερνήσεως.'
+  pages=['Άρθρο πρώτο\n'+clause,'Κυρούμενη συμφωνία.',
+         'Άρθρο δεύτερο\nΠρόσθετη διάταξη.', 'Άρθρο τρίτο\n'+last,
+         'Παραγγέλλομε τη δημοσίευση του παρόντος.']
+  entry=dict(year='2018',number='4553',fek_number='119',pdf_sha256='example')
+  run=lambda: self.stage.ratification(entry,'Τίτλος',pages,self.headings(pages,extractor.ORDINAL_HEADING))
+  result=run()
+  self.assertEqual([(s['title'],s['text'],s['source_pages']) for s in result['sections']], [
+   (None,clause,[1]),(None,'Πρόσθετη διάταξη.',[3]),('Έναρξη ισχύος',last,[4])])
+  self.assertEqual(result['pdf_only_pages'],[2])
+  pages[3]='Αταξινόμητο κείμενο.\n'+pages[3]
+  with self.assertRaisesRegex(ValueError,'boundary needs manual source review'):
+   run()
+
  def test_sole_ratification_accepts_a_printer_address_before_the_publication_order(self):
   pages=['Άρθρο Μόνο\nΚυρώνεται ο Ισολογισμός του Κράτους, ως ακολούθως:', '',
          'Καποδιστρίου 34, Τ.Κ. 104 32, Αθήνα\nΠαραγγέλλομε τη δημοσίευση του παρόντος.']

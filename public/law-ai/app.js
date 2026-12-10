@@ -88,7 +88,7 @@ function renderBatch(batch) {
     <div><dt>Added to LawDB</dt><dd>${added} / ${batch.laws.length}</dd></div>`;
   const resume = $('#resume-batch');
   resume.hidden = !['paused', 'needs_attention'].includes(batch.status);
-  resume.textContent = batch.status === 'needs_attention' ? 'Retry page checks' : 'Resume page checks';
+  resume.textContent = state.canWrite ? 'Check and add remaining laws' : 'Resume page checks';
   $('#add-reviewed').hidden = !state.canWrite || !batch.laws.some(readyToAdd);
 
   $('#queue-rows').innerHTML = batch.laws.map(law => {
@@ -145,6 +145,7 @@ function updateActions() {
   $('#retry-flagged').disabled = automaticDisabled;
   for (const button of $('#automatic-flag-list').querySelectorAll('[data-retry-law]')) button.disabled = automaticDisabled;
   $('#new-batch').disabled = disabled;
+  $('#new-batch').textContent = state?.canWrite ? 'Check and add prepared laws' : 'Check prepared laws';
   $('#continue-batch').hidden = !state?.canWrite || !state.batch;
   $('#continue-batch').disabled = disabled;
   $('#resume-batch').disabled = disabled;
@@ -163,7 +164,7 @@ function renderAutomation(automatic, previous) {
   const counts = [];
   if (automatic.retriesRemaining) counts.push(`${number(automatic.retriesRemaining)} flagged to retry`);
   if (automatic.remaining && !automatic.retryOnly) counts.push(`${number(automatic.remaining)} left in batch`);
-  if (automatic.status !== 'idle') counts.push(`${number(automatic.added)} added`, `${number(automatic.flagged)} flagged`);
+  if (automatic.status !== 'idle') counts.push(`${number(automatic.added)} added automatically`, `${number(automatic.flagged)} flagged`);
   const status = [messages[automatic.status], automatic.message, counts.join(' · ')].filter(Boolean).join(' ');
   if ($('#automatic-status').textContent !== status) $('#automatic-status').textContent = status;
   if (JSON.stringify(automatic.flags) === JSON.stringify(previous?.flags) &&
@@ -192,6 +193,12 @@ async function refresh() {
     const previous = state;
     state = next;
     renderAutomation(state.automation, previous?.automation);
+    const recent = state.recentlyAdded || [];
+    $('#recent-imports').hidden = !recent.length;
+    if (JSON.stringify(recent) !== JSON.stringify(previous?.recentlyAdded)) {
+      $('#recent-import-list').innerHTML = recent.map(law =>
+        `<li><a href="/laws/#${html(new URLSearchParams({ law: law.id }))}">Law ${html(label(law))}</a></li>`).join('');
+    }
     const model = $('#model-status');
     model.textContent = state.online ? 'Qwen 3.5 4B online' : 'Qwen is offline';
     model.classList.toggle('online', state.online);
@@ -267,13 +274,13 @@ async function openFindings(law) {
   }
 }
 
-async function startBatch(key) {
+async function startBatch(key, automatic = false) {
   batchStarting = true;
   progressMessage('');
   updateActions();
   $('#batch-form button').disabled = true;
   try {
-    await request('api/batch', { key });
+    await request('api/batch', { key, automatic });
     selectedBatch = key;
     $('#batch-dialog').close();
     await refresh();
@@ -301,6 +308,7 @@ function showMode() {
 $('#new-batch').addEventListener('click', () => {
   $('#batch-form').elements.year.value = state?.batch?.year || new Date().getFullYear();
   $('#batch-error').textContent = '';
+  $('#submit-batch').textContent = state.canWrite ? 'Check and add laws' : 'Start page checks';
   $('#batch-dialog').showModal();
 });
 
@@ -308,10 +316,12 @@ $('#batch-form').addEventListener('submit', event => {
   event.preventDefault();
   const form = Object.fromEntries(new FormData(event.currentTarget));
   $('#batch-error').textContent = '';
-  startBatch(`${Number(form.year)}-${Number(form.first)}-${Number(form.last)}`).catch(error => { $('#batch-error').textContent = error.message; });
+  startBatch(`${Number(form.year)}-${Number(form.first)}-${Number(form.last)}`, state.canWrite)
+    .catch(error => { $('#batch-error').textContent = error.message; });
 });
 
-$('#resume-batch').addEventListener('click', () => startBatch(state.batch.key).catch(error => progressMessage(error.message)));
+$('#resume-batch').addEventListener('click', () => startBatch(state.batch.key, state.canWrite)
+  .catch(error => progressMessage(error.message)));
 $('#batch-select').addEventListener('change', event => { selectedBatch = event.target.value; progressMessage(''); refresh(); });
 
 $('#continue-batch').addEventListener('click', async () => {

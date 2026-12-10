@@ -337,6 +337,9 @@ test('a claimed missing publication order clears only when the Gazette confirms 
   const options = { publicationOrders: { 1: order.replace('Εφημερίδα της', 'Εφημερίδα\nτης') } };
   assert.equal(automaticFinding(['Άρθρο 2'], [], missing(order), options), undefined);
   assert.equal(automaticFinding(['Άρθρο 2'], [], missing(order.replace('Παραγγέλλομε τη δημοσίευση', 'Παραγγέλλουμε τη δημοσίευσή')), options), undefined);
+  const shortened = order.replace('τη δημοσίευση του παρόντος', 'τη δημοσίευσή του');
+  assert.equal(automaticFinding(['Άρθρο 2'], [], missing(shortened), options), undefined);
+  assert.match(automaticFinding(['Άρθρο 2'], [], missing(shortened.replace('Κράτους', 'Δήμου')), options), /Page 1/);
   assert.match(automaticFinding(['Άρθρο 2'], [], missing(order)), /Page 1/);
   assert.match(automaticFinding(['Άρθρο 2'], [], missing(order.replace('Κράτους', 'Δήμου')), options), /Page 1/);
 });
@@ -461,4 +464,65 @@ test('automatic review waits for a live batch but skips a stale PID record', { t
   assert.equal((await post('/api/automation/resume', {})).status, 202);
   await reviewStarted.promise;
   assert.equal(JSON.parse(fs.readFileSync(batch.run)).pid, undefined);
+});
+
+test('finding earlier laws sends previously reviewed drafts through automatic import', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-continue-'));
+  const alive = t.mock.method(globalThis, 'fetch', async url => {
+    assert.match(url, /^http:\/\/127\.0\.0\.1:11434\/api\/(version|tags)$/);
+    return Response.json({ version: 'test', models: [{ name: model }] });
+  });
+  const current = batchFromKey(output, '2023-5065-5065');
+  const earlier = batchFromKey(output, '2023-5055-5064');
+  fs.mkdirSync(current.directory, { recursive: true });
+  fs.mkdirSync(path.join(output, 'laws-2023'));
+  fs.writeFileSync(current.log, '');
+  fs.writeFileSync(earlier.log, '');
+  for (const number of earlier.numbers) fs.writeFileSync(path.join(output, 'laws-2023', `law-${number}-2023.pdf`), '');
+
+  const attempts = [];
+  const store = { async sourceKinds(ids) {
+    if (ids.length !== 1) return new Map();
+    attempts.push(ids[0]);
+    return new Map([[ids[0], 'source_text']]);
+  } };
+  const handler = createAiReviewHandler({ output, store });
+  t.after(async () => {
+    await handler.close();
+    fs.rmSync(output, { recursive: true, force: true });
+  });
+  const request = Object.assign(Readable.from([Buffer.from(JSON.stringify({ key: current.key }))]), {
+    url: '/api/continue', method: 'POST', headers: { host: '127.0.0.1:3001', 'content-type': 'application/json', 'x-local-request': '1' },
+  });
+  const response = { writeHead(status) { this.status = status; }, end(text) { this.body = JSON.parse(text); } };
+  await handler(request, response);
+  assert.equal(response.status, 202);
+  assert.equal(response.body.key, earlier.key);
+  const filename = path.join(output, 'law-ai', 'automation.json');
+  for (let attempt = 0; attempt < 30 && JSON.parse(fs.readFileSync(filename)).status === 'running'; attempt++) await new Promise(setImmediate);
+  assert.equal(JSON.parse(fs.readFileSync(filename)).status, 'complete');
+  assert.deepEqual(attempts, earlier.numbers.map(number => `law:${number}:2023`));
+  assert.equal(alive.mock.callCount(), 2);
+});
+
+test('the dashboard shows recent confirmed imports from outside the selected batch', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-recent-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ models: [{ name: model }] }));
+  const selected = batchFromKey(output, '2023-5064-5065');
+  const saved = batchFromKey(output, '2023-5062-5063');
+  const savedId = 'law:5062:2023';
+  fs.mkdirSync(selected.directory, { recursive: true });
+  fs.writeFileSync(selected.log, '');
+  fs.writeFileSync(saved.log, '');
+  fs.writeFileSync(saved.receipt, JSON.stringify([{ id: savedId }, { id: 'law:5063:2023' }]));
+  const handler = createAiReviewHandler({ output, store: { async sourceKinds(ids) {
+    assert.deepEqual(new Set(ids), new Set([savedId, 'law:5063:2023', 'law:5064:2023', 'law:5065:2023']));
+    return new Map([[savedId, 'source_text']]);
+  } } });
+  const response = { writeHead(status) { this.status = status; }, end(text) { this.body = JSON.parse(text); } };
+  await handler({ url: `/api/state?batch=${selected.key}`, method: 'GET', headers: { host: 'localhost:3001' } }, response);
+  assert.equal(response.status, 200);
+  assert.equal(response.body.batch.key, selected.key);
+  assert.deepEqual(response.body.recentlyAdded, [{ id: savedId, year: '2023', number: '5062' }]);
 });

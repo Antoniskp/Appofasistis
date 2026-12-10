@@ -26,7 +26,7 @@
         <div><h1 id="review-title">Law review</h1><p>Follow Qwen as it compares drafts with the official Gazettes.</p></div>
         <div class="review-actions">
           <button class="button" type="button" id="new-batch" disabled>Check prepared laws</button>
-          <button class="button" type="button" id="continue-batch" hidden>Find and check earlier laws</button>
+          <button class="button" type="button" id="continue-batch" hidden>Find and add earlier laws</button>
           <button class="button" type="button" id="refresh-queue">Refresh queue</button>
         </div>
       </div>
@@ -47,6 +47,10 @@
       </section>
       <p class="notice" id="state-error" role="alert" hidden></p>
       <p class="action-status" id="action-status" role="status" hidden></p>
+      <section class="surface recent-imports" id="recent-imports" aria-labelledby="recent-imports-title" hidden>
+        <h2 id="recent-imports-title">Recently added to LawDB</h2>
+        <ul id="recent-import-list"></ul>
+      </section>
       <p class="surface empty" id="loading">Loading the local review queue…</p>
       <div id="batch-content" hidden>
         <div class="overview">
@@ -109,7 +113,7 @@
   </main>
 
   <dialog id="batch-dialog" aria-labelledby="batch-dialog-title">
-    <div class="dialog-heading"><h2 id="batch-dialog-title">Check prepared laws</h2><form method="dialog"><button class="button" aria-label="Close prepared laws dialog">Close</button></form></div>
+    <div class="dialog-heading"><h2 id="batch-dialog-title">Prepared laws</h2><form method="dialog"><button class="button" aria-label="Close prepared laws dialog">Close</button></form></div>
     <p>Choose up to ten consecutive laws with PDFs and extractions already prepared.</p>
     <form id="batch-form">
       <div class="batch-fields">
@@ -118,7 +122,7 @@
         <label>Last law <input name="last" type="number" min="1" max="999999" required></label>
       </div>
       <p id="batch-error" class="form-error" role="alert"></p>
-      <button class="button primary" type="submit">Start page checks</button>
+      <button class="button primary" type="submit" id="submit-batch">Start page checks</button>
     </form>
   </dialog>
 

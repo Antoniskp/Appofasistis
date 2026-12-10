@@ -113,9 +113,11 @@ starting. An import already committing can finish. Start resumes saved progress.
 is saved. Verification can clear a missing-text claim when the exact quotation
 is already in the draft and can recognize verified printer notices and signatures.
 
-**Continue with next 10** checks the official Gazette catalogue for earlier
-laws, including the previous publication year when needed. It skips sources
-already saved in LawDB and fetches the confirmed Gazettes.
+**Find and add earlier laws** checks the official Gazette catalogue for up to ten
+earlier laws, including the previous publication year when needed. It skips sources
+already saved in LawDB, fetches the confirmed Gazettes and imports passing laws
+automatically. **Check and add prepared laws** runs the same checks and imports
+for a selected range. **Recently added to LawDB** links to saved laws across all batches.
 Large Gazettes download in verified byte ranges, with progress shown in the queue.
 The worker prepares drafts from native PDF text and queues page checks. A Gazette
 with ambiguous article boundaries stays marked in its own row for source review.

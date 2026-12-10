@@ -146,6 +146,23 @@ function batches(output) {
   return catalog.sort((a, b) => Number(b.active) - Number(a.active) || b.updated - a.updated);
 }
 
+function recentImports(catalog) {
+  const receipts = catalog.flatMap(({ receipt, year }) => {
+    const updated = fs.statSync(receipt, { throwIfNoEntry: false })?.mtimeMs;
+    return updated === undefined ? [] : [{ receipt, year, updated }];
+  }).sort((a, b) => b.updated - a.updated);
+  const recent = new Map();
+  for (const { receipt, year } of receipts) {
+    for (const { id } of JSON.parse(read(receipt, '[]')).reverse()) {
+      const number = id?.split(':')[1];
+      if (!numberPattern.test(number) || id !== lawId(number, year) || recent.has(id)) continue;
+      recent.set(id, { id, number, year });
+      if (recent.size === 10) return [...recent.values()];
+    }
+  }
+  return [...recent.values()];
+}
+
 function reviewState(output, batch) {
   const log = read(batch.log);
   const issues = read(batch.errors);
@@ -306,6 +323,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
   let importing = false;
   let continuing = false;
   const getBatch = key => batches(output).find(batch => batch.key === key);
+  const flaggedLaws = () => auto.snapshot().flags.map(({ year, number }) => ({ year, numbers: [number] }));
   const hasLocalPdf = (year, number) => Boolean(fs.statSync(path.join(output, `laws-${year}`, `law-${number}-${year}.pdf`),
     { throwIfNoEntry: false })?.isFile());
   const auto = store && createAutomation({ output, getBatch, openBatch: openAutomaticBatch,
@@ -319,8 +337,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
       if (!tags.models?.some(item => item.name === model)) throw new Error('The local Qwen model is unavailable.');
     },
     async nextBatch(current, signal) {
-      const queued = auto.snapshot().flags.map(flag => ({ year: flag.year, numbers: [flag.number] }));
-      const { year, numbers } = await nextLaws(store, current.year, current.first, { queued, hasLocalPdf, signal });
+      const { year, numbers } = await nextLaws(store, current.year, current.first, { queued: flaggedLaws(), hasLocalPdf, signal });
       if (!numbers.length) return null;
       const key = `${year}-${numbers[0]}-${numbers.at(-1)}`;
       return getBatch(key) || batchFromKey(output, key, numbers);
@@ -367,20 +384,27 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         const tags = await ollama('/api/tags').catch(() => null);
         const batch = selected ? reviewState(output, { ...selected,
           active: selected.active || Boolean(auto?.active && (automation.current?.batchKey || automation.batchKey) === selected.key) }) : null;
-        if (batch && store) {
-          const kinds = await store.sourceKinds(selected.numbers.map(number => lawId(number, selected.year)));
-          const verified = JSON.parse(read(selected.receipt, '[]'));
-          const flags = auto.flagsFor(selected.key);
-          for (const law of batch.laws) {
-            const id = lawId(law.number, law.year);
-            law.added = hasSource(kinds.get(id));
-            law.verified = verified.find(item => item.id === id);
-            if (!law.added) law.automationFlag = flags.find(item => item.number === law.number)?.reason;
+        let recentlyAdded = [];
+        if (store) {
+          const recent = recentImports(catalog);
+          const selectedIds = selected?.numbers.map(number => lawId(number, selected.year)) || [];
+          const ids = [...new Set([...selectedIds, ...recent.map(item => item.id)])];
+          const kinds = ids.length ? await store.sourceKinds(ids) : new Map();
+          recentlyAdded = recent.filter(item => hasSource(kinds.get(item.id)));
+          if (batch) {
+            const verified = JSON.parse(read(selected.receipt, '[]'));
+            const flags = auto.flagsFor(selected.key);
+            for (const law of batch.laws) {
+              const id = lawId(law.number, law.year);
+              law.added = hasSource(kinds.get(id));
+              law.verified = verified.find(item => item.id === id);
+              if (!law.added) law.automationFlag = flags.find(item => item.number === law.number)?.reason;
+            }
           }
         }
         json(res, 200, { model, online: Boolean(tags?.models?.some(item => item.name === model)),
           canWrite: Boolean(store), automation, importing, continuing, busy: importing || continuing || Boolean(auto?.active) || legacyBusy,
-          catalog: catalog.map(({ key, year, first, last }) => ({ key, year, first, last })), batch });
+          catalog: catalog.map(({ key, year, first, last }) => ({ key, year, first, last })), batch, recentlyAdded });
       } else if (req.method === 'GET' && ['/api/findings', '/api/file'].includes(pathname)) {
         const year = searchParams.get('year');
         const number = searchParams.get('law');
@@ -429,10 +453,14 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         const existing = batches(output).find(batch => batch.key === input?.key);
         const batch = existing || batchFromKey(output, String(input?.key));
         if (importing || continuing || auto?.active) throw error(409, 'Wait for the current import or automatic review to finish.');
-        const remaining = existing ? reviewState(output, existing).laws.filter(law =>
-          !law.total || law.checked !== law.total || !law.report).map(law => law.number) : batch.numbers;
-        if (!remaining.length) throw error(409, 'This batch has completed its page checks.');
-        launchBatch({ output, batch, automatic: existing?.automatic === true, numbers: remaining, archiveSettings });
+        if (auto && input?.automatic === true) {
+          auto.start(batch, { singleBatch: true });
+        } else {
+          const remaining = existing ? reviewState(output, existing).laws.filter(law =>
+            !law.total || law.checked !== law.total || !law.report).map(law => law.number) : batch.numbers;
+          if (!remaining.length) throw error(409, 'This batch has completed its page checks.');
+          launchBatch({ output, batch, automatic: existing?.automatic === true, numbers: remaining, archiveSettings });
+        }
         json(res, 202, { key: batch.key });
       } else if (req.method === 'POST' && pathname === '/api/continue') {
         const input = await body(req);
@@ -443,10 +471,10 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         if (importing || continuing || auto?.active || catalog.some(batch => batch.active)) throw error(409, 'Wait for the current batch or import to finish.');
         continuing = true;
         try {
-          const { year, numbers } = await nextLaws(store, current.year, current.first, { queued: catalog, hasLocalPdf });
+          const { year, numbers } = await nextLaws(store, current.year, current.first, { queued: flaggedLaws(), hasLocalPdf });
           if (!numbers.length) throw error(404, 'No earlier missing laws could be confirmed in the official Gazette search.');
           const batch = batchFromKey(output, `${year}-${numbers[0]}-${numbers.at(-1)}`, numbers);
-          launchBatch({ output, batch, automatic: true, archiveSettings });
+          auto.start(batch, { singleBatch: true });
           json(res, 202, { key: batch.key, numbers });
         } finally { continuing = false; }
       } else if (req.method === 'POST' && pathname === '/api/import') {

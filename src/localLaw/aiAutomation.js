@@ -98,6 +98,10 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
       let batch = getBatch(state.batchKey);
       if (!batch) throw new Error('The saved batch is no longer available. Choose a batch to start from.');
       if (!state.remaining.length) {
+        if (state.singleBatch) {
+          save({ status: 'complete', current: null, message: '' });
+          return;
+        }
         batch = await nextBatch(batch, signal);
         signal.throwIfAborted();
         if (!batch) {
@@ -137,16 +141,18 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
       save({ flags });
     },
     snapshot() {
-      const { flags, remaining, retries, retryOnly, ...status } = state;
+      const { flags, remaining, retries, retryOnly, singleBatch, ...status } = state;
       const flagged = Object.values(flags);
       return { ...status, remaining: remaining.length, retriesRemaining: retries?.length || 0, retryOnly: Boolean(retryOnly),
         resumable: canResume(), flagged: flagged.length, flags: flagged.reverse() };
     },
-    start(batch) {
+    start(batch, { singleBatch = false } = {}) {
       if (task) return;
       const resume = state.batchKey === batch.key && ['stopped', 'paused'].includes(state.status);
+      const existing = getBatch(batch.key);
+      if (!existing || !existing.active && existing.numbers.join(',') !== batch.numbers.join(',')) openBatch(batch);
       save({ status: 'running', batchKey: batch.key, remaining: resume ? state.remaining : [...batch.numbers], current: null, message: '',
-        retries: resume ? state.retries : [], retryOnly: false });
+        retries: resume ? state.retries : [], retryOnly: false, singleBatch });
       startTask();
     },
     resume() {

@@ -95,7 +95,8 @@ function nativeSection(section) {
 
 const normalized = text => text.normalize('NFC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('el');
 const normalizedOrder = text => normalized(text)
-  .replace(/^παραγγέλ{1,2}(?:ομε|ουμε) τη δημοσίευσ[ηή] /u, 'παραγγέλλομε τη δημοσίευση ')
+  .replace(/^παραγγέλ{1,2}(?:ομε|ουμε) τη δημοσίευσ[ηή] του(?: παρόντος)?(?= στην εφημερίδα της κυβερνήσεως)/u,
+    'παραγγέλλομε τη δημοσίευση του παρόντος')
   .replace(/\.$/, '');
 const missingQuote = new RegExp(
   /^(?:The )?draft(?: text)?(?: for Article ([\d\p{L}]+)(?:, Paragraph [\d\p{L}]+)?)? (?:is )?missing (?:the )?/.source +

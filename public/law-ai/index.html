@@ -12,9 +12,9 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="/laws/" id="lawdb-home" aria-label="Open LawDB"><strong>LawDB</strong><span>Local AI</span></a>
-      <nav class="modes" aria-label="Local AI views" data-modes>
-        <button type="button" data-mode="review" aria-pressed="true" aria-controls="review-view">Law review</button>
-        <button type="button" data-mode="chat" aria-pressed="false" aria-controls="chat-view">Chat</button>
+      <nav class="modes" aria-label="Local AI views">
+        <a href="#review" data-mode="review" aria-current="page">Law review</a>
+        <a href="#chat" data-mode="chat">Chat</a>
       </nav>
       <p class="model-status" id="model-status" role="status">Checking Qwen…</p>
     </div>
@@ -80,15 +80,24 @@
     <section id="chat-view" aria-labelledby="chat-title" hidden>
       <div class="page-heading">
         <div><h1 id="chat-title">Chat with Qwen</h1><p>Talk to the model running on this PC.</p></div>
-        <button class="button" id="clear-chat" type="button" disabled>Clear chat</button>
+        <button class="button" id="new-chat" type="button">New chat</button>
       </div>
-      <div class="surface chat-panel">
-        <div class="messages" id="messages" aria-label="Chat messages" aria-live="polite"></div>
-        <form class="composer" id="chat-form">
-          <label for="chat-input">Your message</label>
-          <textarea id="chat-input" rows="3" maxlength="5000" placeholder="Ask Qwen a question…" required></textarea>
-          <div class="composer-footer"><p id="chat-status" role="status"></p><button class="button primary" type="submit">Send</button></div>
-        </form>
+      <div class="chat-layout">
+        <aside class="surface chat-history" aria-labelledby="chat-history-title">
+          <h2 id="chat-history-title">History</h2>
+          <p class="muted" id="chat-history-empty">Saved conversations will appear here.</p>
+          <ul id="chat-history-list" aria-label="Saved conversations"></ul>
+          <p class="form-error" id="chat-storage-status" role="status" hidden></p>
+          <button class="button" id="delete-chat" type="button" disabled>Delete selected chat</button>
+        </aside>
+        <div class="surface chat-panel">
+          <div class="messages" id="messages" aria-label="Chat messages" aria-live="polite"></div>
+          <form class="composer" id="chat-form">
+            <label for="chat-input">Your message</label>
+            <textarea id="chat-input" rows="3" maxlength="5000" placeholder="Ask Qwen a question…" required></textarea>
+            <div class="composer-footer"><p id="chat-status" role="status"></p><button class="button primary" type="submit">Send</button></div>
+          </form>
+        </div>
       </div>
     </section>
   </main>

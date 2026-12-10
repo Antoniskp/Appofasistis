@@ -128,19 +128,23 @@ article and paragraph relationships, citation targets, and source attachments
 inside the database transaction. The queue links to the resulting LawDB records
 and reports citation targets that are still pending.
 
-Run the pilot from the repository root in PowerShell.
+Run the staged review from the repository root in PowerShell.
 
 ```powershell
-npm run laws:ai-review -- --year=2026 --only=5364,5365
+npm run laws:ai-review -- --year=2026 --automatic
 ```
 
-The worker reads matched PDFs and extraction JSON from `output/laws-2026/`.
-Omit `--only` to queue all matching pairs missing from the year's recent-law
-manifest. For each law it checks the saved PDF checksum and page count, prepares
+The worker reads matched PDFs and extraction JSON from the selected year's
+output folder. The year defaults to the current year in Greece. It finds pairs
+outside the year's recent-law manifests. Use `--only` to select law numbers
+explicitly or `--all-staged` to include pairs already listed in a manifest.
+For each law it checks the saved PDF checksum and page count, prepares
 a contribution draft, and gives Qwen 3.5 each Gazette page image alongside the
 extracted articles on that page. It saves results after every page. Rerunning the
 command resumes from the remaining pages. Use `--max-pages=3` to check a few
-pages or `--stage-only` to prepare drafts without running the model.
+pages or `--stage-only` to prepare drafts without running the model. For a
+separately staged excerpt, use `--transcribed-pages-only` to limit the review
+to pages with draft text.
 
 Open `output/law-ai/<year>/<law>/review.md` for the findings and PDF page links.
 Compare the generated `*.draft.json` with the original Gazette and save any

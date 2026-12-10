@@ -193,13 +193,13 @@ async function reviewPage(law, index, automatic) {
 
 const inlineText = value => String(value).replace(/[\r\n\t]+/g, ' ').replace(/[\\`*_{}\[\]<>#!|]/g, '\\$&');
 
-function writeReport(law, cache) {
+function writeReport(law, cache, indexes) {
   const reviewed = [];
   const rendered = [];
   const pending = [];
   const findings = [];
   const pdfLink = path.relative(law.directory, law.pdfPath).split(path.sep).map(encodeURIComponent).join('/');
-  for (const index of law.pages.keys()) {
+  for (const index of indexes) {
     const page = index + 1;
     const checkpoint = path.join(cache, `${page}.json`);
     if (!fs.existsSync(checkpoint)) {
@@ -216,6 +216,9 @@ function writeReport(law, cache) {
     `# ${law.name}`, '', inlineText(law.summary.title), '',
     `[Local Gazette PDF](${pdfLink}) · [Official PDF](${law.summary.sourceUrl}) · [Generated draft](${law.name}.draft.json)`, '',
     `The contribution passed structural checks for ${law.summary.articleCount} articles. ${reviewed.length + rendered.length} of ${law.pages.length} PDF pages checked.`,
+    ...(indexes.length < law.pages.length ? [
+      `This review covers only the transcribed draft pages (${pageList(indexes.map(index => index + 1))}).`,
+    ] : []),
     `${model} compared ${reviewed.length} pages. ${rendered.length} pages retained in the PDF passed a rendering check.`,
     'The model can flag text already present in the draft and miss other errors. Verify findings and compare the draft with the Gazette before importing a reviewed copy.', '',
     '## Findings', '', ...(findings.length ? findings : ['The model recorded no findings on the pages checked so far.']), '',
@@ -224,15 +227,25 @@ function writeReport(law, cache) {
   atomicWrite(path.join(law.directory, 'review.md'), lines.join('\n'));
 }
 
-function candidates(input, year, only) {
+function candidates(input, year, only, allStaged) {
   if (only !== undefined) {
     const ids = [...new Set(only.split(','))];
-    if (ids.some(id => !lawNumber.test(id))) throw new Error('Use --only=5364,5365 with law numbers.');
+    if (ids.some(id => !lawNumber.test(id))) throw new Error('Provide a comma-separated list of law numbers for --only.');
     return ids;
   }
-  const config = path.join(root, 'config', year === '2026' ? 'recent-laws.json' : `recent-laws-${year}.json`);
-  const manifested = new Set(fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')).entries.map(entry => entry.number) : []);
-  const names = new Set(fs.readdirSync(input));
+  let names;
+  try { names = new Set(fs.readdirSync(input)); }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  const manifested = new Set();
+  if (!allStaged) {
+    for (const name of ['recent-laws.json', `recent-laws-${year}.json`]) {
+      const config = path.join(root, 'config', name);
+      if (!fs.existsSync(config)) continue;
+      for (const entry of JSON.parse(fs.readFileSync(config, 'utf8')).entries) {
+        if (String(entry.year) === year) manifested.add(String(entry.number));
+      }
+    }
+  }
   return [...names].map(name => /^law-([1-9]\d{0,5})-(\d{4})\.json$/.exec(name))
     .filter(match => match?.[2] === year && !manifested.has(match[1]) && names.has(`law-${match[1]}-${year}.pdf`))
     .map(match => match[1]).sort((a, b) => Number(a) - Number(b));
@@ -240,10 +253,11 @@ function candidates(input, year, only) {
 
 async function main() {
   const { values } = parseArgs({ options: {
-    year: { type: 'string', default: '2026' }, only: { type: 'string' },
-    'stage-only': { type: 'boolean' }, 'max-pages': { type: 'string' }, output: { type: 'string' }, automatic: { type: 'boolean' },
+    year: { type: 'string' }, only: { type: 'string' }, 'all-staged': { type: 'boolean' },
+    'stage-only': { type: 'boolean' }, 'max-pages': { type: 'string' }, 'transcribed-pages-only': { type: 'boolean' },
+    output: { type: 'string' }, automatic: { type: 'boolean' },
   } });
-  const { year, only } = values;
+  const year = values.year ?? new Intl.DateTimeFormat('en', { timeZone: 'Europe/Athens', year: 'numeric' }).format();
   if (!/^\d{4}$/.test(year)) throw new Error('Use a four-digit year.');
   let remaining = Infinity;
   if (values['max-pages'] !== undefined) {
@@ -252,7 +266,7 @@ async function main() {
   }
   const output = values.output || path.join(root, 'output');
   const input = path.join(output, `laws-${year}`);
-  const queue = candidates(input, year, only);
+  const queue = candidates(input, year, values.only, values['all-staged']);
   if (!queue.length) return console.log(`No staged law PDF and extraction pairs awaiting review for ${year}.`);
   const laws = [];
   for (const number of queue) {
@@ -275,8 +289,9 @@ async function main() {
     console.log(`${law.name}: reviewing Gazette pages.`);
     const key = reviewKey(law.jsonHash, law.summary.pdfSha256, law.pages, installed.digest, values.automatic);
     const cache = path.join(law.directory, 'pages', key);
+    const indexes = [...law.pages.keys()].filter(index => !values['transcribed-pages-only'] || law.pages[index]);
     try {
-      const order = [...law.pages.keys()].sort((a, b) => Number(Boolean(law.pages[b])) - Number(Boolean(law.pages[a])));
+      const order = [...indexes].sort((a, b) => Number(Boolean(law.pages[b])) - Number(Boolean(law.pages[a])));
       for (const index of order) {
         if (remaining === 0) break;
         const page = index + 1;
@@ -294,7 +309,7 @@ async function main() {
         console.log(`${law.name}: PDF page ${page}/${law.pages.length}, ${findings.length} findings.`);
       }
     } finally {
-      writeReport(law, cache);
+      writeReport(law, cache, indexes);
     }
   }
 }

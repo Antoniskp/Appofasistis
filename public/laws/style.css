@@ -18,7 +18,7 @@
 /* Reading and navigation: clear labels and comfortable text sizes. */
 :root{--muted:#607066}
 .nav-item{font-size:14px;line-height:1.5}.sidebar-bottom,.sidebar-bottom p{font-size:12px}
-.sidebar .local-ai-link{text-decoration:none}
+.sidebar .nav-item{text-decoration:none}
 .content{max-width:1500px}.page-heading>div>p:last-child{font-size:15px}.button{font-size:13px;min-height:44px}
 .eyebrow{font-size:10px;color:#5e725d}.topbar{font-size:12px}.stat-label{font-size:12px}.stat-caption{font-size:11px;color:#697667}
 .library-intro{display:flex;justify-content:space-between;gap:25px;padding:25px 28px;background:#eaf0e4;border:1px solid #d8e3d1;border-radius:6px;margin-bottom:18px}.library-intro h2{font:27px/1.4 Georgia,serif;margin:0 0 10px}.library-intro p:last-child{font-size:14px;line-height:1.8;max-width:720px;margin:0;color:#50664e}.intro-symbol{font:65px/1.2 Georgia,serif;color:#819873}

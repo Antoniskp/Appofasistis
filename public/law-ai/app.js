@@ -11,9 +11,7 @@ let refreshVersion = 0;
 let lastRefresh;
 let queueUnavailable = false;
 let batchStarting = false;
-let chatBusy = false;
 let automaticAction = false;
-const messages = [];
 const readyToAdd = law => law.total && law.checked === law.total && law.report && !law.added;
 const hasPageTotal = law => law.total > 0 && law.checked <= law.total;
 
@@ -286,19 +284,18 @@ async function startBatch(key) {
   }
 }
 
-function showMode(mode) {
-  for (const button of document.querySelectorAll('[data-mode]')) {
-    const visible = button.dataset.mode === mode;
-    button.setAttribute('aria-pressed', visible);
-    $('#' + button.dataset.mode + '-view').hidden = !visible;
+function showMode() {
+  const mode = location.hash === '#chat' ? 'chat' : 'review';
+  for (const link of document.querySelectorAll('a[data-mode]')) {
+    const visible = link.dataset.mode === mode;
+    if (visible) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+    $('#' + link.dataset.mode + '-view').hidden = !visible;
   }
-}
-
-function renderMessages() {
-  const view = $('#messages');
-  view.innerHTML = messages.map(message => `<article class="message ${message.role}"><span>${message.role === 'user' ? 'You' : 'Qwen'}</span><p>${html(message.content)}</p></article>`).join('');
-  view.scrollTop = view.scrollHeight;
-  $('#clear-chat').disabled = chatBusy || messages.length === 0;
+  if (mode === 'chat') {
+    const view = $('#messages');
+    view.scrollTop = view.scrollHeight;
+  }
 }
 
 $('#new-batch').addEventListener('click', () => {
@@ -371,42 +368,178 @@ document.addEventListener('click', event => {
   if (button) openFindings({ number: button.dataset.law, year: button.dataset.year });
 });
 
-$('[data-modes]').addEventListener('click', event => {
-  const button = event.target.closest('[data-mode]');
-  if (!button) return;
-  history.replaceState(null, '', location.pathname + location.search + (button.dataset.mode === 'chat' ? '#chat' : ''));
-  showMode(button.dataset.mode);
-});
-
-$('#clear-chat').addEventListener('click', () => { messages.length = 0; $('#chat-status').textContent = ''; renderMessages(); });
-$('#chat-form').addEventListener('submit', async event => {
-  event.preventDefault();
+function setupChat() {
+  const prefix = 'lawdb.local-ai.chat.v1:';
+  const unsavedMessage = 'Some conversations could not be saved in this browser. Keep this page open to retain them.';
+  const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const chats = new Map();
+  const unsaved = new Set();
+  const drafts = new Map();
+  const list = $('#chat-history-list');
+  const view = $('#messages');
   const input = $('#chat-input');
-  const content = input.value.trim();
-  if (chatBusy || !content) return;
-  chatBusy = true;
+  const status = $('#chat-status');
+  const storageStatus = $('#chat-storage-status');
   const send = $('#chat-form button');
-  send.disabled = true;
-  input.value = '';
-  messages.push({ role: 'user', content });
-  renderMessages();
-  $('#chat-status').textContent = 'Qwen is replying…';
-  try {
-    const reply = await request('api/chat', { messages: messages.slice(-11) });
-    messages.push({ role: 'assistant', content: reply.content });
-    $('#chat-status').textContent = '';
-  } catch (error) {
-    messages.pop();
-    if (!input.value) input.value = content;
-    $('#chat-status').textContent = error.message;
-  } finally {
-    chatBusy = false;
-    send.disabled = false;
+  const start = $('#new-chat');
+  const remove = $('#delete-chat');
+  let active;
+  let busy = false;
+
+  function readChat(key, value) {
+    try {
+      const chat = JSON.parse(value);
+      if (chat?.id !== key.slice(prefix.length) || typeof chat.updatedAt !== 'string' || !Number.isFinite(Date.parse(chat.updatedAt)) ||
+        !Array.isArray(chat.messages) || chat.messages[0]?.role !== 'user' ||
+        !chat.messages.every(message => ['user', 'assistant'].includes(message?.role) && typeof message.content === 'string')) return;
+      return chat;
+    } catch { return; }
+  }
+
+  function storageMessage(message) {
+    storageStatus.textContent = message;
+    storageStatus.hidden = !message;
+  }
+
+  function recentChats() {
+    return [...chats.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  function renderHistory() {
+    list.innerHTML = recentChats().map(chat => {
+      const title = chat.messages[0].content.replace(/\s+/g, ' ').slice(0, 90);
+      return `<li><button type="button" data-chat="${html(chat.id)}" ${chat.id === active?.id ? 'aria-current="true"' : ''} ${busy ? 'disabled' : ''}>
+        <span title="${html(title)}">${html(title)}</span><time datetime="${html(chat.updatedAt)}">${html(date.format(new Date(chat.updatedAt)))}</time></button></li>`;
+    }).join('');
+    $('#chat-history-empty').hidden = chats.size > 0;
+    start.disabled = send.disabled = busy;
+    remove.disabled = busy || !active;
+  }
+
+  function renderMessages(messages = active?.messages ?? []) {
+    view.innerHTML = messages.map(message => `<article class="message ${message.role}"><span>${message.role === 'user' ? 'You' : 'Qwen'}</span><p>${html(message.content)}</p></article>`).join('');
+    view.scrollTop = view.scrollHeight;
+  }
+
+  function openChat(chat) {
+    if (input.value) drafts.set(active?.id, input.value);
+    else drafts.delete(active?.id);
+    active = chat;
+    input.value = drafts.get(chat?.id) ?? '';
+    status.textContent = '';
+    renderHistory();
     renderMessages();
   }
-});
 
-showMode(location.hash === '#chat' ? 'chat' : 'review');
+  // Serialize writes from other chat tabs where browser locks are supported.
+  function changeStorage(change) {
+    return navigator.locks ? navigator.locks.request(prefix, change) : change();
+  }
+
+  async function saveChat(messages) {
+    const chat = { id: active?.id ?? crypto.randomUUID(), updatedAt: new Date().toISOString(), messages };
+    try {
+      await changeStorage(() => {
+        // Keep both copies if this conversation changed while Qwen was replying.
+        if (active && !unsaved.has(active.id) && localStorage.getItem(prefix + active.id) !== JSON.stringify(active)) {
+          chat.id = crypto.randomUUID();
+        }
+        localStorage.setItem(prefix + chat.id, JSON.stringify(chat));
+      });
+      unsaved.delete(chat.id);
+    } catch {
+      unsaved.add(chat.id);
+    }
+    chats.set(chat.id, chat);
+    active = chat;
+    storageMessage(unsaved.size ? unsavedMessage : '');
+  }
+
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix)) continue;
+      const chat = readChat(key, localStorage.getItem(key));
+      if (chat) chats.set(chat.id, chat);
+    }
+  } catch {
+    storageMessage('Conversation history is unavailable in this browser.');
+  }
+  openChat(recentChats()[0]);
+
+  window.addEventListener('storage', event => {
+    if (!event.key?.startsWith(prefix)) return;
+    const id = event.key.slice(prefix.length);
+    if (unsaved.has(id)) return;
+    const chat = readChat(event.key, event.newValue);
+    if (chat) chats.set(id, chat);
+    else chats.delete(id);
+    if (!busy && active?.id === id) openChat(chat);
+    else renderHistory();
+  });
+
+  list.addEventListener('click', event => {
+    const button = event.target.closest('button[data-chat]');
+    if (busy || !button) return;
+    openChat(chats.get(button.dataset.chat));
+    input.focus();
+  });
+  start.addEventListener('click', () => {
+    openChat();
+    input.focus();
+  });
+
+  remove.addEventListener('click', async () => {
+    if (busy || !active || !window.confirm('Delete this conversation?')) return;
+    const id = active.id;
+    busy = true;
+    renderHistory();
+    try {
+      await changeStorage(() => localStorage.removeItem(prefix + id));
+      chats.delete(id);
+      unsaved.delete(id);
+      input.value = '';
+      openChat();
+      drafts.delete(id);
+      storageMessage(unsaved.size ? unsavedMessage : '');
+    } catch {
+      storageMessage('This conversation could not be deleted from browser storage.');
+    } finally {
+      busy = false;
+      renderHistory();
+      input.focus();
+    }
+  });
+
+  $('#chat-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const content = input.value.trim();
+    if (busy || !content) return;
+    busy = true;
+    input.value = '';
+    drafts.delete(active?.id);
+    const messages = [...(active?.messages ?? []), { role: 'user', content }];
+    renderHistory();
+    renderMessages(messages);
+    status.textContent = 'Qwen is replying…';
+    try {
+      const context = messages.slice(-11).map(({ role, content }) => ({ role, content: content.slice(0, input.maxLength) }));
+      const reply = await request('api/chat', { messages: context });
+      await saveChat([...messages, { role: 'assistant', content: reply.content }]);
+      status.textContent = '';
+    } catch (error) {
+      if (!input.value) input.value = content;
+      status.textContent = error.message;
+    } finally {
+      busy = false;
+      renderHistory();
+      renderMessages();
+    }
+  });
+}
+
+window.addEventListener('hashchange', showMode);
+showMode();
+setupChat();
 async function poll() {
   await refresh();
   setTimeout(poll, 3500);

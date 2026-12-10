@@ -8,15 +8,18 @@ const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-d
 let state;
 let selectedBatch = new URLSearchParams(location.search).get('batch') || undefined;
 let refreshVersion = 0;
+let lastRefresh;
+let queueUnavailable = false;
 let batchStarting = false;
 let chatBusy = false;
 let automaticAction = false;
 const messages = [];
 const readyToAdd = law => law.total && law.checked === law.total && law.report && !law.added;
+const hasPageTotal = law => law.total > 0 && law.checked <= law.total;
 
-async function request(path, data) {
+async function request(path, data, signal) {
   const options = data === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-local-request': '1' }, body: JSON.stringify(data) };
-  const response = await fetch(path, options);
+  const response = await fetch(path, { ...options, signal });
   const body = await response.json();
   if (!response.ok) throw new Error(body.error);
   return body;
@@ -58,8 +61,9 @@ function renderLatest(batch) {
 }
 
 function renderBatch(batch) {
-  const checked = batch.laws.reduce((sum, law) => sum + law.checked, 0);
-  const total = batch.laws.reduce((sum, law) => sum + law.total, 0);
+  const measured = batch.laws.filter(hasPageTotal);
+  const checked = measured.reduce((sum, law) => sum + law.checked, 0);
+  const total = measured.reduce((sum, law) => sum + law.total, 0);
   const added = batch.laws.filter(law => law.added).length;
   const active = batch.laws.find(law => law.number === batch.activeLaw);
   const status = $('#batch-state');
@@ -86,9 +90,8 @@ function renderBatch(batch) {
     <div><dt>Added to LawDB</dt><dd>${added} / ${batch.laws.length}</dd></div>`;
   const resume = $('#resume-batch');
   resume.hidden = !['paused', 'needs_attention'].includes(batch.status);
-  resume.textContent = batch.status === 'needs_attention' ? 'Retry remaining laws' : 'Resume review';
+  resume.textContent = batch.status === 'needs_attention' ? 'Retry page checks' : 'Resume page checks';
   $('#add-reviewed').hidden = !state.canWrite || !batch.laws.some(readyToAdd);
-  updateActions();
 
   $('#queue-rows').innerHTML = batch.laws.map(law => {
     const problem = law.automationFlag || law.preparationError;
@@ -97,10 +100,13 @@ function renderBatch(batch) {
     const text = law.added ? 'Added to LawDB' : problem && !isActive ? 'Needs review' :
       { complete: 'Ready for review', running: law.total ? 'Reviewing' : 'Preparing', partial: 'Partly checked', queued: 'Queued' }[lawStatus];
     const library = new URLSearchParams({ law: `law:${law.number}:${law.year}` });
+    const pages = hasPageTotal(law)
+      ? `<div class="row-progress"><progress value="${law.checked}" max="${law.total}" aria-label="Pages checked for law ${html(label(law))}"></progress><span>${number(law.checked)} / ${number(law.total)}</span></div>`
+      : law.checked ? `${number(law.checked)} saved ${law.checked === 1 ? 'check' : 'checks'}` : '—';
     return `<tr${lawStatus === 'running' ? ' class="is-active"' : ''}>
       <th scope="row">${html(label(law))}${law.title ? `<span class="law-title" lang="el" title="${html(law.title)}">${html(law.title)}</span>` : ''}<span>${number(law.articles)} ${law.articles === 1 ? 'article' : 'articles'}</span></th>
       <td><span class="law-state ${lawStatus}">${text}</span></td>
-      <td><div class="row-progress"><progress value="${law.checked}" max="${Math.max(law.total, 1)}" aria-label="Pages checked for law ${html(label(law))}"></progress><span>${number(law.checked)} / ${number(law.total)}</span></div></td>
+      <td>${pages}</td>
       <td><div class="file-links">${law.pdf ? pdfLink(law) : ''}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
         ${law.checked ? findingsButton(law) : ''}${law.report ? `<a href="${html(artifact(law, 'report'))}" download>Report</a>` : ''}
         ${law.added ? `<a href="/laws/#${html(library)}">Open in LawDB</a>` : ''}</div>
@@ -114,7 +120,7 @@ function renderBatch(batch) {
 
 function notice(message) {
   const target = $('#state-error');
-  target.textContent = message;
+  if (target.textContent !== message) target.textContent = message;
   target.hidden = !message;
 }
 
@@ -124,32 +130,46 @@ function progressMessage(message) {
 }
 
 function updateActions() {
-  const disabled = batchStarting || Boolean(state?.busy);
+  const unavailable = !state || queueUnavailable;
+  const disabled = unavailable || batchStarting || automaticAction || Boolean(state?.busy);
   const automatic = state?.automation;
   const autoActive = ['running', 'stopping'].includes(automatic?.status);
-  $('#start-automatic').disabled = automaticAction || autoActive || batchStarting || !state?.canWrite || !state.batch || state.importing || state.continuing;
-  $('#stop-automatic').disabled = automaticAction || automatic?.status !== 'running';
-  const retryDisabled = automaticAction || autoActive || batchStarting || Boolean(state?.importing || state?.continuing);
-  $('#retry-flagged').disabled = retryDisabled;
-  for (const button of $('#automatic-flag-list').querySelectorAll('[data-retry-law]')) button.disabled = retryDisabled;
+  const automaticDisabled = unavailable || automaticAction || autoActive || batchStarting || !state?.canWrite || state.importing || state.continuing;
+  const resume = $('#resume-automatic');
+  resume.hidden = !automatic?.resumable;
+  resume.disabled = automaticDisabled;
+  const start = $('#start-automatic');
+  start.hidden = autoActive || !state?.batch || (automatic?.resumable && automatic.batchKey === state.batch.key);
+  start.disabled = automaticDisabled;
+  const stop = $('#stop-automatic');
+  stop.hidden = !autoActive;
+  stop.disabled = unavailable || automaticAction || automatic?.status !== 'running';
+  $('#retry-flagged').disabled = automaticDisabled;
+  for (const button of $('#automatic-flag-list').querySelectorAll('[data-retry-law]')) button.disabled = automaticDisabled;
   $('#new-batch').disabled = disabled;
   $('#continue-batch').hidden = !state?.canWrite || !state.batch;
   $('#continue-batch').disabled = disabled;
   $('#resume-batch').disabled = disabled;
-  $('#add-reviewed').disabled = batchStarting || autoActive || Boolean(state?.importing);
+  $('#add-reviewed').disabled = unavailable || batchStarting || automaticAction || autoActive || Boolean(state?.importing || state?.continuing);
 }
 
-function renderAutomation(automatic) {
+function renderAutomation(automatic, previous) {
   $('#automatic-review').hidden = !automatic;
   if (!automatic) return;
   const messages = { idle: 'Start checks and adds one law at a time from the selected batch.',
     running: automatic.current ? `Automatic review · Law ${label(automatic.current)}` :
       automatic.legacyBusy ? 'Automatic review will start after the current manual batch finishes.' : 'Finding the next missing law…',
     stopping: 'Stopping automatic review. Any import already saving will finish.',
-    stopped: 'Automatic review stopped. Start resumes from saved progress.',
+    stopped: 'Automatic review stopped.',
     paused: 'Automatic review paused.', complete: 'Automatic review finished.' };
-  $('#automatic-status').textContent = [messages[automatic.status], automatic.message,
-    automatic.status !== 'idle' ? `${automatic.added} added · ${automatic.flagged} flagged` : ''].filter(Boolean).join(' ');
+  const counts = [];
+  if (automatic.retriesRemaining) counts.push(`${number(automatic.retriesRemaining)} flagged to retry`);
+  if (automatic.remaining && !automatic.retryOnly) counts.push(`${number(automatic.remaining)} left in batch`);
+  if (automatic.status !== 'idle') counts.push(`${number(automatic.added)} added`, `${number(automatic.flagged)} flagged`);
+  const status = [messages[automatic.status], automatic.message, counts.join(' · ')].filter(Boolean).join(' ');
+  if ($('#automatic-status').textContent !== status) $('#automatic-status').textContent = status;
+  if (JSON.stringify(automatic.flags) === JSON.stringify(previous?.flags) &&
+    automatic.current?.number === previous?.current?.number && automatic.current?.year === previous?.current?.year) return;
   const details = $('#automatic-flags');
   details.hidden = !automatic.flagged;
   $('#automatic-flag-count').textContent = `Flagged laws (${automatic.flagged})`;
@@ -164,16 +184,19 @@ async function refresh() {
   const version = ++refreshVersion;
   try {
     const query = selectedBatch ? `?${new URLSearchParams({ batch: selectedBatch })}` : '';
-    const next = await request('api/state' + query);
+    const next = await request('api/state' + query, undefined, AbortSignal.timeout(10_000));
     if (version !== refreshVersion) return;
+    const recovered = queueUnavailable;
+    queueUnavailable = false;
+    lastRefresh = Date.now();
     notice(next.batch?.lastError || '');
-    if (JSON.stringify(state) === JSON.stringify(next)) return;
+    if (!recovered && JSON.stringify(state) === JSON.stringify(next)) return;
+    const previous = state;
     state = next;
-    renderAutomation(state.automation);
+    renderAutomation(state.automation, previous?.automation);
     const model = $('#model-status');
     model.textContent = state.online ? 'Qwen 3.5 4B online' : 'Qwen is offline';
     model.classList.toggle('online', state.online);
-    updateActions();
     const batch = state.batch;
     $('#batch-content').hidden = !batch;
     $('#loading').hidden = Boolean(batch);
@@ -184,8 +207,16 @@ async function refresh() {
       $('#batch-select').value = batch.key;
       renderBatch(batch);
     }
+    updateActions();
   } catch (error) {
-    if (version === refreshVersion) notice(error.message || 'Could not refresh the local queue.');
+    if (version !== refreshVersion) return;
+    queueUnavailable = true;
+    const message = error.name === 'TimeoutError' ? 'The queue took too long to respond.' : 'The local queue could not be refreshed.';
+    notice([message, lastRefresh && `Showing progress from ${clock.format(lastRefresh)}.`, 'Use Refresh queue to try again.'].filter(Boolean).join(' '));
+    if (!state?.batch) $('#loading').hidden = true;
+    $('#model-status').textContent = 'Qwen status unavailable';
+    $('#model-status').classList.remove('online');
+    updateActions();
   }
 }
 
@@ -195,7 +226,7 @@ async function setAutomatic(action, input = {}) {
   progressMessage('');
   try {
     await request(`api/automation/${action}`, input);
-    if (action === 'start' || action === 'retry') selectedBatch = undefined;
+    if (action !== 'stop') selectedBatch = undefined;
     await refresh();
   } catch (issue) {
     progressMessage(issue.message);
@@ -206,7 +237,14 @@ async function setAutomatic(action, input = {}) {
 }
 
 $('#start-automatic').addEventListener('click', () => setAutomatic('start', { key: state.batch.key }));
+$('#resume-automatic').addEventListener('click', () => setAutomatic('resume'));
 $('#stop-automatic').addEventListener('click', () => setAutomatic('stop'));
+$('#refresh-queue').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try { await refresh(); }
+  finally { button.disabled = false; }
+});
 $('#retry-flagged').addEventListener('click', () => setAutomatic('retry'));
 $('#automatic-flag-list').addEventListener('click', event => {
   const button = event.target.closest('[data-retry-law]');
@@ -240,7 +278,6 @@ async function startBatch(key) {
     await request('api/batch', { key });
     selectedBatch = key;
     $('#batch-dialog').close();
-    state = undefined;
     await refresh();
   } finally {
     batchStarting = false;
@@ -277,7 +314,7 @@ $('#batch-form').addEventListener('submit', event => {
   startBatch(`${Number(form.year)}-${Number(form.first)}-${Number(form.last)}`).catch(error => { $('#batch-error').textContent = error.message; });
 });
 
-$('#resume-batch').addEventListener('click', () => startBatch(state.batch.key).catch(error => notice(error.message)));
+$('#resume-batch').addEventListener('click', () => startBatch(state.batch.key).catch(error => progressMessage(error.message)));
 $('#batch-select').addEventListener('change', event => { selectedBatch = event.target.value; progressMessage(''); refresh(); });
 
 $('#continue-batch').addEventListener('click', async () => {

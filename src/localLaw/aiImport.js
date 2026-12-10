@@ -8,6 +8,7 @@ const { prepareContribution, cachePdf } = require('../../scripts/import-law-cont
 const { buildRecentGraph } = require('../../scripts/import-recent-laws');
 const { draftByPage, makeDraft, model, ollama, reviewKey } = require('../../scripts/review-laws-local');
 const { atomicWrite, sha256 } = require('./releases');
+const { fetchOfficialGazette } = require('./officialGazette');
 
 const lawId = (number, year) => `law:${number}:${year}`;
 const hasSource = kind => kind === 'source_text' || kind === 'archival_scan';
@@ -16,54 +17,68 @@ const problem = (message, status = 400) => Object.assign(new Error(message), { s
 async function officialGazetteExists(year, number, signal) {
   let response;
   try {
-    const timeout = AbortSignal.timeout(10_000);
-    response = await fetch(`https://api.et.gr/apiLAW/1/${year}/${number}/html`,
-      { redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    response = await fetchOfficialGazette(`https://api.et.gr/apiLAW/1/${year}/${number}/html`, { timeout: 10_000, signal });
     await response.body?.cancel();
   } catch {
     signal?.throwIfAborted();
     throw problem('Could not reach the National Printing House to check publication years. Try again.', 502);
   }
   if (response.status === 404) return false;
+  if ([403, 429].includes(response.status)) {
+    throw problem('The National Printing House is limiting requests. Wait at least a minute before resuming the search.', 503);
+  }
   if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) {
     throw problem(`The National Printing House could not confirm law ${number}/${year} (HTTP ${response.status}). Try again.`, 502);
   }
   return true;
 }
 
-async function nextLaws(store, year, before, queued = [], exists = officialGazetteExists, signal) {
-  const years = [year, String(Number(year) - 1)].filter(value => Number(value) >= 1833);
-  if (!years.length) return { year: undefined, numbers: [] };
+async function nextLaws(store, year, before, { queued = [], exists = officialGazetteExists, hasLocalPdf = () => false, signal } = {}) {
   const exclusions = new Set(queued.flatMap(batch => batch.numbers.map(number => lawId(number, batch.year))));
   const numbers = [];
+  let latestYear = Number(year);
   let publicationYear;
   let remainingLookups = 40;
-  for (let latest = Number(before) - 1; latest > 0 && numbers.length < 10 && remainingLookups; latest -= 100) {
+  let blockFloor = Infinity;
+  let blockYear;
+  let years;
+  let kinds;
+  for (let candidate = Number(before) - 1; candidate > 0 && latestYear >= 1833 && numbers.length < 10; candidate--) {
     signal?.throwIfAborted();
-    const candidates = Array.from({ length: Math.min(latest, 100) }, (_, index) => String(latest - index));
-    const kinds = await store.sourceKinds(years.flatMap(value => candidates.map(number => lawId(number, value))));
-    // Modern Greek law numbering continues across publication years. A saved
-    // source identifies its year without another Gazette request for that number.
-    const unsaved = candidates.filter(number => !years.some(value => hasSource(kinds.get(lawId(number, value)))));
-    for (let offset = 0; offset < unsaved.length && numbers.length < 10 && remainingLookups; offset += 10) {
-      for (const candidateYear of publicationYear ? [publicationYear] : years) {
-        const missing = unsaved.slice(offset, offset + 10).filter(number =>
-          !exclusions.has(lawId(number, candidateYear))).slice(0, remainingLookups);
-        if (!missing.length) continue;
-        remainingLookups -= missing.length;
-        signal?.throwIfAborted();
-        const confirmed = await Promise.all(missing.map(number => exists(candidateYear, number, signal)));
-        if (confirmed.some(Boolean)) {
-          publicationYear = candidateYear;
-          numbers.push(...missing.filter((_, index) => confirmed[index]).slice(0, 10 - numbers.length));
+    if (candidate < blockFloor || latestYear !== blockYear) {
+      blockFloor = Math.max(1, candidate - 99);
+      blockYear = latestYear;
+      years = latestYear > 1833 ? [String(latestYear), String(latestYear - 1)] : [String(latestYear)];
+      const candidates = Array.from({ length: candidate - blockFloor + 1 }, (_, index) => String(candidate - index));
+      kinds = await store.sourceKinds(years.flatMap(value => candidates.map(number => lawId(number, value))));
+    }
+
+    const number = String(candidate);
+    if (publicationYear && exclusions.has(lawId(number, publicationYear))) continue;
+    // Modern law numbering continues across years. Use saved sources and cached
+    // Gazettes to locate the year before making any calls to the public API.
+    let confirmedYear = years.find(value => hasSource(kinds.get(lawId(number, value))) || hasLocalPdf(value, number));
+    if (!confirmedYear) {
+      for (const candidateYear of years) {
+        if (exclusions.has(lawId(number, candidateYear))) continue;
+        if (!remainingLookups) {
+          if (numbers.length) return { year: publicationYear, numbers: numbers.reverse() };
+          throw problem('The Gazette search reached its lookup limit before confirming an earlier missing law.', 422);
+        }
+        remainingLookups--;
+        if (await exists(candidateYear, number, signal)) {
+          confirmedYear = candidateYear;
           break;
         }
-        if (publicationYear) return { year: publicationYear, numbers: numbers.reverse() };
       }
     }
-  }
-  if (!numbers.length && !remainingLookups) {
-    throw problem('The Gazette search reached its lookup limit before confirming an earlier missing law.', 422);
+    if (!confirmedYear) continue;
+    if (publicationYear && confirmedYear !== publicationYear) break;
+    latestYear = Number(confirmedYear);
+    const id = lawId(number, confirmedYear);
+    if (hasSource(kinds.get(id)) || exclusions.has(id)) continue;
+    publicationYear = confirmedYear;
+    numbers.push(number);
   }
   return { year: publicationYear, numbers: numbers.reverse() };
 }

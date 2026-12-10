@@ -25,16 +25,25 @@
       <div class="page-heading">
         <div><h1 id="review-title">Law review</h1><p>Follow Qwen as it compares drafts with the official Gazettes.</p></div>
         <div class="review-actions">
-          <button class="button primary" type="button" id="start-automatic" disabled>Start</button>
-          <button class="button" type="button" id="stop-automatic" disabled>Stop</button>
-          <button class="button" type="button" id="new-batch">Choose laws</button>
-          <button class="button" type="button" id="continue-batch" hidden>Continue with next 10</button>
+          <button class="button" type="button" id="new-batch" disabled>Check prepared laws</button>
+          <button class="button" type="button" id="continue-batch" hidden>Find and check earlier laws</button>
+          <button class="button" type="button" id="refresh-queue">Refresh queue</button>
         </div>
       </div>
       <section class="surface automatic-review" id="automatic-review" aria-label="Automatic review" hidden>
-        <p id="automatic-status" role="status"></p>
-        <details id="automatic-flags" hidden><summary id="automatic-flag-count"></summary><ul id="automatic-flag-list"></ul>
-          <button class="button" type="button" id="retry-flagged">Retry flagged laws</button></details>
+        <div class="automatic-heading">
+          <p id="automatic-status" role="status"></p>
+          <div class="review-actions">
+            <button class="button primary" type="button" id="start-automatic" disabled>Start automatic review</button>
+            <button class="button primary" type="button" id="resume-automatic" hidden>Resume automatic review</button>
+            <button class="button" type="button" id="stop-automatic" hidden>Stop automatic review</button>
+          </div>
+        </div>
+        <details id="automatic-flags" hidden>
+          <summary id="automatic-flag-count"></summary>
+          <button class="button" type="button" id="retry-flagged">Retry all flagged laws</button>
+          <ul id="automatic-flag-list"></ul>
+        </details>
       </section>
       <p class="notice" id="state-error" role="alert" hidden></p>
       <p class="action-status" id="action-status" role="status" hidden></p>
@@ -47,7 +56,7 @@
             <p class="batch-description" id="batch-description"></p>
             <progress id="batch-progress" value="0" max="1" aria-label="Pages checked across the batch"></progress>
             <dl class="metrics" id="metrics"></dl>
-            <button type="button" class="button on-dark" id="resume-batch" hidden>Resume review</button>
+            <button type="button" class="button on-dark" id="resume-batch" hidden>Resume page checks</button>
             <button type="button" class="button on-dark" id="add-reviewed" hidden>Add reviewed laws</button>
           </section>
           <section class="surface latest" aria-labelledby="latest-title">
@@ -85,7 +94,7 @@
   </main>
 
   <dialog id="batch-dialog" aria-labelledby="batch-dialog-title">
-    <div class="dialog-heading"><h2 id="batch-dialog-title">New batch</h2><form method="dialog"><button class="button" aria-label="Close new batch dialog">Close</button></form></div>
+    <div class="dialog-heading"><h2 id="batch-dialog-title">Check prepared laws</h2><form method="dialog"><button class="button" aria-label="Close prepared laws dialog">Close</button></form></div>
     <p>Choose up to ten consecutive laws with PDFs and extractions already prepared.</p>
     <form id="batch-form">
       <div class="batch-fields">
@@ -94,7 +103,7 @@
         <label>Last law <input name="last" type="number" min="1" max="999999" required></label>
       </div>
       <p id="batch-error" class="form-error" role="alert"></p>
-      <button class="button primary" type="submit">Start review</button>
+      <button class="button primary" type="submit">Start page checks</button>
     </form>
   </dialog>
 

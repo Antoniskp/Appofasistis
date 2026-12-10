@@ -47,9 +47,15 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
   const filename = path.join(output, 'law-ai', 'automation.json');
   const empty = { status: 'idle', batchKey: null, remaining: [], flags: {}, added: 0 };
   let state = fs.existsSync(filename) ? JSON.parse(fs.readFileSync(filename, 'utf8')) : empty;
-  if (['running', 'stopping'].includes(state.status)) state = { ...state, status: 'stopped', current: null };
+  if (['running', 'stopping'].includes(state.status)) {
+    state = { ...state, status: 'stopped', current: null, message: 'The previous run was interrupted. Its progress is saved.' };
+  }
   let task;
   let aborter;
+
+  function canResume() {
+    return ['stopped', 'paused'].includes(state.status) && Boolean(state.retries?.length || (!state.retryOnly && state.batchKey));
+  }
 
   function save(changes) {
     const updated = { ...state, ...changes };
@@ -133,7 +139,8 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
     snapshot() {
       const { flags, remaining, retries, retryOnly, ...status } = state;
       const flagged = Object.values(flags);
-      return { ...status, flagged: flagged.length, flags: flagged.reverse() };
+      return { ...status, remaining: remaining.length, retriesRemaining: retries?.length || 0, retryOnly: Boolean(retryOnly),
+        resumable: canResume(), flagged: flagged.length, flags: flagged.reverse() };
     },
     start(batch) {
       if (task) return;
@@ -141,6 +148,12 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
       save({ status: 'running', batchKey: batch.key, remaining: resume ? state.remaining : [...batch.numbers], current: null, message: '',
         retries: resume ? state.retries : [], retryOnly: false });
       startTask();
+    },
+    resume() {
+      if (task || !canResume()) return false;
+      save({ status: 'running', current: null, message: '' });
+      startTask();
+      return true;
     },
     retry(ids, resume) {
       const retries = [...new Set(ids || Object.keys(state.flags))].filter(id => state.flags[id]);

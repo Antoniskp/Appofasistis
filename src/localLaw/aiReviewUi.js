@@ -274,6 +274,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
   let importing = false;
   let continuing = false;
   const getBatch = key => batches(output).find(batch => batch.key === key);
+  const hasLocalPdf = (year, number) => Boolean(fs.statSync(path.join(output, `laws-${year}`, `law-${number}-${year}.pdf`),
+    { throwIfNoEntry: false })?.isFile());
   const auto = store && createAutomation({ output, getBatch, openBatch: openAutomaticBatch,
     process: input => processLaw({ ...input, store }),
     async initialize(signal) {
@@ -285,7 +287,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
       if (!tags.models?.some(item => item.name === model)) throw new Error('The local Qwen model is unavailable.');
     },
     async nextBatch(current, signal) {
-      const { year, numbers } = await nextLaws(store, current.year, current.first, [], undefined, signal);
+      const queued = auto.snapshot().flags.map(flag => ({ year: flag.year, numbers: [flag.number] }));
+      const { year, numbers } = await nextLaws(store, current.year, current.first, { queued, hasLocalPdf, signal });
       if (!numbers.length) return null;
       const key = `${year}-${numbers[0]}-${numbers.at(-1)}`;
       return getBatch(key) || batchFromKey(output, key, numbers);
@@ -325,8 +328,10 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         const catalog = batches(output);
         const legacyBusy = catalog.some(batch => batch.active);
         const automation = auto && { ...auto.snapshot(), legacyBusy };
+        const automaticKey = automation?.current?.batchKey || automation?.batchKey;
+        const automaticBatch = catalog.find(batch => batch.key === automaticKey);
         const selected = catalog.find(batch => batch.key === searchParams.get('batch')) ||
-          (auto?.active && catalog.find(batch => batch.key === (automation.current?.batchKey || automation.batchKey))) || catalog[0];
+          (auto?.active && automaticBatch) || catalog.find(batch => batch.active) || (automation?.resumable && automaticBatch) || catalog[0];
         const tags = await ollama('/api/tags').catch(() => null);
         const batch = selected ? reviewState(output, { ...selected,
           active: selected.active || Boolean(auto?.active && (automation.current?.batchKey || automation.batchKey) === selected.key) }) : null;
@@ -369,6 +374,12 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         if (!batch) throw error(400, 'Choose a batch to start from.');
         auto.start(batch);
         json(res, 202, auto.snapshot());
+      } else if (req.method === 'POST' && pathname === '/api/automation/resume') {
+        await body(req);
+        if (!auto) throw error(403, 'Use Local AI inside Appofasistis to resume automatic review.');
+        if (importing || continuing || auto.active) throw error(409, 'Wait for the current automatic review, import, or Gazette search to finish.');
+        if (!auto.resume()) throw error(409, 'There is no saved automatic review to resume.');
+        json(res, 202, auto.snapshot());
       } else if (req.method === 'POST' && pathname === '/api/automation/stop') {
         await body(req);
         if (!auto) throw error(403, 'Use Local AI inside Appofasistis to stop automatic review.');
@@ -400,7 +411,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         if (importing || continuing || auto?.active || catalog.some(batch => batch.active)) throw error(409, 'Wait for the current batch or import to finish.');
         continuing = true;
         try {
-          const { year, numbers } = await nextLaws(store, current.year, current.first, catalog);
+          const { year, numbers } = await nextLaws(store, current.year, current.first, { queued: catalog, hasLocalPdf });
           if (!numbers.length) throw error(404, 'No earlier missing laws could be confirmed in the official Gazette search.');
           const batch = batchFromKey(output, `${year}-${numbers[0]}-${numbers.at(-1)}`, numbers);
           launchBatch({ output, batch, automatic: true, archiveSettings });

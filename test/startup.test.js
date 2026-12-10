@@ -14,17 +14,21 @@ async function withServer(handler, fn) {
   finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 }
 
-test('second launcher recognizes the running law app without starting another instance', async () => {
+test('second launcher recognizes the running law app even if the graph is unavailable', async () => {
   await withServer((req, res) => {
-    assert.equal(req.url, '/api/laws/status');
-    res.end(JSON.stringify({ storageEngine: 'Neo4j', stats: { documents: 4 } }));
+    if (req.url === '/health') {
+      res.end(JSON.stringify({ service: 'appofasistis', ok: true }));
+      return;
+    }
+    res.writeHead(503);
+    res.end();
   }, async port => {
     assert.deepEqual(await checkLocalStartup(port), { alreadyRunning: true, url: 'http://localhost:' + port + '/' });
   });
 });
 
 test('an unrelated occupied port produces a clear startup error', async () => {
-  await withServer((req, res) => { res.writeHead(404); res.end('Other app'); }, async port => {
+  await withServer((req, res) => { res.end(JSON.stringify({ service: 'another-app', ok: true })); }, async port => {
     await assert.rejects(checkLocalStartup(port), /being used by another application/);
   });
 });

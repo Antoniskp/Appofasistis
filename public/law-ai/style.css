@@ -53,9 +53,11 @@ a { color: var(--forest); text-underline-offset: .22em; }
 .notice { margin-bottom: 16px; border-radius: 7px; padding: 11px 15px; background: #f8ece0; color: #774a2d; }
 .action-status { margin-bottom: 16px; border-radius: 7px; padding: 11px 15px; background: var(--pale); color: var(--forest); }
 .automatic-review { padding: 12px 16px; margin-bottom: 16px; }
-.automatic-review p { margin: 0; }
+.automatic-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.automatic-heading p { flex: 1 1 35ch; }
 .automatic-review details { margin-top: 8px; }
 .automatic-review summary { cursor: pointer; }
+#retry-flagged { margin-top: 10px; }
 .overview { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; align-items: stretch; }
 .batch-card { background: var(--forest); color: #f3fbf0; border-radius: 12px; padding: 24px 26px; min-width: 0; }
 .batch-heading, .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

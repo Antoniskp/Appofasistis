@@ -165,7 +165,7 @@ test('Local AI only accepts consecutive batches of up to ten laws', () => {
 
 test('continuing from an existing batch skips imported and queued laws', async () => {
   const store = { sourceKinds: async () => new Map([['law:5090:2024', 'source_text'], ['law:5089:2024', 'archival_scan'], ['law:5091:2024', 'parliament_metadata']]) };
-  const { year, numbers } = await nextLaws(store, '2024', '5092', [{ year: '2024', numbers: ['5088'] }], async () => true);
+  const { year, numbers } = await nextLaws(store, '2024', '5092', { queued: [{ year: '2024', numbers: ['5088'] }], exists: async () => true });
   assert.equal(year, '2024');
   assert.deepEqual(numbers, ['5079', '5080', '5081', '5082', '5083', '5084', '5085', '5086', '5087', '5091']);
   assert.deepEqual(batchFromKey('output', '2024-5079-5091', numbers).numbers, numbers);
@@ -175,14 +175,14 @@ test('continuing across January uses the verified publication year', async () =>
   const store = { sourceKinds: async () => new Map([['law:5079:2023', 'source_text']]) };
   const queued = [{ year: '2024', numbers: ['5073'] }, { year: '2023', numbers: ['5078'] }];
   const exists = async (year, number) => year === '2023' && Number(number) < 5080;
-  const result = await nextLaws(store, '2024', '5080', queued, exists);
+  const result = await nextLaws(store, '2024', '5080', { queued, exists });
   assert.deepEqual(result, { year: '2023', numbers: ['5068', '5069', '5070', '5071', '5072', '5073', '5074', '5075', '5076', '5077'] });
 });
 
 test('continuing keeps January and December publications in separate batches', async () => {
   const store = { sourceKinds: async () => new Map() };
   const exists = async (year, number) => year === (Number(number) >= 5080 ? '2024' : '2023');
-  assert.deepEqual(await nextLaws(store, '2024', '5082', [], exists), { year: '2024', numbers: ['5080', '5081'] });
+  assert.deepEqual(await nextLaws(store, '2024', '5082', { exists }), { year: '2024', numbers: ['5080', '5081'] });
 });
 
 test('continuing scans past a long stretch of saved laws without spending Gazette lookups on them', async () => {
@@ -195,20 +195,31 @@ test('continuing scans past a long stretch of saved laws without spending Gazett
     queried.push([year, number]);
     return year === '2023';
   };
-  assert.deepEqual(await nextLaws(store, '2024', '5100', [], exists), {
+  assert.deepEqual(await nextLaws(store, '2024', '5100', { exists }), {
     year: '2023', numbers: ['4940', '4941', '4942', '4943', '4944', '4945', '4946', '4947', '4948', '4949'],
   });
-  assert.equal(queried.length, 20);
-  assert.ok(queried.every(([, number]) => Number(number) < 4950));
+  assert.equal(queried.length, 10);
+  assert.ok(queried.every(([year, number]) => year === '2023' && Number(number) < 4950));
+});
+
+test('continuing follows cached Gazettes across years and skips previously flagged laws without a network request', async () => {
+  const store = { sourceKinds: async () => new Map([['law:4860:2021', 'source_text']]) };
+  const queued = [{ year: '2020', numbers: ['4859'] }, { year: '2019', numbers: ['4858'] }];
+  const cached = new Set(['law:4859:2020', 'law:4858:2019', 'law:4857:2019', 'law:4856:2019', 'law:4855:2019',
+    'law:4854:2019', 'law:4853:2019', 'law:4852:2019', 'law:4851:2019', 'law:4850:2019', 'law:4849:2019', 'law:4848:2019']);
+  const result = await nextLaws(store, '2022', '4861', { queued, hasLocalPdf: (year, number) => cached.has(`law:${number}:${year}`),
+    exists: async () => assert.fail('Cached Gazettes should not require remote lookups'),
+  });
+  assert.deepEqual(result, { year: '2019', numbers: ['4848', '4849', '4850', '4851', '4852', '4853', '4854', '4855', '4856', '4857'] });
 });
 
 test('exhausting the Gazette lookup limit reports an incomplete search', async () => {
   const store = { sourceKinds: async () => new Map() };
   let lookups = 0;
   const exists = async () => { lookups++; return false; };
-  await assert.rejects(nextLaws(store, '2024', '5100', [], exists), { message: /lookup limit/, status: 422 });
+  await assert.rejects(nextLaws(store, '2024', '5100', { exists }), { message: /lookup limit/, status: 422 });
   assert.equal(lookups, 40);
-  assert.deepEqual(await nextLaws(store, '2024', '1', [], exists), { year: undefined, numbers: [] });
+  assert.deepEqual(await nextLaws(store, '2024', '1', { exists }), { year: undefined, numbers: [] });
 });
 
 test('automatic verification flags a finding and accepts only clean or PDF-only pages', () => {
@@ -306,7 +317,9 @@ test('automatic review flags an individual law, then stops and resumes the same 
 
   stopping = false;
   const resumed = createAutomation(options);
-  resumed.start(first);
+  assert.equal(resumed.snapshot().remaining, 1);
+  assert.equal(resumed.snapshot().resumable, true);
+  assert.equal(resumed.resume(), true);
   for (let attempt = 0; resumed.active && attempt < 30; attempt++) await new Promise(setImmediate);
   assert.equal(resumed.snapshot().status, 'complete');
   assert.equal(resumed.snapshot().added, 4);
@@ -318,6 +331,35 @@ test('automatic review flags an individual law, then stops and resumes the same 
   assert.equal(retrying.snapshot().status, 'stopped');
   assert.equal(retrying.snapshot().flagged, 0);
   assert.equal(calls.at(-1), '5064');
+});
+
+test('resuming an interrupted flag retry keeps the original retry scope', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-resume-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const batch = batchFromKey(output, '2023-5064-5065');
+  const id = 'law:5064:2023';
+  fs.mkdirSync(batch.directory, { recursive: true });
+  fs.writeFileSync(batch.log, '');
+  fs.writeFileSync(path.join(output, 'law-ai', 'automation.json'), JSON.stringify({
+    status: 'running', batchKey: batch.key, remaining: ['5065'], added: 0,
+    current: { batchKey: batch.key, number: '5064', year: batch.year },
+    flags: { [id]: { batchKey: batch.key, number: '5064', year: batch.year, reason: 'Check the heading.' } },
+    retries: [id], retryOnly: true,
+  }));
+  const calls = [];
+  const automation = createAutomation({ output, getBatch: () => batch, openBatch() {}, nextBatch: async () => null,
+    async process({ number }) { calls.push(number); return true; },
+  });
+  const saved = automation.snapshot();
+  assert.equal(saved.status, 'stopped');
+  assert.equal(saved.current, null);
+  assert.equal(saved.resumable, true);
+  assert.equal(saved.retriesRemaining, 1);
+  assert.equal(automation.resume(), true);
+  for (let attempt = 0; automation.active && attempt < 30; attempt++) await new Promise(setImmediate);
+  assert.deepEqual(calls, ['5064']);
+  assert.equal(automation.snapshot().remaining, 1);
+  assert.equal(automation.snapshot().flagged, 0);
 });
 
 test('automatic review waits for a live batch but skips a stale PID record', { timeout: 5000 }, async t => {
@@ -360,7 +402,7 @@ test('automatic review waits for a live batch but skips a stale PID record', { t
 
   const old = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
   fs.utimesSync(batch.run, old, old);
-  assert.equal((await post('/api/automation/start', { key: batch.key })).status, 202);
+  assert.equal((await post('/api/automation/resume', {})).status, 202);
   await reviewStarted.promise;
   assert.equal(JSON.parse(fs.readFileSync(batch.run)).pid, undefined);
 });

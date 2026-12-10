@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
+const { fetchOfficialGazette } = require('../src/localLaw/officialGazette');
 
 const chunkBytes = 8 * 1024 * 1024;
 const maxBytes = 512 * 1024 * 1024;
@@ -10,9 +11,8 @@ const maxBytes = 512 * 1024 * 1024;
 async function fetchRange(url, start, end, size, signal) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const timeout = AbortSignal.timeout(40_000);
-      const response = await fetch(url, {
-        redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout, headers: { range: `bytes=${start}-${end}` },
+      const response = await fetchOfficialGazette(url, {
+        timeout: 40_000, signal, headers: { range: `bytes=${start}-${end}` },
       });
       const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range'));
       if (response.status !== 206 || !range || !response.headers.get('content-type')?.startsWith('application/pdf')) {

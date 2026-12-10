@@ -378,6 +378,7 @@ function setupChat() {
   const list = $('#chat-history-list');
   const view = $('#messages');
   const input = $('#chat-input');
+  const think = $('#chat-think');
   const status = $('#chat-status');
   const storageStatus = $('#chat-storage-status');
   const send = $('#chat-form button');
@@ -412,7 +413,7 @@ function setupChat() {
         <span title="${html(title)}">${html(title)}</span><time datetime="${html(chat.updatedAt)}">${html(date.format(new Date(chat.updatedAt)))}</time></button></li>`;
     }).join('');
     $('#chat-history-empty').hidden = chats.size > 0;
-    start.disabled = send.disabled = busy;
+    start.disabled = send.disabled = think.disabled = busy;
     remove.disabled = busy || !active;
   }
 
@@ -426,6 +427,7 @@ function setupChat() {
     else drafts.delete(active?.id);
     active = chat;
     input.value = drafts.get(chat?.id) ?? '';
+    think.checked = false;
     status.textContent = '';
     renderHistory();
     renderMessages();
@@ -520,12 +522,19 @@ function setupChat() {
     const messages = [...(active?.messages ?? []), { role: 'user', content }];
     renderHistory();
     renderMessages(messages);
-    status.textContent = 'Qwen is replying…';
+    status.textContent = think.checked ? 'Qwen is thinking…' : 'Qwen is replying…';
     try {
       const context = messages.slice(-11).map(({ role, content }) => ({ role, content: content.slice(0, input.maxLength) }));
-      const reply = await request('api/chat', { messages: context });
+      const encoder = new TextEncoder();
+      // Leave room under the server's request body limit for JSON escaping and metadata.
+      while (context.length > 1 && encoder.encode(JSON.stringify(context)).length > 75_000) context.splice(0, 2);
+      const reply = await request('api/chat', { messages: context, think: think.checked });
       await saveChat([...messages, { role: 'assistant', content: reply.content }]);
-      status.textContent = '';
+      think.checked = false;
+      const notices = [];
+      if (reply.thinkingLimited) notices.push('Qwen reached its thinking limit and answered in quick mode.');
+      if (reply.truncated) notices.push('Qwen reached its reply limit. Ask it to continue if needed.');
+      status.textContent = notices.join(' ');
     } catch (error) {
       if (!input.value) input.value = content;
       status.textContent = error.message;

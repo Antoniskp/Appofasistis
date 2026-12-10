@@ -19,6 +19,11 @@ const types = { '/': ['index.html', 'text/html'], '/style.css': ['style.css', 't
 const draftDetails = new Map();
 const launchedWorkers = new Map();
 const workerProbes = new Map();
+const chatPrompt = 'Reply in the user’s language unless asked otherwise. Keep reasoning brief and move promptly to the final answer. State important uncertainty.';
+const chatPromptByteBudget = 10_000;
+const chatOptions = { num_ctx: 8192, top_k: 20, min_p: 0, repeat_penalty: 1 };
+const quickChatOptions = { ...chatOptions, temperature: 0.7, top_p: 0.8, presence_penalty: 1.5, num_predict: 1200 };
+const thinkingChatOptions = { ...chatOptions, temperature: 0.6, top_p: 0.95, presence_penalty: 0, num_predict: 2400 };
 
 function error(status, message) { return Object.assign(new Error(message), { status }); }
 
@@ -259,15 +264,42 @@ function sendFile(res, filename, contentType, disposition) {
   fs.createReadStream(filename).on('error', () => res.destroy()).pipe(res);
 }
 
-async function chat(messages) {
+function recentChatMessages(messages) {
+  let start = messages.length - 1;
+  let bytes = Buffer.byteLength(messages[start].content);
+  // Use UTF-8 bytes as a cheap context estimate that accounts for Greek and other non-ASCII text.
+  // Keep the entire latest question and a contiguous suffix of complete earlier turns.
+  while (start >= 2) {
+    const user = messages[start - 2];
+    const assistant = messages[start - 1];
+    if (user.role !== 'user' || assistant.role !== 'assistant') break;
+    bytes += Buffer.byteLength(user.content) + Buffer.byteLength(assistant.content);
+    if (bytes > chatPromptByteBudget) break;
+    start -= 2;
+  }
+  return [{ role: 'system', content: chatPrompt }, ...messages.slice(start).map(({ role, content }) => ({ role, content }))];
+}
+
+async function chat(input) {
+  const { messages, think = false } = input ?? {};
   if (!Array.isArray(messages) || !messages.length || messages.length > 12 || messages.at(-1)?.role !== 'user' ||
     messages.some(item => !['user', 'assistant'].includes(item?.role) || typeof item.content !== 'string' ||
       !item.content.trim() || item.content.length > 5000)) throw error(400, 'Enter a message of up to 5,000 characters.');
+  if (typeof think !== 'boolean') throw error(400, 'Choose whether Qwen should think longer.');
   await startOllama();
-  const result = await ollama('/api/chat', { model, think: false, stream: false, keep_alive: '5m',
-    options: { num_ctx: 8192, num_predict: 1200 }, messages: messages.map(({ role, content }) => ({ role, content })) }, 120_000);
-  if (!result.message?.content) throw error(502, 'Qwen did not return a message.');
-  return { content: result.message.content };
+  const request = { model, think, stream: false, keep_alive: '5m', options: think ? thinkingChatOptions : quickChatOptions,
+    messages: recentChatMessages(messages) };
+  let result = await ollama('/api/chat', request, 120_000);
+  const thinkingLimited = think && result.done_reason === 'length' && !result.message?.content?.trim();
+  if (thinkingLimited) {
+    result = await ollama('/api/chat', { ...request, think: false, options: quickChatOptions }, 120_000);
+  }
+  const truncated = result.done_reason === 'length';
+  if (!result.message?.content?.trim()) {
+    throw error(502, truncated ? 'Qwen reached its reply limit before answering. Try a more focused question.'
+      : 'Qwen did not return a message.');
+  }
+  return { content: result.message.content, ...(truncated ? { truncated } : {}), ...(thinkingLimited ? { thinkingLimited } : {}) };
 }
 
 function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store, archiveSettings } = {}) {
@@ -435,7 +467,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         }
         finally { importing = false; }
       } else if (req.method === 'POST' && pathname === '/api/chat') {
-        json(res, 200, await chat((await body(req))?.messages));
+        json(res, 200, await chat(await body(req)));
       } else {
         throw error(404, 'This page does not exist.');
       }

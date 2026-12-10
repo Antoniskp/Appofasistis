@@ -95,7 +95,13 @@
           <form class="composer" id="chat-form">
             <label for="chat-input">Your message</label>
             <textarea id="chat-input" rows="3" maxlength="5000" placeholder="Ask Qwen a question…" required></textarea>
-            <div class="composer-footer"><p id="chat-status" role="status"></p><button class="button primary" type="submit">Send</button></div>
+            <div class="composer-footer">
+              <p id="chat-status" role="status"></p>
+              <div class="composer-actions">
+                <label><input id="chat-think" type="checkbox"> Think longer</label>
+                <button class="button primary" type="submit">Send</button>
+              </div>
+            </div>
           </form>
         </div>
       </div>

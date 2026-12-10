@@ -115,6 +115,62 @@ test('the Gazette progress endpoint reports active review checkpoints without qu
   assert.equal(await progress(), null);
 });
 
+test('local chat sends recent complete turns and uses bounded thinking only on request', async t => {
+  const calls = [];
+  const replies = [
+    { message: { content: 'Απάντηση.' }, done_reason: 'stop' },
+    { message: { content: 'Partial answer.', thinking: 'Internal reasoning.' }, done_reason: 'length' },
+    { message: { content: '', thinking: 'Internal reasoning.' }, done_reason: 'length' },
+    { message: { content: 'Answer in quick mode.' }, done_reason: 'stop' },
+  ];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/api/version')) return Response.json({ version: 'test' });
+    assert.ok(url.endsWith('/api/chat'));
+    calls.push(JSON.parse(options.body));
+    return Response.json(replies.shift());
+  });
+  const handler = createAiReviewHandler({ basePath: '/laws/ai' });
+  const user = content => ({ role: 'user', content });
+  const assistant = content => ({ role: 'assistant', content });
+  const recent = [user('Θυμήσου τον αριθμό 316.'), assistant('Εντάξει.'), user('Ποιος είναι ο αριθμός;')];
+  async function send(input) {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(input))]), {
+      url: '/laws/ai/api/chat', method: 'POST',
+      headers: { host: 'localhost:3001', 'x-local-request': '1', 'content-type': 'application/json' },
+    });
+    const res = { writeHead(status) { this.status = status; }, end(text) { this.body = JSON.parse(text); } };
+    await handler(req, res);
+    return res;
+  }
+
+  const quick = await send({ messages: [user('α'.repeat(2600)), assistant('β'.repeat(2600)), ...recent] });
+  assert.equal(quick.status, 200);
+  assert.deepEqual(quick.body, { content: 'Απάντηση.' });
+  assert.equal(calls[0].think, false);
+  assert.equal(calls[0].options.temperature, 0.7);
+  assert.equal(calls[0].options.num_predict, 1200);
+  assert.equal(calls[0].messages[0].role, 'system');
+  assert.deepEqual(calls[0].messages.slice(1), recent);
+
+  const latest = user('γ'.repeat(5000));
+  const thinking = await send({ messages: [...recent.slice(0, 2), latest], think: true });
+  assert.equal(thinking.status, 200);
+  assert.deepEqual(thinking.body, { content: 'Partial answer.', truncated: true });
+  assert.equal(calls[1].think, true);
+  assert.equal(calls[1].options.num_predict, 2400);
+  assert.equal(calls[1].options.num_ctx, calls[0].options.num_ctx);
+  assert.deepEqual(calls[1].messages, [calls[0].messages[0], latest]);
+
+  const fallback = await send({ messages: [latest], think: true });
+  assert.equal(fallback.status, 200);
+  assert.deepEqual(fallback.body, { content: 'Answer in quick mode.', thinkingLimited: true });
+  assert.equal(calls[3].think, false);
+  assert.deepEqual(calls[3].options, calls[0].options);
+  assert.deepEqual(calls[3].messages, calls[2].messages);
+  assert.equal((await send({ messages: [latest], think: 'high' })).status, 400);
+  assert.equal(calls.length, 4);
+});
+
 test('a large Gazette is saved only after all official byte ranges arrive', async t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-download-'));
   t.after(() => fs.rmSync(output, { recursive: true, force: true }));

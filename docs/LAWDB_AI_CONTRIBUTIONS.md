@@ -98,6 +98,9 @@ with Qwen. The dashboard opens at `/laws/ai/` on the same address as the library
 Appofasistis also starts the port 3010 shortcut on this PC. With Appofasistis running,
 the **Local AI** button next to **Αρχική** in the Appofa reader opens the dashboard
 for signed-in admins. Sending a chat message starts the installed Ollama runtime.
+Choose **Think longer** for a message that needs more reasoning. Chat keeps the
+full conversation in the browser and gives Qwen the latest question and recent
+turns that fit the input budget.
 
 **Start** processes one missing law at a time from the selected batch and then
 looks for earlier Gazettes. It regenerates the source extraction, checks the

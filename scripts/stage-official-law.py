@@ -671,7 +671,9 @@ def verify_native_text(directory, year, number):
         if native_text_page(reader.pages[i - 1], '\n'.join(expected[i - 1]),
                             sections[0]['original_label'] if i == first else None, i == last, entry):
             pages.append(i)
-    return {'pages': pages, 'sourceHash': hashlib.sha256(source_bytes).hexdigest(), 'pdfHash': entry['pdf_sha256']}
+    publisher_pages = [len(reader.pages)] if last < len(reader.pages) and printer_notice(native_page(reader.pages[-1])) else []
+    return {'pages': pages, 'publisherPages': publisher_pages, 'sourceHash': hashlib.sha256(source_bytes).hexdigest(),
+            'pdfHash': entry['pdf_sha256']}
 
 
 def identify_gazette(directory, year, number):
@@ -690,9 +692,15 @@ def identify_many(directory, year, numbers):
 
 
 def printer_notice(text):
+    if recent.HEADING.search(text) or recent.ORDINAL_HEADING.search(text) or CLOSING.search(text):
+        return False
     if text.startswith('Ταχυδρομική Διεύθυνση: Καποδιστρίου 34,'):
         return 'ΕΚΤΥΠΩΤΙΚΕΣ - ΕΚΔΟΤΙΚΕΣ ΑΝΑΓΚΕΣ' in text
     compact = ''.join(text.split())
+    if (compact.startswith('Τηνευθύνηγιατηνεκτύπωση,διαχείρισηκαικυκλοφορίατωνφύλλωντηςΕφημερίδας') and
+            compact.endswith('καιαλληλογραφία:grammateia@et.gr')):
+        return all(marker in compact for marker in ('ΥΠΗΡΕΣΙΕΣΠΟΥΠΑΡΕΧΕΙΤΟΕΘΝΙΚΟΤΥΠΟΓΡΑΦΕΙΟ',
+                   'ΚΑΛΥΨΗΕΚΤΥΠΩΤΙΚΩΝΑΝΑΓΚΩΝ', 'Καποδιστρίου34', 'webmaster.et@et.gr'))
     return (compact.startswith('ΕΘΝΙΚΟΤΥΠΟΓΡΑΦΕΙΟΕΦΗΜΕΡΙΔΑΤΗΣΚΥΒΕΡΝΗΣΕΩΣΚΑΠΟΔΙΣΤΡΙΟΥ34') and
             'ΥΠΗΡΕΣΙΕΣΕΞΥΠΗΡΕΤΗΣΗΣΠΟΛΙΤΩΝ' in compact and
             'ΤΙΜΗΠΩΛΗΣΗΣΦΥΛΛΩΝΕΦΗΜΕΡΙΔΟΣΤΗΣΚΥΒΕΡΝΗΣΕΩΣ' in compact and
@@ -710,6 +718,10 @@ def prepare(directory, year, number, output=None):
         if not 1 <= first_page <= last_page <= len(reader.pages):
             raise ValueError('The verified PDF-only range is invalid.')
         pdf_only.update(range(first_page, last_page + 1))
+    publisher_pages = []
+    if len(reader.pages) > 1 and printer_notice(native_page(reader.pages[-1])):
+        publisher_pages.append(len(reader.pages))
+        pdf_only.update(publisher_pages)
     pages = ['' if i in pdf_only else recent.reviewed_page_order(native_page(page), page_order.get(str(i)))
              for i, page in enumerate(reader.pages, 1)]
     if 'ratification' in profile:
@@ -768,8 +780,7 @@ def prepare(directory, year, number, output=None):
                 publication_orders[i] = sentence[0]
     return {
         'contentsPages': contents_pages,
-        'publisherPages': [len(pages)] if printer_notice(pages[-1])
-        and not any(i == len(pages) for i, _ in numbers + ordinals) else [],
+        'publisherPages': publisher_pages,
         'publicationOrders': publication_orders,
     }
 
@@ -788,6 +799,15 @@ if __name__ == '__main__':
             print(json.dumps(scan_info(directory, year, number)))
         elif sys.argv[4:] == ['--verify-text']:
             print(json.dumps(verify_native_text(directory, year, number)))
+        elif len(sys.argv) == 8 and sys.argv[4] == '--transcribe-scan':
+            from scan_law_ocr import transcribe
+            identity = json.loads(sys.argv[5])
+            if (identity['year'], identity['number']) != (year, number):
+                raise ValueError('The OCR request does not match the law identity.')
+            source = transcribe(directory / f'law-{number}-{year}.pdf', identity, Path(sys.argv[7]),
+                                progress=lambda page, total: print(f'OCR page {page}/{total}', flush=True))
+            Path(sys.argv[6]).write_text(json.dumps(source, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+            print(json.dumps({'coverage': source['coverage'], 'articles': len(source['sections'])}))
         else:
             evidence = prepare(directory, year, number, Path(sys.argv[4]) if len(sys.argv) > 4 else None)
             if len(sys.argv) > 4:

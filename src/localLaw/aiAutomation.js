@@ -1,20 +1,23 @@
 'use strict';
 
 const fs = require('node:fs');
+const files = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { atomicWrite } = require('./releases');
-const { hasSource, importReviewedBatch, lawId } = require('./aiImport');
-const { archiveGazettePdf, archiveScannedLaw } = require('./aiGazetteArchive');
-const { prepareGazette } = require('../../scripts/prepare-law-gazette');
+const { assertCompleteSource, importReviewedBatch, lawId } = require('./aiImport');
+const { prepareGazette, prepareScanText } = require('../../scripts/prepare-law-gazette');
+const { makeDraft } = require('../../scripts/review-laws-local');
 
-async function reviewLaw({ output, batch, number, signal }) {
+async function reviewLaw({ output, input, batch, number, signal }) {
   const stdout = fs.openSync(batch.log, 'a');
   const stderr = fs.openSync(batch.errors, 'a');
   try {
     await new Promise((resolve, reject) => {
       const script = path.join(__dirname, '..', '..', 'scripts', 'review-laws-local.js');
-      const child = spawn(process.execPath, [script, `--year=${batch.year}`, `--only=${number}`, `--output=${output}`, '--automatic'],
+      const child = spawn(process.execPath, [script, `--year=${batch.year}`, `--only=${number}`, `--output=${output}`,
+        `--input=${input}`, '--automatic'],
         { windowsHide: true, signal, stdio: ['ignore', stdout, stderr] });
       let failed;
       child.once('error', issue => { failed = issue; });
@@ -30,26 +33,43 @@ async function reviewLaw({ output, batch, number, signal }) {
 
 async function processLaw({ output, batch, number, signal, store }) {
   const id = lawId(number, batch.year);
-  const sources = await store.sourceKinds([id]);
-  if (hasSource(sources.get(id))) return false;
+  const sources = await store.sourceKinds([id], { completeOnly: true });
+  if (sources.get(id) === 'source_text') return false;
+  if (sources.get(id) === 'source_excerpt') throw new Error('The saved text is an excerpt. It needs a complete source review.');
   signal.throwIfAborted();
   fs.mkdirSync(batch.directory, { recursive: true });
   const log = line => fs.appendFileSync(batch.log, line + '\n');
-  const sourceProof = await prepareGazette({ output, year: batch.year, number, verify: true, allowScan: true, log, signal,
-    onPdfReady: (filename, identity) => archiveGazettePdf(store, filename, identity) });
-  if (sourceProof.scan) {
-    const pdf = path.join(output, `laws-${batch.year}`, `law-${number}-${batch.year}.pdf`);
-    const saved = await archiveScannedLaw(store, pdf, sourceProof.scan, signal);
-    if (saved) log(`law-${number}-${batch.year}: saved as a verified Gazette scan.`);
-    return saved ? 'archival_scan' : false;
+  const tempRoot = await files.realpath(os.tmpdir());
+  const scratch = await files.mkdtemp(path.join(tempRoot, 'appofasistis-law-'));
+  try {
+    const name = `law-${number}-${batch.year}`;
+    const input = path.join(scratch, `laws-${batch.year}`);
+    let proof = await prepareGazette({ output: scratch, year: batch.year, number, verify: true, allowScan: true, log, signal });
+    const scan = proof.scan;
+    if (scan) {
+      const reviewDraft = path.join(batch.directory, number, 'ocr.txt');
+      proof = await prepareScanText({ output: scratch, scan, reviewDraft, signal, log });
+    }
+    const extraction = JSON.parse(await files.readFile(path.join(input, name + '.json'), 'utf8'));
+    assertCompleteSource(extraction, proof);
+    if (scan) {
+      atomicWrite(path.join(batch.directory, number, name + '.draft.json'), JSON.stringify(makeDraft(extraction), null, 2));
+      log(`${name}: staged ${proof.articles} articles across a ${scan.page_count}-page original.`);
+    } else {
+      try { await startReviewRuntime(); }
+      catch (issue) { throw Object.assign(issue, { pauseAutomation: true }); }
+      signal.throwIfAborted();
+      await reviewLaw({ output, input, batch, number, signal });
+    }
+    signal.throwIfAborted();
+    const saved = await importReviewedBatch({ output: scratch, batch, store, numbers: [number],
+      sourceProof: proof, completeOnly: true, retainPdf: false, signal });
+    return Boolean(saved.length);
+  } finally {
+    if (path.dirname(scratch) === tempRoot && path.basename(scratch).startsWith('appofasistis-law-')) {
+      await files.rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    }
   }
-  try { await startReviewRuntime(); }
-  catch (issue) { throw Object.assign(issue, { pauseAutomation: true }); }
-  signal.throwIfAborted();
-  await reviewLaw({ output, batch, number, signal });
-  signal.throwIfAborted();
-  const saved = await importReviewedBatch({ output, batch, store, numbers: [number], sourceProof, signal });
-  return Boolean(saved.length);
 }
 
 async function startReviewRuntime() {
@@ -94,8 +114,7 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
       const reason = issue.message.slice(0, 400);
       flags[id] = { batchKey: batch.key, number, year: batch.year, reason };
     }
-    const scan = added === 'archival_scan';
-    save({ flags, added: state.added + Number(added === true), scansSaved: (state.scansSaved || 0) + Number(scan), current: null });
+    save({ flags, added: state.added + Number(added === true), current: null });
   }
 
   async function run(signal) {

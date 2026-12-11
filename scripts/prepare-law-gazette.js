@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const { createInterface } = require('node:readline');
 const { promisify, isDeepStrictEqual } = require('node:util');
 const { parse } = require('node-html-parser');
 const { downloadOfficialGazette } = require('./download-official-gazette');
@@ -13,19 +14,28 @@ const { atomicWrite, sha256 } = require('../src/localLaw/releases');
 
 const run = promisify(execFile);
 const root = path.join(__dirname, '..');
+const scanTextProfile = 'scanned_gazette_ocr_v1';
 const scanCatalogues = new Map();
 const readSource = async filename => {
   try { return JSON.parse((await fs.readFile(filename, 'utf8')).replace(/^\uFEFF/, '')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
 };
 
-async function runStage(directory, year, number, target, signal) {
+async function runStage(directory, year, number, target, signal, timeout = 180_000, onProgress) {
   const python = process.env.LAWDB_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const pythonPath = [path.join(root, '.runtime', 'law-ai', 'python'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
   const env = { ...process.env, PYTHONPATH: pythonPath, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf8' };
   try {
-    const { stdout } = await run(python, [path.join(__dirname, 'stage-official-law.py'), directory, year, number, target],
-      { env, windowsHide: true, timeout: 180_000, encoding: 'utf8', signal });
+    const args = Array.isArray(target) ? target : [target];
+    const execution = run(python, [path.join(__dirname, 'stage-official-law.py'), directory, year, number, ...args],
+      { env, windowsHide: true, timeout, encoding: 'utf8', signal });
+    let progressError;
+    if (onProgress) createInterface({ input: execution.child.stdout }).on('line', line => {
+      if (progressError || !/^OCR page [1-9]\d*\/[1-9]\d*$/.test(line)) return;
+      try { onProgress(line); } catch (issue) { progressError = issue; }
+    });
+    const { stdout } = await execution;
+    if (progressError) throw progressError;
     return JSON.parse(stdout.trim().split(/\r?\n/).at(-1));
   } catch (error) {
     signal?.throwIfAborted();
@@ -119,7 +129,7 @@ async function prepareGazette({ output, year, number, verify = false, allowScan 
     try {
       evidence = await runStage(directory, year, number, temporary, signal);
     } catch (error) {
-      if (!allowScan || prior || error.code !== 'GAZETTE_SCAN') throw error;
+      if (!allowScan || (prior && prior.extraction_profile !== scanTextProfile) || error.code !== 'GAZETTE_SCAN') throw error;
       log(`${name}: identifying scanned Gazette.`);
       try {
         const scan = await runStage(directory, year, number, '--scan-info', signal);
@@ -160,4 +170,34 @@ async function prepareGazette({ output, year, number, verify = false, allowScan 
   }
 }
 
-module.exports = { identifyGazette, identifyGazettes, prepareGazette, verifyGazetteText };
+async function prepareScanText({ output, scan, reviewDraft, signal, log = console.log }) {
+  const { year, number } = scan;
+  const name = `law-${number}-${year}`;
+  const directory = path.join(output, `laws-${year}`);
+  const filename = path.join(directory, name + '.json');
+  const temporary = filename + '.' + randomUUID() + '.tmp';
+  const draft = temporary + '.ocr';
+  log(`${name}: transcribing scanned Gazette.`);
+  try {
+    const result = await runStage(directory, year, number, ['--transcribe-scan', JSON.stringify(scan), temporary, draft],
+      signal, 600_000, line => log(`${name}: ${line}.`));
+    const bytes = await fs.readFile(temporary);
+    signal?.throwIfAborted();
+    atomicWrite(filename, bytes);
+    return { hash: sha256(bytes), ocrPdfHash: scan.pdf_sha256, ...result };
+  } finally {
+    try {
+      if (reviewDraft && !signal?.aborted) {
+        const draftText = await fs.readFile(draft).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        });
+        if (draftText) atomicWrite(reviewDraft, draftText);
+      }
+    } finally {
+      await Promise.all([fs.rm(temporary, { force: true }), fs.rm(draft, { force: true })]);
+    }
+  }
+}
+
+module.exports = { identifyGazette, identifyGazettes, prepareGazette, prepareScanText, scanTextProfile, verifyGazetteText };

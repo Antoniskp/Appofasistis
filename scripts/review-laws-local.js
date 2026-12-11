@@ -212,13 +212,16 @@ async function reviewPage(law, index, automatic) {
 
 const inlineText = value => String(value).replace(/[\r\n\t]+/g, ' ').replace(/[\\`*_{}\[\]<>#!|]/g, '\\$&');
 
-function writeReport(law, cache, indexes, nativePages) {
+function writeReport(law, cache, indexes, nativePages, publisherPages, temporaryInput) {
   const reviewed = [];
   const native = [];
+  const publisher = [];
   const rendered = [];
   const pending = [];
   const findings = [];
-  const pdfLink = path.relative(law.directory, law.pdfPath).split(path.sep).map(encodeURIComponent).join('/');
+  const pdfLink = temporaryInput ? law.summary.sourceUrl :
+    path.relative(law.directory, law.pdfPath).split(path.sep).map(encodeURIComponent).join('/');
+  const localLink = temporaryInput ? '' : `[Local Gazette PDF](${pdfLink}) · `;
   for (const index of indexes) {
     const page = index + 1;
     const checkpoint = path.join(cache, `${page}.json`);
@@ -227,7 +230,8 @@ function writeReport(law, cache, indexes, nativePages) {
       continue;
     }
     const issues = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
-    if (nativePages.has(page)) native.push(page);
+    if (publisherPages.has(page)) publisher.push(page);
+    else if (nativePages.has(page)) native.push(page);
     else if (issues.some(issue => issue.kind === 'coverage' && issue.detail === pdfOnlyRender)) rendered.push(page);
     else reviewed.push(page);
     findings.push(...new Set(issues.map(issue =>
@@ -235,13 +239,14 @@ function writeReport(law, cache, indexes, nativePages) {
   }
   const lines = [
     `# ${law.name}`, '', inlineText(law.summary.title), '',
-    `[Local Gazette PDF](${pdfLink}) · [Official PDF](${law.summary.sourceUrl}) · [Generated draft](${law.name}.draft.json)`, '',
-    `The contribution passed structural checks for ${law.summary.articleCount} articles. ${reviewed.length + rendered.length + native.length} of ${law.pages.length} PDF pages checked.`,
+    `${localLink}[Official PDF](${law.summary.sourceUrl}) · [Generated draft](${law.name}.draft.json)`, '',
+    `The contribution passed structural checks for ${law.summary.articleCount} articles. ${reviewed.length + rendered.length + native.length + publisher.length} of ${law.pages.length} PDF pages checked.`,
     ...(indexes.length < law.pages.length ? [
       `This review covers only the transcribed draft pages (${pageList(indexes.map(index => index + 1))}).`,
     ] : []),
     `${model} compared ${reviewed.length} pages. ${rendered.length} pages retained in the PDF passed a rendering check.`,
     ...(native.length ? [`Pages ${pageList(native)} matched the uncropped Gazette text in printed column order.`] : []),
+    ...(publisher.length ? [`Publisher information appears on pages ${pageList(publisher)}.`] : []),
     'The model can flag text already present in the draft and miss other errors. Verify findings and compare the draft with the Gazette before importing a reviewed copy.', '',
     '## Findings', '', ...(findings.length ? findings : ['No findings on the pages checked so far.']), '',
     ...(pending.length ? [`Pages still waiting for checks: ${pending.join(', ')}.`, ''] : []),
@@ -277,7 +282,7 @@ async function main() {
   const { values } = parseArgs({ options: {
     year: { type: 'string' }, only: { type: 'string' }, 'all-staged': { type: 'boolean' },
     'stage-only': { type: 'boolean' }, 'max-pages': { type: 'string' }, 'transcribed-pages-only': { type: 'boolean' },
-    output: { type: 'string' }, automatic: { type: 'boolean' },
+    output: { type: 'string' }, input: { type: 'string' }, automatic: { type: 'boolean' },
   } });
   const year = values.year ?? new Intl.DateTimeFormat('en', { timeZone: 'Europe/Athens', year: 'numeric' }).format();
   if (!/^\d{4}$/.test(year)) throw new Error('Use a four-digit year.');
@@ -287,7 +292,7 @@ async function main() {
     if (!Number.isSafeInteger(remaining) || remaining < 1) throw new Error('--max-pages must be a positive integer.');
   }
   const output = values.output || path.join(root, 'output');
-  const input = path.join(output, `laws-${year}`);
+  const input = values.input || path.join(output, `laws-${year}`);
   const queue = candidates(input, year, values.only, values['all-staged']);
   if (!queue.length) return console.log(`No staged law PDF and extraction pairs awaiting review for ${year}.`);
   const laws = [];
@@ -316,18 +321,20 @@ async function main() {
       console.error(`${law.name}: native text verification unavailable. ${issue.message}`);
       return null;
     });
-    const nativePages = new Set(proof?.sourceHash === law.jsonHash && proof.pdfHash === law.summary.pdfSha256 ? proof.pages : []);
+    const verified = proof?.sourceHash === law.jsonHash && proof.pdfHash === law.summary.pdfSha256;
+    const nativePages = new Set(verified ? proof.pages : []);
+    const publisherPages = new Set(verified ? proof.publisherPages : []);
     try {
       const order = [...indexes].sort((a, b) => Number(Boolean(law.pages[b])) - Number(Boolean(law.pages[a])));
       for (const index of order) {
         if (remaining === 0) break;
         const page = index + 1;
         const checkpoint = path.join(cache, `${page}.json`);
-        if (nativePages.has(page)) {
+        if (nativePages.has(page) || publisherPages.has(page)) {
           if (fs.existsSync(checkpoint) && fs.readFileSync(checkpoint, 'utf8') === '[]') continue;
           remaining--;
           atomicWrite(checkpoint, '[]');
-          console.log(`${law.name}: PDF page ${page}/${law.pages.length}, 0 findings. Gazette text matched.`);
+          console.log(`${law.name}: PDF page ${page}/${law.pages.length}, 0 findings. ${publisherPages.has(page) ? 'Publisher information.' : 'Gazette text matched.'}`);
           continue;
         }
         if (fs.existsSync(checkpoint)) continue;
@@ -343,7 +350,7 @@ async function main() {
         console.log(`${law.name}: PDF page ${page}/${law.pages.length}, ${findings.length} findings.`);
       }
     } finally {
-      writeReport(law, cache, indexes, nativePages);
+      writeReport(law, cache, indexes, nativePages, publisherPages, Boolean(values.input));
     }
   }
 }

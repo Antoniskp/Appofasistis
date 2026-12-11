@@ -76,7 +76,7 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
   const settings = { ...graphSettings(), ...storeOptions };
   const store = new LawStore(settings);
   const releases = createReleaseSync(store);
-  const aiReview = createAiReviewHandler({ basePath: aiPath, store, archiveSettings: settings });
+  const aiReview = createAiReviewHandler({ basePath: aiPath, store });
   const dataDir = store.dataDirectory;
   const gazetteCatalogue = createGazetteCatalogue(dataDir);
   let closed = false;

@@ -181,7 +181,7 @@ class LawStore {
     }
   }
 
-  async saveGraphs(graphs, textKind = 'parliament_metadata', { requireMissingSource = false, preserveExisting = false, release, verifyLinks = false } = {}) {
+  async saveGraphs(graphs, textKind = 'parliament_metadata', { requireMissingSource = false, allowScanUpgrade = false, preserveExisting = false, release, verifyLinks = false } = {}) {
     return this.write(async tx => {
       let created = 0;
       let updated = 0;
@@ -206,7 +206,14 @@ class LawStore {
         const existing = found.records[0].get('d').properties;
         const wasImported = existing.imported === true;
         const hasSource = wasImported && ['source_text','archival_scan'].includes(existing.text_kind);
-        if (hasSource && requireMissingSource) throw fail(`LawDB already has a source for ${id}. Review the contribution as a correction.`, 409);
+        const oldMetadata = parse(existing.metadata) || {};
+        const upgrade = allowScanUpgrade && existing.text_kind === 'archival_scan' && sourceKind === 'source_text' &&
+          oldMetadata.text_provenance === 'official_archival_scan' &&
+          ['official_gazette_transcription', 'official_gazette_pdf_extraction'].includes(doc.text_provenance) &&
+          Boolean(doc.source_hash) && oldMetadata.source_hash === doc.source_hash;
+        if (hasSource && requireMissingSource && !upgrade) {
+          throw fail(`LawDB already has a source for ${id}. Review the contribution as a correction.`, 409);
+        }
         if (release && hasSource && existing.release_owner !== releaseKey) {
           skipped++;
           continue;
@@ -216,7 +223,6 @@ class LawStore {
           continue;
         }
         const keepSource = hasSource && sourceKind === 'parliament_metadata';
-        const oldMetadata = parse(existing.metadata) || {};
         const metadata = keepSource ? { ...oldMetadata, ...doc, source_url: oldMetadata.source_url, source_text: oldMetadata.source_text, text_provenance: oldMetadata.text_provenance } : doc;
         const now = new Date().toISOString();
         await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id}) SET d.imported=true, d.placeholder=false,
@@ -319,10 +325,18 @@ class LawStore {
       citations: refs.length, resolved, pending: refs.length - resolved, sources: sources.length };
   }
 
-  async sourceKinds(ids) {
+  async sourceKinds(ids, { completeOnly = false } = {}) {
     return this.read(async tx => {
-      const rows = await tx.run('MATCH (d:LegalDocument {namespace:$ns,imported:true}) WHERE d.id IN $ids RETURN d.id AS id,d.text_kind AS kind', { ids });
-      return new Map(rows.records.map(row => [row.get('id'), row.get('kind')]));
+      const rows = await tx.run(`MATCH (d:LegalDocument {namespace:$ns,imported:true}) WHERE d.id IN $ids
+        RETURN d.id AS id,d.text_kind AS kind${completeOnly ? ',d.metadata AS metadata' : ''}`, { ids });
+      return new Map(rows.records.map(row => {
+        const id = row.get('id');
+        const kind = row.get('kind');
+        const metadata = completeOnly && kind === 'source_text' && parse(row.get('metadata'));
+        const incomplete = metadata && (['excerpt', 'partial', 'pdf_only', 'scan_only'].includes(metadata.text_coverage) ||
+          metadata.pdf_only_pages?.length);
+        return [id, incomplete ? 'source_excerpt' : kind];
+      }));
     });
   }
 

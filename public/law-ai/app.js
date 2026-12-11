@@ -12,7 +12,8 @@ let lastRefresh;
 let queueUnavailable = false;
 let batchStarting = false;
 let automaticAction = false;
-const readyToAdd = law => law.total && law.checked === law.total && law.report && !law.added;
+const readyToAdd = law => law.pdf && law.total && law.checked === law.total && law.report &&
+  !law.added && !law.archivalScan && !law.incompleteText && !law.automationFlag;
 const hasPageTotal = law => law.total > 0 && law.checked <= law.total;
 
 async function request(path, data, signal) {
@@ -28,8 +29,9 @@ function artifact(law, kind, page) {
   return `api/file?${query}${page ? '#page=' + Number(page) : ''}`;
 }
 
-function pdfLink(law, page, text = 'PDF') {
-  return `<a href="${html(artifact(law, 'pdf', page))}" target="_blank" rel="noopener">${html(text)}</a>`;
+function pdfLink(law, page, text = 'Official Gazette') {
+  const source = `https://api.et.gr/apiLAW/1/${encodeURIComponent(law.year)}/${encodeURIComponent(law.number)}/pdf`;
+  return `<a href="${html(source + (page ? '#page=' + Number(page) : ''))}" target="_blank" rel="noopener">${html(text)}</a>`;
 }
 
 function findingsButton(law, text = 'Findings') {
@@ -74,6 +76,7 @@ function renderBatch(batch) {
   const activeStage = batch.readingScan ? 'Reading the scanned Gazette for law' :
     batch.preparing ? 'Preparing Gazette for law' : 'Checking Gazette pages for law';
   let action = active && `${activeStage} ${label(active)}`;
+  if (active && batch.scanPage) action += ` · OCR page ${number(batch.scanPage)} of ${number(batch.scanPages)}`;
   if (active && batch.downloadPercent !== undefined) action = `Downloading Gazette for law ${label(active)} · ${batch.downloadPercent}%`;
   $('#batch-description').textContent = added === batch.laws.length ? 'The saved laws and their Gazette links are available below.' :
     action || {
@@ -95,8 +98,10 @@ function renderBatch(batch) {
   $('#queue-rows').innerHTML = batch.laws.map(law => {
     const problem = law.automationFlag || law.preparationError;
     const isActive = law.number === active?.number;
-    const lawStatus = law.added ? 'complete' : isActive ? 'running' : problem ? 'partial' : readyToAdd(law) ? 'complete' : law.checked ? 'partial' : 'queued';
-    const text = law.archivalScan ? 'PDF scan saved' : law.added ? 'Added to LawDB' : problem && !isActive ? 'Needs review' :
+    const lawStatus = law.added ? 'complete' : isActive ? 'running' : problem || law.archivalScan || law.incompleteText ? 'partial' :
+      readyToAdd(law) ? 'complete' : law.checked ? 'partial' : 'queued';
+    const text = law.added ? 'Complete text in LawDB' : !isActive && law.incompleteText ? 'Incomplete law text' :
+      !isActive && law.archivalScan ? 'Law text missing' : problem && !isActive ? 'Needs review' :
       { complete: 'Ready for review', running: law.total ? 'Reviewing' : 'Preparing', partial: 'Partly checked', queued: 'Queued' }[lawStatus];
     const library = new URLSearchParams({ law: `law:${law.number}:${law.year}` });
     const pages = hasPageTotal(law)
@@ -106,10 +111,11 @@ function renderBatch(batch) {
       <th scope="row">${html(label(law))}${law.title ? `<span class="law-title" lang="el" title="${html(law.title)}">${html(law.title)}</span>` : ''}<span>${number(law.articles)} ${law.articles === 1 ? 'article' : 'articles'}</span></th>
       <td><span class="law-state ${lawStatus}">${text}</span></td>
       <td>${pages}</td>
-      <td><div class="file-links">${law.pdf ? pdfLink(law) : ''}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
+      <td><div class="file-links">${law.pdf || law.added || law.draft || law.ocrDraft || law.archivalScan ? pdfLink(law) : ''}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
+        ${law.ocrDraft ? `<a href="${html(artifact(law, 'ocr'))}" download>OCR review draft</a>` : ''}
         ${law.checked ? findingsButton(law) : ''}${law.report ? `<a href="${html(artifact(law, 'report'))}" download>Report</a>` : ''}
-        ${law.added ? `<a href="/laws/#${html(library)}">Open in LawDB</a>` : ''}</div>
-        ${problem && !law.added && !isActive ? `<p class="verification-line">${html(problem)}</p>` : ''}
+        ${law.added || law.archivalScan || law.incompleteText ? `<a href="/laws/#${html(library)}">Open in LawDB</a>` : ''}</div>
+        ${problem && !isActive ? `<p class="verification-line">${html(problem)}</p>` : ''}
         ${law.coverageNote ? `<p class="verification-line" lang="el">${html(law.coverageNote)}</p>` : ''}
         ${law.verified ? `<p class="verification-line">${number(law.verified.citations)} citations verified · ${number(law.verified.resolved)} targets available · ${number(law.verified.pending)} pending</p>` : ''}</td>
     </tr>`;
@@ -167,8 +173,7 @@ function renderAutomation(automatic, previous) {
   if (automatic.retriesRemaining) counts.push(`${number(automatic.retriesRemaining)} flagged to retry`);
   if (automatic.remaining && !automatic.retryOnly) counts.push(`${number(automatic.remaining)} left in batch`);
   if (automatic.status !== 'idle') {
-    counts.push(`${number(automatic.added)} laws added with text`);
-    if (automatic.scansSaved) counts.push(`${number(automatic.scansSaved)} PDF scans saved`);
+    counts.push(`${number(automatic.added)} text imports`);
     counts.push(`${number(automatic.flagged)} flagged`);
   }
   const status = [messages[automatic.status], automatic.message, counts.join(' · ')].filter(Boolean).join(' ');
@@ -368,7 +373,7 @@ $('#import-form').addEventListener('submit', async event => {
     const result = await request('api/import', { key: state.batch.key, numbers: form.getAll('law'), reviewed: form.has('reviewed') });
     $('#import-dialog').close();
     const citations = result.verified.reduce((sum, item) => sum + item.citations, 0);
-    progressMessage(`Added ${result.verified.length} ${result.verified.length === 1 ? 'law' : 'laws'} to LawDB. Verified the articles, paragraphs, Gazette files, and ${number(citations)} citation ${citations === 1 ? 'link' : 'links'}.`);
+    progressMessage(`Added ${result.verified.length} ${result.verified.length === 1 ? 'law' : 'laws'} to LawDB with complete text and official Gazette links. ${number(citations)} citation ${citations === 1 ? 'link' : 'links'} verified.`);
     await refresh();
   } catch (issue) {
     $('#import-error').textContent = issue.message;

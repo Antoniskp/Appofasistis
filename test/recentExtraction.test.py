@@ -118,6 +118,7 @@ class LocalGazetteExtraction(unittest.TestCase):
   self.assertFalse(self.stage.printer_notice(notice+'\nΤελική διάταξη.'))
   self.assertFalse(self.stage.printer_notice('Άρθρο 1\n'+notice))
 
+
  def test_contents_requires_an_exact_match_with_enacted_articles(self):
   contents='ΠΙΝΑΚΑΣ ΠΕΡΙΕΧΟΜΕΝΩΝ\nΆρθρο 1\nΣκοπός\nΆρθρο 2 Εφαρμογή'
   body='Άρθρο 1\nΣκοπός\nΚείμενο.\nΆρθρο 2\nΕφαρμογή\nΚείμενο.'
@@ -189,6 +190,81 @@ class LocalGazetteExtraction(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'boundary need manual source review'):
    run()
 
+
+class ScannedLawOcr(unittest.TestCase):
+ def setUp(self):
+  spec=importlib.util.spec_from_file_location('scan_law_ocr', ROOT/'scripts/scan_law_ocr.py')
+  self.ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.ocr)
+  self.identity=dict(number='1851',year='1989',fek_number='122',published_at='1989-05-16',
+                     page_count=2,pdf_sha256='example')
+  self.lines=['ΝΟΜΟΣ ΥΠ’ ΑΡΙΘ. 1851','Τίτλος νόμου','Ο ΠΡΟΕΔΡΟΣ','Άρθρο 1',
+              'Ορίζεται ποσό 500 δραχμών.','Άρθρο 2','Η ισχύς αρχίζει από τη δημοσίευση.',
+              'Παραγγέλλομε τη δημοσίευση του παρόντος.']
+
+ def reading(self, lines):
+  return [[self.ocr.Line(text, tuple((word, 99) for word in text.split())) for text in lines]]
+
+ def test_consistent_ocr_retains_articles_with_their_physical_page(self):
+  reading=self.reading(self.lines)
+  source=self.ocr.verify_transcription(reading,reading,self.identity)
+  self.assertEqual(source['coverage'],'articles')
+  self.assertEqual([(item['number'],item['source_pages']) for item in source['sections']],[('1',[1]),('2',[1])])
+
+ def test_conflicting_amounts_allow_only_an_explicit_excerpt(self):
+  changed=[line.replace('500','800') for line in self.lines]
+  source=self.ocr.verify_transcription(self.reading(self.lines),self.reading(changed),self.identity)
+  self.assertEqual(source['coverage'],'excerpt')
+  self.assertEqual([item['number'] for item in source['sections']],['2'])
+  self.assertIn('ΦΕΚ',source['coverage_note'])
+
+ def test_a_continued_article_keeps_the_pdf_page_assignments(self):
+  first, second = self.lines[:5], ['1080 ΕΦΗΜΕΡΙΣ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ (ΤΕΥΧΟΣ ΠΡΩΤΟ)',
+                                  'Το ποσό καταβάλλεται εφάπαξ.',*self.lines[5:]]
+  reading=self.reading(first)+self.reading(second)
+  source=self.ocr.verify_transcription(reading,reading,self.identity)
+  section=source['sections'][0]
+  self.assertEqual(section['source_pages'],[1,2])
+  span=section['page_spans'][1]
+  self.assertEqual(section['text'][span['start']:span['end']],second[1])
+  reordered=self.reading(first+[second[1]])+self.reading(second[:1]+second[2:])
+  source=self.ocr.verify_transcription(reading,reordered,self.identity)
+  self.assertEqual(source['coverage'],'excerpt')
+  self.assertEqual([item['number'] for item in source['sections']],['2'])
+
+ def test_a_missing_closing_only_allows_an_article_with_a_verified_next_heading(self):
+  reading=self.reading(self.lines)
+  source=self.ocr.verify_transcription(reading,self.reading(self.lines[:-1]),self.identity)
+  self.assertEqual(source['coverage'],'excerpt')
+  self.assertEqual([item['number'] for item in source['sections']],['1'])
+
+ def test_quoted_amendment_heading_stays_inside_its_enacting_article(self):
+  text=['Το άρθρο 8 αντικαθίσταται ως εξής:', '«Άρθρο 8', 'Το ποσό ορίζεται σε 500 δραχμές.»']
+  lines=self.lines[:4]+text+self.lines[5:]
+  source=self.ocr.verify_transcription(self.reading(lines),self.reading(lines),self.identity)
+  self.assertEqual(source['coverage'],'articles')
+  self.assertEqual([item['number'] for item in source['sections']],['1','2'])
+  self.assertIn('«Άρθρο 8',source['sections'][0]['text'])
+
+ def test_closing_formula_inside_a_quotation_does_not_end_the_law(self):
+  lines=self.lines[:4]+['«Το κείμενο έχει ως εξής:', self.lines[-1], 'Ορίζεται το νέο ποσό.»']+self.lines[5:]
+  source=self.ocr.verify_transcription(self.reading(lines),self.reading(lines),self.identity)
+  self.assertEqual([item['number'] for item in source['sections']],['1','2'])
+
+ def test_a_blurred_numeral_leaves_a_gap_without_discarding_a_later_article(self):
+  reading=self.reading(self.lines)
+  blurred=self.lines[:3]+['Άρθρο ὶ']+self.lines[4:]
+  source=self.ocr.verify_transcription(reading,self.reading(blurred),self.identity)
+  self.assertEqual(source['coverage'],'excerpt')
+  self.assertEqual([item['number'] for item in source['sections']],['2'])
+  blurred[3]='Άρθρο πρ0το'
+  with self.assertRaisesRegex(ValueError,'No complete articles'):
+   self.ocr.verify_transcription(reading,self.reading(blurred),self.identity)
+
+ def test_another_law_cannot_be_imported(self):
+  reading=self.reading(self.lines)
+  for unsafe in [self.lines[1:], ['ΝΟΜΟΣ ΥΠ’ ΑΡΙΘ. 1881',*self.lines[1:]]]:
+   with self.assertRaisesRegex(ValueError,'printed law number'):
+    self.ocr.verify_transcription(reading,self.reading(unsafe),self.identity)
 
 class ReviewedPageRepairs(unittest.TestCase):
  def test_draft_counter_removal_requires_exact_source_prefix(self):

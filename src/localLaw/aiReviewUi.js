@@ -6,7 +6,7 @@ const { execFileSync, spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const { atomicWrite } = require('./releases');
 const { model, ollama, startOllama } = require('../../scripts/review-laws-local');
-const { hasSource, importReviewedBatch, lawId, nextLaws } = require('./aiImport');
+const { importReviewedBatch, lawId, nextLaws } = require('./aiImport');
 const { createAutomation, processLaw } = require('./aiAutomation');
 
 const root = path.join(__dirname, '..', '..');
@@ -182,7 +182,8 @@ function reviewState(output, batch) {
     const preparationError = failures.get(number);
     return { number, year: batch.year, articles: Number(staged?.[1] || 0), total: Number(staged?.[2] || 0),
       checked: pages.size, title: details?.title ?? null, coverageNote: details?.coverageNote,
-      preparationError, draft: details !== null, report: fs.existsSync(path.join(directory, 'review.md')),
+      preparationError, draft: details !== null, ocrDraft: fs.existsSync(path.join(directory, 'ocr.txt')),
+      report: fs.existsSync(path.join(directory, 'review.md')),
       pdf: fs.existsSync(path.join(output, `laws-${batch.year}`, `law-${number}-${batch.year}.pdf`)) };
   });
   const events = new Map();
@@ -206,34 +207,31 @@ function reviewState(output, batch) {
   const lastError = status === 'paused' ? issues.split(/\r?\n/)
     .findLast(line => line.trim() && !/^Syntax (Error|Warning):/.test(line))?.slice(0, 500) || '' : '';
   const runLog = Number.isSafeInteger(batch.logStart) ? Buffer.from(log).subarray(batch.logStart).toString('utf8') : log;
-  const step = batch.active && [...runLog.matchAll(/^law-(\d+)-\d{4}: (preparing official Gazette|identifying scanned Gazette|reviewing Gazette pages|downloaded (\d+)% of the official Gazette)\.$/gm)].at(-1);
+  const step = batch.active && [...runLog.matchAll(/^law-(\d+)-\d{4}: (preparing official Gazette|identifying scanned Gazette|transcribing scanned Gazette|reviewing Gazette pages|downloaded (\d+)% of the official Gazette|OCR page (\d+)\/(\d+))\.$/gm)].at(-1);
   return { key: batch.key, year: batch.year, first: batch.first, last: batch.last, updated,
     status, done, blocked, laws, activity, lastError, ...(step && {
       activeLaw: step[1], preparing: step[2] !== 'reviewing Gazette pages',
-      ...(step[2] === 'identifying scanned Gazette' && { readingScan: true }),
+      ...((step[2].endsWith('scanned Gazette') || step[4]) && { readingScan: true }),
       ...(step[3] && Number(step[3]) < 100 && { downloadPercent: Number(step[3]) }),
+      ...(step[4] && { scanPage: Number(step[4]), scanPages: Number(step[5]) }),
     }) };
 }
 
-function launchBatch({ output, batch, automatic, numbers = batch.numbers, archiveSettings }) {
+function launchBatch({ output, batch, numbers = batch.numbers }) {
   if (batches(output).some(item => item.active)) throw error(409, 'A batch is already running.');
-  if (!automatic) {
-    for (const number of numbers) {
-      const base = path.join(output, `laws-${batch.year}`, `law-${number}-${batch.year}`);
-      if (!['.json', '.pdf'].every(extension => fs.existsSync(base + extension))) throw error(400, `The PDF and extraction for law ${number}/${batch.year} must be prepared first.`);
-    }
+  for (const number of numbers) {
+    const base = path.join(output, `laws-${batch.year}`, `law-${number}-${batch.year}`);
+    if (!['.json', '.pdf'].every(extension => fs.existsSync(base + extension))) throw error(400, `The PDF and extraction for law ${number}/${batch.year} must be prepared first.`);
   }
   fs.mkdirSync(batch.directory, { recursive: true });
   const stdout = fs.openSync(batch.log, 'a');
   const stderr = fs.openSync(batch.errors, 'w');
   const logStart = fs.fstatSync(stdout).size;
-  const args = automatic || archiveSettings
-    ? ['continue-law-review.js', batch.year, ...numbers, `--output=${output}`]
-    : ['review-laws-local.js', `--year=${batch.year}`, `--only=${numbers.join(',')}`, `--output=${output}`];
-  const env = archiveSettings && { ...process.env, APPOFASISTIS_GAZETTE_ARCHIVE_DB: JSON.stringify(archiveSettings) };
+  const args = [path.join(root, 'scripts', 'review-laws-local.js'), `--year=${batch.year}`,
+    `--only=${numbers.join(',')}`, `--output=${output}`];
   try {
-    const child = spawn(process.execPath, [path.join(root, 'scripts', args[0]), ...args.slice(1)],
-      { cwd: root, env, windowsHide: true, detached: true, stdio: ['ignore', stdout, stderr] });
+    const child = spawn(process.execPath, args,
+      { cwd: root, windowsHide: true, detached: true, stdio: ['ignore', stdout, stderr] });
     if (child.pid !== undefined) {
       const worker = { runFile: batch.run, child };
       launchedWorkers.set(child.pid, worker);
@@ -242,7 +240,7 @@ function launchBatch({ output, batch, automatic, numbers = batch.numbers, archiv
       });
     }
     child.on('error', issue => fs.appendFileSync(batch.errors, issue.message + '\n'));
-    atomicWrite(batch.run, JSON.stringify({ pid: child.pid, numbers: batch.numbers, automatic, logStart }));
+    atomicWrite(batch.run, JSON.stringify({ pid: child.pid, numbers: batch.numbers, logStart }));
     child.unref();
   } finally {
     fs.closeSync(stdout);
@@ -320,7 +318,7 @@ async function chat(input) {
   return { content: result.message.content, ...(truncated ? { truncated } : {}), ...(thinkingLimited ? { thinkingLimited } : {}) };
 }
 
-function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store, archiveSettings } = {}) {
+function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store } = {}) {
   let importing = false;
   let continuing = false;
   const getBatch = key => batches(output).find(batch => batch.key === key);
@@ -334,7 +332,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
       signal.throwIfAborted();
     },
     async nextBatch(current, signal) {
-      const { year, numbers } = await nextLaws(store, current.year, current.first, { queued: flaggedLaws(), hasLocalPdf, signal });
+      const { year, numbers } = await nextLaws(store, current.year, current.first,
+        { queued: flaggedLaws(), hasLocalPdf, includeArchived: true, signal });
       if (!numbers.length) return null;
       const key = `${year}-${numbers[0]}-${numbers.at(-1)}`;
       return getBatch(key) || batchFromKey(output, key, numbers);
@@ -351,7 +350,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
     const preparing = review.activeLaw !== law.number || review.preparing;
     return { year: law.year, number: law.number, checked: preparing ? 0 : law.checked,
       total: preparing ? 0 : law.total, downloadPercent: preparing && review.activeLaw === law.number ? review.downloadPercent : undefined,
-      ...(review.readingScan && review.activeLaw === law.number && { readingScan: true }) };
+      ...(review.readingScan && review.activeLaw === law.number && { readingScan: true }),
+      ...(review.scanPage && review.activeLaw === law.number && { scanPage: review.scanPage, scanPages: review.scanPages }) };
   }
 
   const handle = async (req, res) => {
@@ -387,17 +387,20 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
           const recent = recentImports(catalog);
           const selectedIds = selected?.numbers.map(number => lawId(number, selected.year)) || [];
           const ids = [...new Set([...selectedIds, ...recent.map(item => item.id)])];
-          const kinds = ids.length ? await store.sourceKinds(ids) : new Map();
-          recentlyAdded = recent.filter(item => hasSource(kinds.get(item.id)));
+          const kinds = ids.length ? await store.sourceKinds(ids, { completeOnly: true }) : new Map();
+          recentlyAdded = recent.filter(item => kinds.get(item.id) === 'source_text');
           if (batch) {
             const verified = JSON.parse(read(selected.receipt, '[]'));
             const flags = auto.flagsFor(selected.key);
             for (const law of batch.laws) {
               const id = lawId(law.number, law.year);
-              law.added = hasSource(kinds.get(id));
-              law.archivalScan = kinds.get(id) === 'archival_scan';
-              law.verified = verified.find(item => item.id === id);
-              if (!law.added) law.automationFlag = flags.find(item => item.number === law.number)?.reason;
+              const kind = kinds.get(id);
+              law.added = kind === 'source_text';
+              law.archivalScan = kind === 'archival_scan';
+              law.incompleteText = kind === 'source_excerpt';
+              if (law.added) law.verified = verified.find(item => item.id === id);
+              const flag = flags.find(item => item.number === law.number);
+              if (!law.added) law.automationFlag = flag?.reason;
             }
           }
         }
@@ -417,6 +420,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
           const kind = searchParams.get('kind');
           if (kind === 'pdf') sendFile(res, path.join(output, `laws-${year}`, `${name}.pdf`), 'application/pdf', 'inline');
           else if (kind === 'draft') sendFile(res, path.join(directory, `${name}.draft.json`), 'application/json', `attachment; filename="${name}.draft.json"`);
+          else if (kind === 'ocr') sendFile(res, path.join(directory, 'ocr.txt'), 'text/plain; charset=utf-8', `attachment; filename="${name}-ocr-review.txt"`);
           else if (kind === 'report') sendFile(res, path.join(directory, 'review.md'), 'text/plain; charset=utf-8', `attachment; filename="${name}-review.md"`);
           else throw error(400, 'Choose a law PDF, draft, or report.');
         }
@@ -458,7 +462,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
           const remaining = existing ? reviewState(output, existing).laws.filter(law =>
             !law.total || law.checked !== law.total || !law.report).map(law => law.number) : batch.numbers;
           if (!remaining.length) throw error(409, 'This batch has completed its page checks.');
-          launchBatch({ output, batch, automatic: existing?.automatic === true, numbers: remaining, archiveSettings });
+          launchBatch({ output, batch, numbers: remaining });
         }
         json(res, 202, { key: batch.key });
       } else if (req.method === 'POST' && pathname === '/api/continue') {
@@ -470,7 +474,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         if (importing || continuing || auto?.active || catalog.some(batch => batch.active)) throw error(409, 'Wait for the current batch or import to finish.');
         continuing = true;
         try {
-          const { year, numbers } = await nextLaws(store, current.year, current.first, { queued: flaggedLaws(), hasLocalPdf });
+          const { year, numbers } = await nextLaws(store, current.year, current.first,
+            { queued: flaggedLaws(), hasLocalPdf, includeArchived: true });
           if (!numbers.length) throw error(404, 'No earlier missing laws could be confirmed in the official Gazette search.');
           const batch = batchFromKey(output, `${year}-${numbers[0]}-${numbers.at(-1)}`, numbers);
           auto.start(batch, { singleBatch: true });
@@ -488,7 +493,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         if (importing || continuing || auto?.active) throw error(409, 'Wait for the current import or automatic review to finish.');
         importing = true;
         try {
-          const verified = await importReviewedBatch({ output, batch, store, numbers: input.numbers });
+          const verified = await importReviewedBatch({ output, batch, store, numbers: input.numbers,
+            completeOnly: true, retainPdf: false });
           auto.clearFlags(verified.map(item => item.id));
           json(res, 200, { verified });
         }

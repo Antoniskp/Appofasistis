@@ -1,0 +1,323 @@
+"""Verify Greek Gazette transcriptions against two OCR readings of the original scan."""
+
+import csv
+from hashlib import sha256
+from io import StringIO
+import itertools
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+import unicodedata
+from typing import NamedTuple
+
+from pypdf import PdfReader
+
+
+ROOT = Path(__file__).resolve().parent.parent
+PROFILE = 'scanned_gazette_ocr_v1'
+LAW = re.compile(r"^[ΝN][ΟO][ΜM][ΟO]Σ *[ΥY]Π[’΄'′]? *[ΑA][ΡP](?:[ΙI]Θ[ΜM]?)?[.,]? *([1-9][0-9]*)[.,]?$")
+ARTICLE = re.compile(r'^[«“"\']*[ΑA]?ΡΘΡ[ΟO] ([1-9][0-9]*|ΠΡΩΤΟ|ΔΕΥΤΕΡΟ|ΤΡΙΤΟ|ΤΕΤΑΡΤΟ|ΠΕΜΠΤΟ|ΜΟΝΟ)[.]?$')
+ARTICLE_PREFIX = re.compile(r'^[«“"\']*[ΑA]?ΡΘΡ[ΟO]\b')
+NUMBER_LIKE_HEADING = re.compile(r'[ΑA]?ΡΘΡ[ΟO] [0-9ΙIΟO]{1,3}[.]?')
+CLOSING = re.compile(r'^ΠΑΡΑΓΓΕΛ{1,2}(?:ΟΜΕ|ΟΥΜΕ) ΤΗ ΔΗΜΟΣΙΕΥΣΗ ')
+ORDINALS = {'ΠΡΩΤΟ': 1, 'ΔΕΥΤΕΡΟ': 2, 'ΤΡΙΤΟ': 3, 'ΤΕΤΑΡΤΟ': 4, 'ΠΕΜΠΤΟ': 5, 'ΜΟΝΟ': 1}
+PRESIDENT = re.compile(r'^[ΟOΗH] ΠΡΟΕΔΡΟΣ\b')
+RUNNING_HEADER = re.compile(r'^(?:[0-9]{3,6} )?ΕΦΗΜΕΡΙ(?:Σ|ΔΑ) ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ'
+                            r'(?: \(ΤΕΥΧΟΣ ΠΡΩΤΟ\))?(?: [0-9]{3,6})?$')
+
+
+class Line(NamedTuple):
+    text: str
+    confidence: tuple
+    word_boxes: tuple = ()
+
+
+def heading_key(text):
+    return ''.join(character for character in unicodedata.normalize('NFD', text.upper())
+                   if not unicodedata.combining(character)).strip()
+
+
+def read_lines(tsv):
+    table = csv.DictReader(StringIO(tsv), delimiter='\t', quoting=csv.QUOTE_NONE)
+    if not {'level', 'text', 'conf', 'block_num', 'par_num', 'line_num'}.issubset(table.fieldnames or []):
+        raise ValueError('Tesseract did not produce the OCR word positions and confidence scores.')
+    words = (row for row in table if row['level'] == '5' and row['text'].strip())
+    return [Line(' '.join(row['text'].strip() for row in group),
+                 tuple((row['text'].strip(), float(row['conf'])) for row in group),
+                 tuple(tuple(int(word[field]) for field in ('left', 'top', 'width', 'height')) for word in group))
+            for _, rows in itertools.groupby(words, lambda row: (row['block_num'], row['par_num'], row['line_num']))
+            for group in [list(rows)]]
+
+
+def trusted_body(lines):
+    words = [entry for line in lines for entry in line.confidence]
+    return bool(words) and sum(confidence for _, confidence in words) >= 80 * len(words) and all(
+        confidence >= 88 for word, confidence in words if re.search(r'[0-9]', word))
+
+
+def article_text(lines):
+    text = unicodedata.normalize('NFC', '\n'.join(line.text for line in lines).replace('µ', 'μ'))
+    return re.sub(r'(?<=[Α-Ωα-ωάέήίόύώϊϋΐΰ])[-\u00ad]\n(?=[α-ωάέήίόύώϊϋΐΰ])', '', text).strip()
+
+
+def digit_crop(box, render, pdf, image, tesseract, options):
+    x, y, width, height = box
+    left, top = max(x - 8, 0), max(y - 8, 0)
+    crop = ['-x', str(left), '-y', str(top), '-W', str(width + x - left + 8), '-H', str(height + y - top + 8)]
+    subprocess.run([*render, *crop, str(pdf), str(image)], **options)
+    result = subprocess.run([tesseract, str(image.with_suffix('.png')), 'stdout', '-l', 'eng',
+                             '--psm', '7', '-c', 'tessedit_char_whitelist=0123456789',
+                             '-c', 'tessedit_create_tsv=1'], **options)
+    words = [word for line in read_lines(result.stdout.decode('utf8')) for word in line.confidence]
+    return words[0] if len(words) == 1 and re.fullmatch(r'[0-9]+', words[0][0]) else ('', 0)
+
+
+def confirm_heading_numbers(lines, number, render, pdf, image, tesseract, options):
+    fixed = []
+    for line in lines:
+        key = heading_key(line.text)
+        heading = LAW.fullmatch(key)
+        if heading and heading[1] != number and line.word_boxes:
+            found = heading[1]
+            close = len(found) == len(number) and sum(a != b for a, b in zip(found, number)) <= 2
+            close = close or len(found) == len(number) + 1 and any(found[:i] + found[i + 1:] == number for i in range(len(found)))
+            if close:
+                # Read only the printed digits with a different recognizer. An
+                # OCR guess from the surrounding Greek must never set identity.
+                digits, _ = digit_crop(line.word_boxes[-1], render, pdf, image, tesseract, options)
+                if digits == number:
+                    line = line._replace(text=re.sub(r'[0-9]+(?=[.,]?\s*$)', number, line.text))
+        elif line.word_boxes and not ARTICLE.fullmatch(key) and NUMBER_LIKE_HEADING.fullmatch(key):
+            digits, _ = digit_crop(line.word_boxes[-1], render, pdf, image, tesseract, options)
+            if re.fullmatch(r'[1-9][0-9]{0,2}', digits):
+                line = line._replace(text='Άρθρο ' + digits)
+        fixed.append(line)
+    return fixed
+
+
+def quote_depth(text, depth):
+    for character in text:
+        if character == '«':
+            depth += 1
+        elif character == '»' and depth:
+            depth -= 1
+    return depth
+
+
+def law_scope(pages, number):
+    scope = []
+    title = []
+    opening = None
+    depth = 0
+    for physical_page, lines in enumerate(pages, 1):
+        for line in lines:
+            key = heading_key(line.text)
+            printed = not depth and LAW.fullmatch(key)
+            if printed:
+                if opening is not None:
+                    return opening, None, ' '.join(title).strip(), scope
+                if printed[1] == number:
+                    opening = physical_page
+                continue
+            if opening is None:
+                continue
+            if not title and PRESIDENT.match(key):
+                title = [item.text for _, item in scope]
+            if not depth and CLOSING.match(key):
+                return opening, physical_page, ' '.join(title).strip(), scope
+            scope.append((physical_page, line))
+            depth = quote_depth(line.text, depth)
+    return (opening, None, ' '.join(title).strip(), scope) if opening is not None else None
+
+
+def article_parts(body, first_page):
+    parts = []
+    for physical_page, group in itertools.groupby(body, lambda item: item[0]):
+        lines = [line for _, line in group]
+        if physical_page != first_page:
+            header = next((i for i, line in enumerate(lines[:2]) if RUNNING_HEADER.fullmatch(heading_key(line.text))), None)
+            if header is None or any(not re.fullmatch(r'[0-9]{3,6}', line.text) for line in lines[:header]):
+                return []
+            lines = lines[header + 1:]
+        if lines:
+            if not trusted_body(lines) or any(LAW.match(heading_key(line.text)) for line in lines):
+                return []
+            parts.append((physical_page, article_text(lines)))
+    return parts
+
+
+def source_sections(scope):
+    opening, closing_page, _, lines = scope
+    if closing_page is None:
+        # A first-page article can still be checked between two printed
+        # consecutive headings when the final publication order is unreadable.
+        lines = [(page, line) for page, line in lines if page == opening]
+    headings = []
+    uncertain = []
+    depth = 0
+    for i, (_, line) in enumerate(lines):
+        key = heading_key(line.text)
+        if not depth and not key.startswith(('«', '“', '"', "'")):
+            match = ARTICLE.fullmatch(key)
+            if match:
+                headings.append((i, match[1]))
+            elif ARTICLE_PREFIX.match(key):
+                uncertain.append(i)
+        depth = quote_depth(line.text, depth)
+    if not headings:
+        return [], set(), False
+    numeric = headings[0][1].isdigit()
+    # A damaged numeral in an early heading leaves a gap. An unknown
+    # ordinal before a numbered sequence could instead enclose that sequence.
+    for i in uncertain:
+        if i >= headings[0][0]:
+            break
+        if not numeric or not NUMBER_LIKE_HEADING.fullmatch(heading_key(lines[i][1].text)):
+            return [], set(), False
+    roots = [(i, int(label) if numeric else ORDINALS[label]) for i, label in headings if label.isdigit() == numeric]
+    numbers = {number for _, number in roots}
+    if len(numbers) != len(roots):
+        return [], set(), False
+    complete = closing_page is not None and [number for _, number in roots] == list(range(1, len(roots) + 1))
+    if uncertain or depth:
+        complete = False
+    uncertain.extend(i for i, label in headings if label.isdigit() != numeric)
+    sections = []
+    for k, (start, number) in enumerate(roots):
+        if k + 1 < len(roots):
+            end, next_number = roots[k + 1]
+            if next_number != number + 1:
+                continue
+            end_page = lines[end][0]
+        else:
+            end, end_page = len(lines), closing_page
+        page, heading = lines[start]
+        if end_page is None or any(start < i < end for i in uncertain):
+            continue
+        parts = article_parts(lines[start + 1:end], page)
+        if not parts or [item[0] for item in parts] != list(range(page, parts[-1][0] + 1)):
+            continue
+        text = '\n'.join(part for _, part in parts)
+        if not text or not re.search(r'[Α-Ωα-ω]', text):
+            continue
+        spans = []
+        start_offset = 0
+        for physical_page, part in parts:
+            end_offset = start_offset + len(part)
+            spans.append(dict(page=physical_page, start=start_offset, end=end_offset))
+            start_offset = end_offset + 1
+        printed = ARTICLE.fullmatch(heading_key(heading.text))[1]
+        ordinal = dict(ΠΡΩΤΟ='πρώτο', ΔΕΥΤΕΡΟ='δεύτερο', ΤΡΙΤΟ='τρίτο', ΤΕΤΑΡΤΟ='τέταρτο', ΠΕΜΠΤΟ='πέμπτο', ΜΟΝΟ='μόνο')
+        label = 'Άρθρο ' + ordinal.get(printed, printed)
+        sections.append(dict(number=str(number), label=label, original_label=label, title=None, text=text,
+                             source_pages=[physical_page for physical_page, _ in parts], page_spans=spans))
+    return sections, numbers, complete
+
+
+def verify_transcription(first, second, identity):
+    number, year = identity['number'], identity['year']
+    left = law_scope(first, number)
+    right = law_scope(second, number)
+    if not left or not right or left[0] != right[0]:
+        raise ValueError('OCR could not confirm the same printed law number in both readings.')
+    if left[1] != right[1]:
+        left, right = (left[0], None, *left[2:]), (right[0], None, *right[2:])
+    initial, left_numbers, left_complete = source_sections(left)
+    confirmation, right_numbers, right_complete = source_sections(right)
+    by_number = {section['number']: section for section in confirmation}
+    agreed = []
+    for section in initial:
+        other = by_number.get(section['number'])
+        if (other and section['label'] == other['label'] and section['source_pages'] == other['source_pages'] and
+                all(section['text'][span['start']:span['end']].split() ==
+                    other['text'][second_span['start']:second_span['end']].split()
+                    for span, second_span in zip(section['page_spans'], other['page_spans']))):
+            agreed.append(section)
+    if not agreed:
+        raise ValueError('No complete articles passed the two OCR text and page checks.')
+    apply_reviewed_corrections(agreed, identity)
+    complete = left_complete and right_complete and len(agreed) == len(left_numbers) == len(right_numbers)
+    title = left[2] if 0 < len(left[2]) <= 500 and left[2] == right[2] else f'Νόμος {number}/{year}'
+    source = dict(number=number, year=year, title=title, published_at=identity['published_at'],
+                  fek_number=identity['fek_number'], sha256=identity['pdf_sha256'], page_count=identity['page_count'],
+                  source_url=f'https://api.et.gr/apiLAW/1/{year}/{number}/pdf',
+                  extraction_profile=PROFILE, sections=agreed, coverage='articles' if complete else 'excerpt')
+    if not complete:
+        source['coverage_note'] = ('Περιλαμβάνονται μόνο τα άρθρα των οποίων το κείμενο επιβεβαιώθηκε από δύο αναγνώσεις. '
+                                   'Τα υπόλοιπα άρθρα παραμένουν διαθέσιμα στο πρωτότυπο ΦΕΚ.')
+    return source
+
+
+def apply_reviewed_corrections(sections, identity):
+    profile_file = ROOT / 'config' / 'law-ai-extraction-profiles.json'
+    profiles = json.loads(profile_file.read_text(encoding='utf-8'))['entries']
+    profile = next((entry for entry in profiles if (entry['number'], entry['year']) ==
+                    (identity['number'], identity['year']) and entry.get('ocr_article_corrections')), None)
+    if not profile:
+        return
+    if profile['pdf_sha256'] != identity['pdf_sha256']:
+        raise ValueError('The scan differs from the Gazette used to review the OCR corrections.')
+    corrections = {correction['number']: correction for correction in profile['ocr_article_corrections']}
+    for section in sections:
+        correction = corrections.get(section['number'])
+        if not correction:
+            continue
+        if section['source_pages'] != [correction['page']] or section['text'] not in (correction['recognized'], correction['printed']):
+            raise ValueError('The OCR text differs from the reviewed article.')
+        section['text'] = correction['printed']
+        section['page_spans'][0]['end'] = len(section['text'])
+
+
+def write_review_draft(path, readings, identity):
+    lines = [f"Law {identity['number']}/{identity['year']}", 'Unverified OCR draft. Check all text against the original PDF.', '']
+    for page, reading in enumerate(readings, 1):
+        lines.extend([f'--- PDF page {page} ---', *(line.text for line in reading), ''])
+    path.write_text('\n'.join(lines), encoding='utf-8')
+
+
+def transcribe(pdf, identity, draft_path, progress=lambda page, total: None):
+    local = ROOT / '.runtime' / 'law-ai'
+    bundled = local / 'poppler' / 'pdftoppm.exe'
+    renderer = str(bundled) if bundled.is_file() else shutil.which('pdftoppm')
+    tesseract = shutil.which('tesseract')
+    if not renderer or not tesseract:
+        raise ValueError('Scan transcription requires Poppler and Tesseract with the Greek (ell) language pack.')
+    best = local / 'tessdata-best'
+    language_options = ['--tessdata-dir', str(best)] if (best / 'ell.traineddata').is_file() else []
+    original = pdf.read_bytes()
+    if (sha256(original).hexdigest() != identity['pdf_sha256'] or
+            len(PdfReader(pdf).pages) != identity['page_count']):
+        raise ValueError('The Gazette scan changed after its identity was verified.')
+    options = dict(check=True, capture_output=True, timeout=30,
+                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    readings = [[], []]
+    try:
+        with TemporaryDirectory() as temporary:
+            image = Path(temporary) / 'page'
+            for page in range(1, identity['page_count'] + 1):
+                for dpi, reading in zip(('300', '385'), readings):
+                    render = [renderer, '-f', str(page), '-l', str(page), '-r', dpi, '-gray', '-png', '-singlefile']
+                    subprocess.run([*render, str(pdf), str(image)], **options)
+                    result = subprocess.run([tesseract, str(image.with_suffix('.png')), 'stdout', '-l', 'ell',
+                                             '--oem', '1', '--psm', '3', *language_options,
+                                             '-c', 'tessedit_create_tsv=1'], **options)
+                    lines = read_lines(result.stdout.decode('utf8'))
+                    reading.append(confirm_heading_numbers(lines, identity['number'], render, pdf, image, tesseract, options))
+                progress(page, identity['page_count'])
+                if all(scope and scope[1] is not None for scope in (law_scope(reading, identity['number']) for reading in readings)):
+                    break
+    except (subprocess.SubprocessError, OSError) as error:
+        raise ValueError('Greek OCR could not finish reading the Gazette. Check Poppler and the Greek language pack.') from error
+    if sha256(pdf.read_bytes()).hexdigest() != identity['pdf_sha256']:
+        raise ValueError('The Gazette scan changed during OCR.')
+    try:
+        verified = verify_transcription(*readings, identity)
+    except ValueError:
+        write_review_draft(draft_path, readings[1], identity)
+        raise
+    if verified['coverage'] == 'excerpt':
+        write_review_draft(draft_path, readings[1], identity)
+    return verified

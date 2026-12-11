@@ -7,11 +7,73 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const test = require('node:test');
 const { batchFromKey, createAiReviewHandler, reviewState } = require('../src/localLaw/aiReviewUi');
-const { automaticFinding, nextLaws } = require('../src/localLaw/aiImport');
+const { automaticFinding, importReviewedBatch, nextLaws } = require('../src/localLaw/aiImport');
 const { createAutomation } = require('../src/localLaw/aiAutomation');
 const { redirectToLawApp } = require('../scripts/start-law-ai-ui');
 const { downloadOfficialGazette } = require('../scripts/download-official-gazette');
 const { model } = require('../scripts/review-laws-local');
+const { sha256 } = require('../src/localLaw/releases');
+
+test('verified OCR adds source text to a saved scan without requesting a model review', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-ocr-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const batch = batchFromKey(output, '1989-1851-1851');
+  const directory = path.join(output, 'laws-1989');
+  const pdf = Buffer.from('%PDF-1.7 OCR fixture');
+  const pdfHash = sha256(pdf);
+  const text = 'Η ισχύς αρχίζει από τη δημοσίευση.';
+  const source = Buffer.from(JSON.stringify({ number: '1851', year: '1989', title: 'Νόμος 1851/1989',
+    published_at: '1989-05-16', fek_number: '122', source_url: 'https://api.et.gr/apiLAW/1/1989/1851/pdf',
+    sha256: pdfHash, page_count: 2, extraction_profile: 'scanned_gazette_ocr_v1', coverage: 'excerpt',
+    coverage_note: 'Τα υπόλοιπα άρθρα παραμένουν στο πρωτότυπο ΦΕΚ.',
+    sections: [{ number: '2', label: 'Άρθρο 2', original_label: 'Άρθρο 2', title: null, text,
+      source_pages: [1], page_spans: [{ page: 1, start: 0, end: text.length }] }] }));
+  fs.mkdirSync(directory);
+  fs.writeFileSync(path.join(directory, 'law-1851-1989.pdf'), pdf);
+  fs.writeFileSync(path.join(directory, 'law-1851-1989.json'), source);
+  const fetchMock = t.mock.method(globalThis, 'fetch', () => { throw new Error('No external call expected.'); });
+  let graphSaved;
+  const store = {
+    dataDirectory: path.join(output, 'data'),
+    async sourceKinds() { return new Map([['law:1851:1989', 'archival_scan']]); },
+    async knownDocuments() { return []; },
+    async stats() { return {}; },
+    async startJob() {},
+    async finishJob() {},
+    async saveGraphs([graph], kind, options) {
+      assert.equal(kind, 'source_text');
+      assert.equal(options.allowScanUpgrade, true);
+      assert.equal(options.verifyLinks, true);
+      graphSaved = graph;
+      return { verified: [{ id: graph.document.canonical_id }] };
+    },
+  };
+  await assert.rejects(importReviewedBatch({ output, batch, store, numbers: ['1851'],
+    sourceProof: { hash: sha256(source), ocrPdfHash: pdfHash }, completeOnly: true, retainPdf: false }), /full law text/);
+  assert.equal(graphSaved, undefined);
+
+  const complete = JSON.parse(source);
+  delete complete.coverage_note;
+  complete.coverage = 'articles';
+  complete.sections[0] = { ...complete.sections[0], number: '1', label: 'Άρθρο 1', original_label: 'Άρθρο 1' };
+  const completeBytes = Buffer.from(JSON.stringify(complete));
+  const staged = path.join(directory, 'law-1851-1989.json');
+  fs.writeFileSync(staged, completeBytes);
+  await importReviewedBatch({ output, batch, store, numbers: ['1851'],
+    sourceProof: { hash: sha256(completeBytes), ocrPdfHash: pdfHash }, completeOnly: true, retainPdf: false });
+  assert.equal(graphSaved.document.text_coverage, 'numbered_articles');
+  assert.equal(graphSaved.attachments[0].url, complete.source_url);
+  assert.equal(graphSaved.attachments[0].local_file, undefined);
+  assert.equal(fs.existsSync(path.join(store.dataDirectory, 'files')), false);
+
+  fs.writeFileSync(staged, source);
+  await importReviewedBatch({ output, batch, store, numbers: ['1851'],
+    sourceProof: { hash: sha256(source), ocrPdfHash: pdfHash } });
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.equal(graphSaved.document.text_coverage, 'excerpt');
+  assert.equal(graphSaved.units[0].text, text);
+  assert.deepEqual(fs.readFileSync(path.join(store.dataDirectory, 'files', pdfHash + '.pdf')), pdf);
+});
 
 test('Local AI lists live findings before the worker writes the final report', t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-'));
@@ -105,6 +167,8 @@ test('the Gazette progress endpoint reports active review checkpoints without qu
   assert.deepEqual(await progress(), { ...law, checked: 0, total: 0, downloadPercent: 26 });
   fs.appendFileSync(batch.log, 'law-4712-2020: identifying scanned Gazette.\r\n');
   assert.deepEqual(await progress(), { ...law, checked: 0, total: 0, readingScan: true });
+  fs.appendFileSync(batch.log, 'law-4712-2020: OCR page 2/4.\r\n');
+  assert.deepEqual(await progress(), { ...law, checked: 0, total: 0, readingScan: true, scanPage: 2, scanPages: 4 });
   fs.appendFileSync(batch.log, 'law-4712-2020: staged 5 articles across a 4-page original.\r\nlaw-4712-2020: reviewing Gazette pages.\r\n');
   assert.deepEqual(await progress(), { ...law, checked: 1, total: 4 });
   fs.writeFileSync(path.join(cache, '4.json'), '[]');

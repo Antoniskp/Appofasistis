@@ -54,7 +54,7 @@ function renderLatest(batch) {
   $('#latest-result').innerHTML = `<p class="latest-reference">Law ${html(label(latest))} · PDF page ${number(latest.page)} of ${number(latest.total)}</p>
     ${title ? `<p class="law-title latest-law-title" lang="el">${html(title)}</p>` : ''}
     ${findings.length ? `<ul>${findings.slice(0, 2).map(findingItem).join('')}</ul>`
-      : '<p class="muted">Qwen recorded no findings on this page.</p>'}
+      : '<p class="muted">No findings on this page.</p>'}
     <div class="latest-result-actions">${pdfLink(latest, latest.page, 'Open Gazette page')}${findingsButton(latest, 'See law findings')}</div>`;
 }
 
@@ -71,7 +71,8 @@ function renderBatch(batch) {
   if (added === batch.laws.length) status.textContent = 'Added to LawDB';
   $('#updated').textContent = `Updated ${clock.format(batch.updated)}`;
   $('#batch-title').textContent = batch.first === batch.last ? `Law ${batch.first}/${batch.year}` : `Laws ${batch.first}–${batch.last}/${batch.year}`;
-  const activeStage = batch.preparing ? 'Preparing Gazette for law' : 'Checking Gazette pages for law';
+  const activeStage = batch.readingScan ? 'Reading the scanned Gazette for law' :
+    batch.preparing ? 'Preparing Gazette for law' : 'Checking Gazette pages for law';
   let action = active && `${activeStage} ${label(active)}`;
   if (active && batch.downloadPercent !== undefined) action = `Downloading Gazette for law ${label(active)} · ${batch.downloadPercent}%`;
   $('#batch-description').textContent = added === batch.laws.length ? 'The saved laws and their Gazette links are available below.' :
@@ -95,7 +96,7 @@ function renderBatch(batch) {
     const problem = law.automationFlag || law.preparationError;
     const isActive = law.number === active?.number;
     const lawStatus = law.added ? 'complete' : isActive ? 'running' : problem ? 'partial' : readyToAdd(law) ? 'complete' : law.checked ? 'partial' : 'queued';
-    const text = law.added ? 'Added to LawDB' : problem && !isActive ? 'Needs review' :
+    const text = law.archivalScan ? 'PDF scan saved' : law.added ? 'Added to LawDB' : problem && !isActive ? 'Needs review' :
       { complete: 'Ready for review', running: law.total ? 'Reviewing' : 'Preparing', partial: 'Partly checked', queued: 'Queued' }[lawStatus];
     const library = new URLSearchParams({ law: `law:${law.number}:${law.year}` });
     const pages = hasPageTotal(law)
@@ -157,14 +158,19 @@ function renderAutomation(automatic, previous) {
   if (!automatic) return;
   const messages = { idle: 'Start checks and adds one law at a time from the selected batch.',
     running: automatic.current ? `Automatic review · Law ${label(automatic.current)}` :
-      automatic.legacyBusy ? 'Automatic review will start after the current manual batch finishes.' : 'Finding the next missing law…',
+      automatic.legacyBusy ? 'Automatic review will start after the current manual batch finishes.' :
+        automatic.retriesRemaining ? 'Preparing the next flagged law…' : 'Finding the next missing law…',
     stopping: 'Stopping automatic review. Any import already saving will finish.',
     stopped: 'Automatic review stopped.',
     paused: 'Automatic review paused.', complete: 'Automatic review finished.' };
   const counts = [];
   if (automatic.retriesRemaining) counts.push(`${number(automatic.retriesRemaining)} flagged to retry`);
   if (automatic.remaining && !automatic.retryOnly) counts.push(`${number(automatic.remaining)} left in batch`);
-  if (automatic.status !== 'idle') counts.push(`${number(automatic.added)} added automatically`, `${number(automatic.flagged)} flagged`);
+  if (automatic.status !== 'idle') {
+    counts.push(`${number(automatic.added)} laws added with text`);
+    if (automatic.scansSaved) counts.push(`${number(automatic.scansSaved)} PDF scans saved`);
+    counts.push(`${number(automatic.flagged)} flagged`);
+  }
   const status = [messages[automatic.status], automatic.message, counts.join(' · ')].filter(Boolean).join(' ');
   if ($('#automatic-status').textContent !== status) $('#automatic-status').textContent = status;
   if (JSON.stringify(automatic.flags) === JSON.stringify(previous?.flags) &&

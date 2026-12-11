@@ -103,11 +103,13 @@ test('the Gazette progress endpoint reports active review checkpoints without qu
 
   fs.appendFileSync(batch.log, 'law-4712-2020: downloaded 26% of the official Gazette.\r\n');
   assert.deepEqual(await progress(), { ...law, checked: 0, total: 0, downloadPercent: 26 });
+  fs.appendFileSync(batch.log, 'law-4712-2020: identifying scanned Gazette.\r\n');
+  assert.deepEqual(await progress(), { ...law, checked: 0, total: 0, readingScan: true });
   fs.appendFileSync(batch.log, 'law-4712-2020: staged 5 articles across a 4-page original.\r\nlaw-4712-2020: reviewing Gazette pages.\r\n');
   assert.deepEqual(await progress(), { ...law, checked: 1, total: 4 });
   fs.writeFileSync(path.join(cache, '4.json'), '[]');
   assert.deepEqual(await progress(), { ...law, checked: 2, total: 4 });
-  assert.equal(fetchOllama.mock.callCount(), 2);
+  assert.equal(fetchOllama.mock.callCount(), 0);
 
   const stopped = handler.close();
   continueLaw.resolve(new Map());
@@ -525,7 +527,7 @@ test('finding earlier laws sends previously reviewed drafts through automatic im
   for (let attempt = 0; attempt < 30 && JSON.parse(fs.readFileSync(filename)).status === 'running'; attempt++) await new Promise(setImmediate);
   assert.equal(JSON.parse(fs.readFileSync(filename)).status, 'complete');
   assert.deepEqual(attempts, earlier.numbers.map(number => `law:${number}:2023`));
-  assert.equal(alive.mock.callCount(), 2);
+  assert.equal(alive.mock.callCount(), 0);
 });
 
 test('the dashboard shows recent confirmed imports from outside the selected batch', async t => {

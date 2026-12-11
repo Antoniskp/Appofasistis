@@ -2,6 +2,8 @@
 from pathlib import Path
 import importlib.util,tempfile,unittest
 from unittest.mock import Mock, patch
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject
 ROOT=Path(__file__).resolve().parent.parent
 spec=importlib.util.spec_from_file_location('recent_extractor',ROOT/'scripts/extract-recent-laws.py')
 extractor=importlib.util.module_from_spec(spec);spec.loader.exec_module(extractor)
@@ -17,6 +19,7 @@ class LocalGazetteExtraction(unittest.TestCase):
 
  def test_identifies_a_gazette_when_the_pdf_uses_latin_m_in_the_law_heading(self):
   page = Mock()
+  page.get.return_value = None
   page.extract_text.return_value = ('ΝΟΜΟΣ ΥΠ’ ΑΡΙΘM. 4897\nΚύρωση Συμφωνίας\nΗ ΠΡΟΕΔΡΟΣ\n'
                                     '25 Φεβρουαρίου 2022 ΤΕΥΧΟΣ ΠΡΩΤΟ Αρ. Φύλλου 35')
   with tempfile.TemporaryDirectory() as folder, patch.object(self.stage, 'PdfReader', return_value=Mock(pages=[page])):
@@ -24,6 +27,96 @@ class LocalGazetteExtraction(unittest.TestCase):
    (directory / 'law-4897-2022.pdf').write_bytes(b'%PDF-1.7')
    result = self.stage.identify_gazette(directory, '2022', '4897')
    self.assertEqual((result['fek_number'], result['published_at'], result['page_count']), ('35', '2022-02-25', 1))
+
+ def test_identifies_older_masthead_and_requires_matching_printed_identity(self):
+  native=('ΕΦΗΜΕΡΙΣ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\nΤΗΣ ΕΛΛΗΝΙΚΗΣ ΔΗΜΟΚΡΑΤΙΑΣ\n'
+          'ΤΕΥΧΟΣ ΠΡΩΤΟ    Αρ. Φύλλου 152\n19 Ιουλίου 2006\n'
+          'NOMOΣ ΥΠ’ ΑΡΙΘ. 3479\nΊδρυση Ομοσπονδίας\nΟ ΠΡΟΕΔΡΟΣ')
+  self.assertEqual(self.stage.printed_identity(native,'2006','3479'), ('2006-07-19','152','Ίδρυση Ομοσπονδίας'))
+  alternate=native.replace('Ιουλίου','Ioυλίου').replace('NOMOΣ ΥΠ’ ΑΡΙΘ. 3479','Ν  ΟΜΟΣ ΥΠ’ΑΡΙΘ.3479')
+  self.assertEqual(self.stage.printed_identity(alternate,'2006','3479'), ('2006-07-19','152','Ίδρυση Ομοσπονδίας'))
+  for suffix in [' (1)', ' .']:
+   punctuated=native.replace('3479','3479'+suffix)
+   self.assertEqual(self.stage.printed_identity(punctuated,'2006','3479')[2], suffix.strip()+' Ίδρυση Ομοσπονδίας')
+  for invalid in [native.replace('ΠΡΩΤΟ','ΔΕΥΤΕΡΟ'), native.replace('2006','2005'),
+                  native.replace('3479','3478'), native + '\nΝΟΜΟΣ ΥΠ’ ΑΡΙΘ. 3480']:
+   with self.assertRaisesRegex(ValueError,'could not be verified'):
+    self.stage.printed_identity(invalid,'2006','3479')
+  with self.assertRaisesRegex(ValueError,'scan without a readable law text layer'):
+   self.stage.printed_identity('*01001563107950016*','1995','2327')
+
+ def test_legacy_greek_font_recovers_article_headings_from_original_bytes(self):
+  name = NameObject
+  writer = PdfWriter()
+  page = writer.add_blank_page(595, 842)
+  page[name('/Resources')] = DictionaryObject({name('/Font'): DictionaryObject({name('/F1'): DictionaryObject({
+   name('/Type'): name('/Font'), name('/Subtype'): name('/Type1'), name('/BaseFont'): name('/ABCDEF+MSTT31c66e'),
+   name('/Encoding'): DictionaryObject({name('/Differences'): ArrayObject([
+    NumberObject(127),name('/G7F'),NumberObject(128),name('/G80')
+   ])})
+  })})})
+  source='Άρθρο 1\nΊδρυση Ομοσπονδίας\nΙδρύεται η Ομοσπονδία.'
+  stream=DecodedStreamObject()
+  lines=' T* '.join(f'<{line.encode("cp1253").hex()}> Tj' for line in source.splitlines())
+  stream.set_data(f'BT /F1 12 Tf 16 TL 60 700 Td {lines} ET'.encode('ascii'))
+  page[name('/Contents')]=stream
+  with tempfile.TemporaryDirectory() as folder:
+   pdf=Path(folder,'legacy.pdf')
+   writer.write(pdf)
+   before=pdf.read_bytes()
+   self.assertEqual(self.stage.native_page(PdfReader(pdf).pages[0]), source)
+   self.assertEqual(pdf.read_bytes(), before)
+
+ def test_scan_metadata_requires_a_printed_law_and_series_a_identity(self):
+  masthead='ΑΘΗΝΑ ΑΡΙΘΜΟΣ ΦΥΛΛΟΥ\n4 ΟΚΤΩΒΡΙΟΥ 1991 ΤΕΥΧΟΣ ΠΡΩΤΟ 149\n\nΝΟΜΟΣ ΥΠ’ Αριθ. 1967'
+  text=masthead+'\nΔιατάξεις.\n10 Ιουλίου 1991\n'
+  self.assertEqual(self.stage.scan_metadata(text,'1967','1991',None), ('149','1991-10-04'))
+  self.assertIsNone(self.stage.scan_metadata(text,'1968','1991',None))
+  self.assertIsNone(self.stage.scan_metadata(text,'1967','1992',None))
+  self.assertIsNone(self.stage.scan_metadata(text,'1967','1991',('146','1991-10-04')))
+  self.assertIsNone(self.stage.scan_metadata(text.replace('ΠΡΩΤΟ','ΔΕΥΤΕΡΟ'),'1967','1991',None))
+  contents='ΤΕΥΧΟΣ ΠΡΩΤΟ\nΑρ. Φύλλου 138\nΠΕΡΙΕΧΟΜΕΝΑ\nΝΟΜΟΙ\n2229. Τροποποίηση'
+  self.assertEqual(self.stage.scan_metadata(contents,'2229','1994',('138','1994-08-31')), ('138','1994-08-31'))
+  self.assertIsNone(self.stage.scan_metadata(contents,'2229','1994',None))
+
+ def test_native_verification_requires_exact_body_and_printed_column_order(self):
+  closing=('Παραγγέλλομε τη δημοσίευση του παρόντος στην Εφημερίδα της Κυβερνήσεως '
+           'και την εκτέλεσή του ως νόμου του Κράτους.\n')
+  lines=['Άρθρο 1\n','Το ποσό ορίζεται σε 50 ευρώ.\n','Άρθρο 2\n','Η ισχύς αρχίζει σήμερα.\n',closing]
+  positions=[(160,700),(60,680),(400,700),(320,680),(320,660)]
+  entry={'year':'2006','fek_number':'264'}
+  page=Mock(rotation=0)
+  page.mediabox.width=595
+  page.get_contents.return_value.operations=[]
+  def extract_text(visitor_text):
+   for line,(x,y) in zip(lines,positions):
+    visitor_text(line,[1,0,0,1,0,0],[1,0,0,1,x,y],None,12)
+   return ''.join(lines)
+  page.extract_text.side_effect=extract_text
+  page.get.return_value=None
+  draft=''.join(lines[:-1])
+  verify=lambda text: self.stage.native_text_page(page,text,'Άρθρο 1',True,entry)
+  self.assertTrue(verify(draft))
+  self.assertFalse(verify(draft.replace('50 ευρώ','500 ευρώ')))
+  self.assertFalse(verify(draft.replace('Η ισχύς αρχίζει σήμερα.','')))
+  positions[3]=(60,660)
+  self.assertFalse(verify(draft))
+  positions[3]=(320,680)
+  page.get_contents.return_value.operations=[([],b'q'),([150,0,0,40,43,750],b'cm'),
+                                             ({'settings':{'/BPC':1}},b'INLINE IMAGE'),([],b'Q')]
+  self.assertTrue(verify(draft))
+  page.get_contents.return_value.operations[1]=([150,0,0,40,43,680],b'cm')
+  self.assertFalse(verify(draft))
+  page.get_contents.return_value.operations=[([3],b'Tr')]
+  self.assertFalse(verify(draft))
+
+ def test_legacy_printer_notice_requires_the_subscription_table_bounds(self):
+  notice=('ΕΘΝΙΚΟ ΤΥΠΟΓΡΑΦΕΙΟ\nΕΦΗΜΕΡΙΔΑ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\nΚΑΠΟΔΙΣΤΡΙΟΥ 34\n'
+          'ΥΠΗΡΕΣΙΕΣ ΕΞΥΠΗΡΕΤΗΣΗΣ ΠΟΛΙΤΩΝ\nΤΙΜΗ ΠΩΛΗΣΗΣ ΦΥΛΛΩΝ ΕΦΗΜΕΡΙΔΟΣ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\n'
+          'ΕΤΗΣΙΕΣ ΣΥΝΔΡΟΜΕΣ Φ.Ε.Κ.\nΓΙΑ ΟΛΑ ΤΑ ΤΕΥΧΗ ΕΚΤΟΣ Α.Ε. & Ε.Π.Ε. 300.000 » 15.000 »')
+  self.assertTrue(self.stage.printer_notice(notice))
+  self.assertFalse(self.stage.printer_notice(notice+'\nΤελική διάταξη.'))
+  self.assertFalse(self.stage.printer_notice('Άρθρο 1\n'+notice))
 
  def test_contents_requires_an_exact_match_with_enacted_articles(self):
   contents='ΠΙΝΑΚΑΣ ΠΕΡΙΕΧΟΜΕΝΩΝ\nΆρθρο 1\nΣκοπός\nΆρθρο 2 Εφαρμογή'

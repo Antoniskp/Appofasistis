@@ -4,18 +4,37 @@ import hashlib
 import importlib.util
 import json
 import logging
+from collections import Counter
 from datetime import date
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
+import unicodedata
 
 from pypdf import PdfReader
+from pypdf.generic import DecodedStreamObject, NameObject
 
 
 spec = importlib.util.spec_from_file_location('recent_laws', Path(__file__).with_name('extract-recent-laws.py'))
 recent = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(recent)
 MONTHS = 'Ιανουαρίου Φεβρουαρίου Μαρτίου Απριλίου Μαΐου Ιουνίου Ιουλίου Αυγούστου Σεπτεμβρίου Οκτωβρίου Νοεμβρίου Δεκεμβρίου'.split()
+MONTH_GLYPHS = {'Ι': '[ΙI]', 'Ο': '[ΟO]', 'Ν': '[ΝN]', 'ο': '[οo]'}
+MONTH_PATTERN = '|'.join(''.join(MONTH_GLYPHS.get(character, character) for character in month) for month in MONTHS)
+MONTH_TRANSLATION = str.maketrans('IONo', 'ΙΟΝο')
+PRINTED_DATE = r'([0-9]{1,2})[ \t]+(' + MONTH_PATTERN + r')[ \t]+([0-9]{4})'
+PRINTED_ISSUE = r'ΤΕΥΧΟΣ[ \t]+ΠΡΩΤΟ[ \t]+Αρ\.[ \t]*Φύλλου[ \t]*([1-9][0-9]*)'
+DATE_FIRST = re.compile(r'(?m)^[ \t]*' + PRINTED_DATE + r'[ \t]+' + PRINTED_ISSUE + r'[ \t]*$')
+ISSUE_FIRST = re.compile(r'(?m)^[ \t]*' + PRINTED_ISSUE + r'[ \t]*\n[ \t]*' + PRINTED_DATE + r'[ \t]*$')
+LAW_HEADING = re.compile(
+    r"(?m)^[ \t]*[ΝN][ \t]*[ΟO][ΜM][ΟO][ΣS][ \t]+[ΥY]Π(?:[ \t]*[’΄'′][ \t]*|[ \t]+)"
+    r"[ΑA][ΡP](?:[ΙI]Θ[ΜM]?)?(?:\.[ \t]*|[ \t]+)([1-9][0-9]*)"
+    r"(?=[ \t]*(?:\([1-9][0-9]*\)|\.)?[ \t]*$)")
+PRESIDENT = re.compile(r'(?m)^[ \t]*[ΟOΗH][ \t]+ΠΡΟΕΔΡΟΣ\b')
+LEGACY_FONT = re.compile(r'/(?:[A-Z]{6}\+)?MSTT[0-9a-fA-F]+$')
 CLOSING = recent.CLOSING
 RATIFICATION_END = re.compile(r'\bέχ(?:ει|ουν)(?:,\s*κατά\s+λέξη,)?\s+ως\s+(?:εξής|ακολούθως)\s*:')
 RATIFICATION_START = re.compile(r'\n[ \t]*(?:\d+\.\s+)?(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται|Εγκρίνονται)[,\s]')
@@ -36,7 +55,51 @@ CONTENTS = re.compile(r'^[ \t]*(?:Π[ΙΊ]ΝΑΚΑΣ\s+ΠΕΡΙΕΧΟΜ[ΕΈ]Ν�
 CONTENTS_ARTICLE = re.compile(r'^[ \t]*Άρθρ[οo][ \t]+(\d+)\b(?=[ \t:.)]|$)', re.M)
 
 
+class GazetteScan(ValueError):
+    pass
+
+
+def legacy_greek_cmap():
+    # These pre-Unicode Greek fonts use Windows-1253 byte positions. Give
+    # pypdf the correct characters while keeping the original PDF bytes intact.
+    mappings = []
+    for code in range(256):
+        character = bytes([code]).decode('cp1253', errors='replace')
+        if character.isascii() and not character.isprintable():
+            character = '\ufffd'
+        mappings.append(f'<{code:02X}> <{ord(character):04X}>')
+    sections = ['1 begincodespacerange\n<00> <FF>\nendcodespacerange']
+    for start in range(0, len(mappings), 100):
+        chunk = mappings[start:start + 100]
+        sections.extend([f'{len(chunk)} beginbfchar', *chunk, 'endbfchar'])
+    return '\n'.join(sections).encode('ascii')
+
+
+LEGACY_GREEK_CMAP = legacy_greek_cmap()
+
+
+def decode_legacy_fonts(page):
+    resources = page.get('/Resources')
+    resources = resources.get_object() if resources else {}
+    fonts = resources.get('/Font')
+    if not fonts:
+        return
+    for reference in fonts.get_object().values():
+        font = reference.get_object()
+        if (font.get('/Subtype') != '/Type1' or '/ToUnicode' in font or
+                not LEGACY_FONT.fullmatch(font.get('/BaseFont', ''))):
+            continue
+        encoding = font.get('/Encoding')
+        encoding = encoding.get_object() if encoding else None
+        if not isinstance(encoding, dict) or encoding.get('/Differences') != [127, '/G7F', 128, '/G80']:
+            continue
+        cmap = DecodedStreamObject()
+        cmap.set_data(LEGACY_GREEK_CMAP)
+        font[NameObject('/ToUnicode')] = cmap
+
+
 def native_page(page):
+    decode_legacy_fonts(page)
     parts = []
 
     def visit(text, _, matrix, _font, _size):
@@ -349,23 +412,266 @@ def ratification(entry, title, pages, headings, ordinal=True):
                 }))
 
 
+def printed_identity(first, year, number):
+    if not first or re.fullmatch(r'\*[0-9]+\*', first):
+        raise GazetteScan('The Gazette is a scan without a readable law text layer.')
+    gazettes = {match.groups() for match in DATE_FIRST.finditer(first)}
+    gazettes.update((day, month, printed_year, issue)
+                    for issue, day, month, printed_year in ISSUE_FIRST.findall(first))
+    headings = list(LAW_HEADING.finditer(first))
+    if len(gazettes) != 1 or len(headings) != 1 or headings[0][1] != number:
+        raise ValueError('The printed law number, date, title, or Gazette issue could not be verified.')
+    day, month, printed_year, issue = gazettes.pop()
+    president = PRESIDENT.search(first, headings[0].end())
+    title = ' '.join(first[headings[0].end():president.start()].split()) if president else ''
+    if printed_year != year or not re.search(r'[Α-Ωα-ω]', title) or '\ufffd' in title:
+        raise ValueError('The printed law number, date, title, or Gazette issue could not be verified.')
+    published = date(int(year), MONTHS.index(month.translate(MONTH_TRANSLATION)) + 1, int(day))
+    return published.isoformat(), issue, title
+
+
 def read_gazette(directory, year, number):
     pdf = directory / f'law-{number}-{year}.pdf'
     reader = PdfReader(pdf)
-    first = recent.clean(reader.pages[0].extract_text() or '')
-    gazette = re.search(r'\b(\d{1,2})\s+(' + '|'.join(MONTHS) + r')\s+' + year +
-                        r'\s+ΤΕΥΧΟΣ\s+ΠΡΩΤΟ\s+Αρ\.\s*Φύλλου\s*(\d+)\b', first)
-    title = re.search(r'ΑΡΙΘ[ΜM]?\.?\s*' + number + r'\b(.*?)\n\s*[ΟOΗH] ΠΡΟΕΔΡΟΣ', first, re.S)
-    if not gazette or not title:
-        raise ValueError('The printed law number, date, title, or Gazette issue could not be verified.')
+    first_page = reader.pages[0]
+    decode_legacy_fonts(first_page)
+    published, issue, title = printed_identity(recent.clean(first_page.extract_text() or ''), year, number)
+    entry = dict(number=number, year=year, published_at=published,
+                 fek_number=issue, pdf_sha256=pdf_digest(pdf))
+    return reader, entry, title
+
+
+def pdf_digest(pdf):
     digest = hashlib.sha256()
     with pdf.open('rb') as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b''):
             digest.update(chunk)
-    published = date(int(year), MONTHS.index(gazette[2]) + 1, int(gazette[1]))
-    entry = dict(number=number, year=year, published_at=published.isoformat(),
-                 fek_number=gazette[3], pdf_sha256=digest.hexdigest())
-    return reader, entry, ' '.join(title[1].split())
+    return digest.hexdigest()
+
+
+def ocr_uppercase(text):
+    return ''.join(c for c in unicodedata.normalize('NFD', text.upper()) if not unicodedata.combining(c))
+
+
+OCR_MONTHS = [ocr_uppercase(month) for month in MONTHS]
+
+
+def scan_metadata(text, number, year, barcode):
+    # Normalize OCR output only for matching printed metadata.
+    text = ocr_uppercase(text)
+    lines = [' '.join(line.split()) for line in text.splitlines() if line.strip()][:35]
+    head = '\n'.join(lines)
+    if not re.search(r'\bΤΕΥΧΟΣ ΠΡΩΤΟ\b', head):
+        return None
+    law = re.compile(r"(?m)^[ΝN][ΟO][ΜM][ΟO]Σ *[ΥY]Π[’΄'′]? *[ΑA][ΡP](?:[ΙI]Θ[ΜM]?)?[.,]? *([1-9][0-9]*)\b")
+    headings = list(law.finditer(head))
+    contents = re.search(r'(?m)^ΝΟΜΟΙ\n', head)
+    if contents and re.search(r'(?m)^' + re.escape(number) + r'\.[ \t]+[Α-Ω]', head[contents.end():]):
+        head = head[:contents.start()]
+    elif headings and headings[0][1] == number:
+        head = head[:headings[0].start()]
+    else:
+        return None
+
+    dates = re.findall(r'(?<![0-9])([0-9]{1,2}) (' + '|'.join(OCR_MONTHS) + r') (' + year + r')\b', head)
+    issues = re.findall(r'(?:ΑΡ\. ΦΥΛΛΟΥ|ΤΕΥΧΟΣ ΠΡΩΤΟ) ([1-9][0-9]*)\b', head)
+    if len(set(issues)) != 1:
+        return None
+    issue = issues[0]
+    if barcode and issue == barcode[0] and not dates:
+        return barcode
+    publications = set()
+    for day, month, _ in dates:
+        try:
+            publications.add(date(int(year), OCR_MONTHS.index(month) + 1, int(day)).isoformat())
+        except ValueError:
+            continue
+    if len(publications) != 1:
+        return None
+    identity = issue, publications.pop()
+    return identity if not barcode or identity == barcode else None
+
+
+def identify_scan(directory, year, number):
+    pdf = directory / f'law-{number}-{year}.pdf'
+    reader = PdfReader(pdf)
+    page_count = len(reader.pages)
+    first = recent.clean(reader.pages[0].extract_text() or '')
+    barcode = None
+    if first:
+        code = re.fullmatch(r'\*01([0-9]{5})([0-9]{2})([0-9]{2})' + year[-2:] + r'([0-9]{4})\*', first)
+        if not code or int(code[4]) != page_count:
+            raise ValueError('The scan barcode does not match the requested Gazette year or PDF page count.')
+        barcode = str(int(code[1])), date(int(year), int(code[3]), int(code[2])).isoformat()
+
+    bundled = recent.ROOT / '.runtime' / 'law-ai' / 'poppler' / 'pdftoppm.exe'
+    renderer = str(bundled) if sys.platform == 'win32' and bundled.is_file() else shutil.which('pdftoppm')
+    ocr = shutil.which('tesseract')
+    if not renderer or not ocr:
+        raise ValueError('Install Poppler and Tesseract with the Greek (ell) language pack to identify this scan.')
+    options = dict(check=True, capture_output=True, timeout=30,
+                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    matches = Counter()
+    original_hash = pdf_digest(pdf)
+    try:
+        with TemporaryDirectory() as temporary:
+            image = Path(temporary) / 'masthead'
+            for dpi in ('300', '385', '450'):
+                subprocess.run([renderer, '-f', '1', '-l', '1', '-r', dpi, '-gray', '-png', '-singlefile',
+                                str(pdf), str(image)], **options)
+                result = subprocess.run([ocr, str(image.with_suffix('.png')), 'stdout', '-l', 'ell', '--psm', '3'],
+                                        **options)
+                match = scan_metadata(result.stdout.decode('utf8'), number, year, barcode)
+                if match is None:
+                    continue
+                matches[match] += 1
+                if matches[match] == 2:
+                    if pdf_digest(pdf) != original_hash:
+                        raise ValueError('The PDF changed while verifying the scan.')
+                    issue, published = match
+                    return dict(number=number, year=year, published_at=published, fek_number=issue,
+                                pdf_sha256=original_hash, page_count=page_count)
+    except (subprocess.SubprocessError, OSError) as error:
+        raise ValueError('Greek OCR could not read this scan. Check the Tesseract Greek (ell) language pack and Poppler.') from error
+    raise ValueError('Greek OCR could not verify the printed law number, date, and Gazette issue. Open the PDF to review it.')
+
+
+def scan_info(directory, year, number):
+    pdf = directory / f'law-{number}-{year}.pdf'
+    return dict(number=number, year=year, page_count=len(PdfReader(pdf).pages), pdf_sha256=pdf_digest(pdf))
+
+
+GAZETTE_NAME = r'ΕΦΗΜΕΡΙ(?:[Δ∆]Α|Σ)[ \t]+[ΤT]ΗΣ[ \t]+ΚΥΒΕΡΝΗΣΕΩΣ'
+RUNNING_MASTHEAD = re.compile(
+    r'(?m)^[ \t]*(?:ΦΕΚ[ \t]+[0-9]+[ \t]+)?(?:[0-9]{3,6}[ \t]+)?' + GAZETTE_NAME +
+    r'(?:[ \t]+\([ΤT]ΕΥΧΟΣ ΠΡΩΤΟ\)(?:[ \t]+[0-9]{3,6})?'
+    r'|[ \t]*[0-9]{3,6}[ \t]*Τεύχος [ΑA][’΄] [0-9]+/[0-9]{2}\.[0-9]{2}\.[0-9]{4})[ \t]*(?:\n|$)')
+TRAILING_MASTHEAD = re.compile(
+    r'\nΕΦΗΜΕΡΙ[Δ∆]Α[ \t]*\n[ΤT]ΗΣ ΚΥΒΕΡΝΗΣΕΩΣ[ \t]*\nΤΗΣ ΕΛΛΗΝΙΚΗΣ [Δ∆]ΗΜΟΚΡΑΤΙΑΣ[ \t]*\n'
+    r'(?:E[ \t]*\n)?' + PRINTED_DATE + r'[ \t]+' + PRINTED_ISSUE + r'[ \t]*$')
+
+
+def review_text(text):
+    text = unicodedata.normalize('NFC', recent.clean(text))
+    text = re.sub(r'(?<=[' + recent.GREEK + r'])−[ \t]*\n\s*(?=[α-ωάέήίόύώϊϋΐΰ])', '', text)
+    return ' '.join(text.split())
+
+
+def ordered_columns(chunks, width):
+    right = False
+    last_y = None
+    last_x = None
+    for _, _, x, y, horizontal in chunks:
+        if not horizontal or not 0 <= x <= width or not 55 <= y < 760:
+            return False
+        is_right = x >= width * 0.47
+        if right and not is_right:
+            return False
+        if is_right == right and last_y is not None:
+            if y > last_y + 3 or abs(y - last_y) < 0.25 and x < last_x:
+                return False
+        right, last_y, last_x = is_right, y, x
+    return bool(chunks)
+
+
+def outside_body_graphics(operations, body):
+    images = [i for i, (_, op) in enumerate(operations) if op == b'INLINE IMAGE']
+    if not images:
+        return True
+    if len(images) != 1 or sum(op == b'cm' for _, op in operations) != 1:
+        return False
+    index = images[0]
+    if index < 2 or [op for _, op in operations[index - 2:index + 2]] != [b'q', b'cm', b'INLINE IMAGE', b'Q']:
+        return False
+    width, shear_y, shear_x, height, _, bottom = operations[index - 1][0]
+    settings = operations[index][0]['settings']
+    return (settings.get('/BPC') == 1 and width > 0 and height > 0 and shear_x == shear_y == 0 and
+            (bottom > max(chunk[3] for chunk in body) + 20 or bottom + height < min(chunk[3] for chunk in body) - 20))
+
+
+def native_text_page(page, expected, first_heading, last, entry):
+    # Compare against the uncropped stream and confirm that the text is painted
+    # in column order. Unverified graphics go to image review.
+    operations = page.get_contents().operations
+    if page.rotation or any(op in (b'Do', b'sh') or op == b'Tr' and args[0] for args, op in operations):
+        return False
+    decode_legacy_fonts(page)
+    chunks = []
+    fragments = []
+    length = 0
+
+    def visit(text, current, matrix, _font, _size):
+        nonlocal length
+        x = matrix[4] * current[0] + matrix[5] * current[2] + current[4]
+        y = matrix[4] * current[1] + matrix[5] * current[3] + current[5]
+        chunks.append((length, length + len(text), x, y, not any((matrix[1], matrix[2], current[1], current[2]))))
+        fragments.append(text)
+        length += len(text)
+
+    raw = page.extract_text(visitor_text=visit)
+    if not raw or raw != ''.join(fragments):
+        return False
+    start, stop = 0, len(raw)
+    if first_heading:
+        heading = recent.HEADING.search(raw)
+        if not heading or heading[0].strip() != first_heading:
+            return False
+        start = heading.start()
+    else:
+        header = RUNNING_MASTHEAD.match(raw)
+        if header:
+            start = header.end()
+    if last:
+        order = CLOSING.search(raw, start)
+        if not order or not PUBLICATION_ORDER.match(review_text(raw[order.start():])):
+            return False
+        stop = order.start()
+    else:
+        end_header = list(RUNNING_MASTHEAD.finditer(raw))
+        if end_header and not raw[end_header[-1].end():].strip() and end_header[-1].start() > start:
+            stop = end_header[-1].start()
+        footer = re.search(r'\n[ \t]*[0-9]{3,6}\s*$', raw)
+        if footer and all(not raw[max(begin, footer.start()):end].strip() or y >= 760 or y < 55
+                          for begin, end, _, y, _ in chunks if end > footer.start()):
+            stop = footer.start()
+        if first_heading:
+            masthead = TRAILING_MASTHEAD.search(raw[:stop].rstrip())
+            if masthead and masthead[3] == entry['year'] and masthead[4] == entry['fek_number']:
+                stop = masthead.start()
+    actual = review_text(raw[start:stop])
+    if not actual or '\ufffd' in actual or actual != review_text(expected):
+        return False
+    body = [chunk for chunk in chunks if raw[max(start, chunk[0]):min(stop, chunk[1])].strip()]
+    return ordered_columns(body, float(page.mediabox.width)) and outside_body_graphics(operations, body)
+
+
+def verify_native_text(directory, year, number):
+    name = f'law-{number}-{year}'
+    source_bytes = (directory / (name + '.json')).read_bytes()
+    source = json.loads(source_bytes.decode('utf-8-sig'))
+    pages = []
+    if (source.get('extraction_profile') != 'recent_gazette_v1' or
+            source.get('coverage', 'articles') != 'articles' or source.get('coverage_note') or
+            source.get('annex') or not source.get('closing')):
+        return {'pages': pages}
+    reader, entry, _ = read_gazette(directory, year, number)
+    if source['sha256'] != entry['pdf_sha256'] or source['page_count'] != len(reader.pages):
+        return {'pages': pages}
+    sections = source['sections']
+    first = sections[0]['source_pages'][0]
+    last = source['closing']['source_page']
+    expected = [[] for _ in reader.pages]
+    for section in sections:
+        for span in section['page_spans']:
+            parts = expected[span['page'] - 1]
+            if span['start'] == 0:
+                parts.append(section['original_label'])
+            parts.append(section['text'][span['start']:span['end']])
+    for i in range(first, last + 1):
+        if native_text_page(reader.pages[i - 1], '\n'.join(expected[i - 1]),
+                            sections[0]['original_label'] if i == first else None, i == last, entry):
+            pages.append(i)
+    return {'pages': pages, 'sourceHash': hashlib.sha256(source_bytes).hexdigest(), 'pdfHash': entry['pdf_sha256']}
 
 
 def identify_gazette(directory, year, number):
@@ -381,6 +687,17 @@ def identify_many(directory, year, numbers):
         except Exception as error:
             results.append({'number': number, 'error': str(error)})
     return results
+
+
+def printer_notice(text):
+    if text.startswith('Ταχυδρομική Διεύθυνση: Καποδιστρίου 34,'):
+        return 'ΕΚΤΥΠΩΤΙΚΕΣ - ΕΚΔΟΤΙΚΕΣ ΑΝΑΓΚΕΣ' in text
+    compact = ''.join(text.split())
+    return (compact.startswith('ΕΘΝΙΚΟΤΥΠΟΓΡΑΦΕΙΟΕΦΗΜΕΡΙΔΑΤΗΣΚΥΒΕΡΝΗΣΕΩΣΚΑΠΟΔΙΣΤΡΙΟΥ34') and
+            'ΥΠΗΡΕΣΙΕΣΕΞΥΠΗΡΕΤΗΣΗΣΠΟΛΙΤΩΝ' in compact and
+            'ΤΙΜΗΠΩΛΗΣΗΣΦΥΛΛΩΝΕΦΗΜΕΡΙΔΟΣΤΗΣΚΥΒΕΡΝΗΣΕΩΣ' in compact and
+            'ΕΤΗΣΙΕΣΣΥΝΔΡΟΜΕΣΦ.Ε.Κ.' in compact and
+            re.search(r'ΓΙΑΟΛΑΤΑΤΕΥΧΗΕΚΤΟΣΑ\.Ε\.&Ε\.Π\.Ε\.[0-9.,»]+$', compact) is not None)
 
 
 def prepare(directory, year, number, output=None):
@@ -400,16 +717,15 @@ def prepare(directory, year, number, output=None):
     ordinals = [(page, match) for page, text in enumerate(pages, 1) for match in recent.ORDINAL_HEADING.finditer(text)]
     numbers = [(page, match) for page, text in enumerate(pages, 1) for match in recent.HEADING.finditer(text)]
     contents_pages = []
+    drafted = None
     if 'ratification' in profile:
         review = profile['ratification']
         drafted = reviewed_ratification(entry, law_title, pages, ordinals if review.get('ordinal', True) else numbers, review)
-        output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
     elif 'numbered_ratification_pages' in profile:
         if [page for page, _ in numbers] != profile['numbered_ratification_pages']:
             raise ValueError('The verified ratification pages have changed.')
         drafted = ratification(entry, law_title, pages, numbers, ordinal=False)
         drafted['format_pdf_page_ranges'] = True
-        output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
     else:
         nested = quoted_numbered_headings(pages, numbers)
         verified, extraction_options = reviewed_nested_headings(profile, pages, numbers)
@@ -433,12 +749,16 @@ def prepare(directory, year, number, output=None):
             recent.extract(directory, {**entry, **extraction_options, 'article_count': len(labels),
                                         'reviewed_nested_headings': list(nested.values()), 'reviewed_page_order': page_order,
                                         'reviewed_pdf_only_pages': sorted(pdf_only),
-                                        'native_gazette_layout': True}, output)
+                                        'native_gazette_layout': True}, output, reader=reader,
+                           verified_title=law_title)
         elif ordinals and recent.heading_number(ordinals[0][1], True) == '1':
             drafted = ratification(entry, law_title, pages, ordinals)
-            output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
         else:
             raise ValueError('The printed article sequence is ambiguous and needs manual source review.')
+    if drafted:
+        if any('\ufffd' in section['text'] for section in drafted['sections']):
+            raise ValueError('An article contains undecodable Gazette text and needs source review.')
+        output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
     publication_orders = {}
     for i, text in enumerate(pages, 1):
         order = CLOSING.search(text)
@@ -448,8 +768,8 @@ def prepare(directory, year, number, output=None):
                 publication_orders[i] = sentence[0]
     return {
         'contentsPages': contents_pages,
-        'publisherPages': [len(pages)] if pages[-1].startswith('Ταχυδρομική Διεύθυνση: Καποδιστρίου 34,')
-        and 'ΕΚΤΥΠΩΤΙΚΕΣ - ΕΚΔΟΤΙΚΕΣ ΑΝΑΓΚΕΣ' in pages[-1] and not any(i == len(pages) for i, _ in numbers + ordinals) else [],
+        'publisherPages': [len(pages)] if printer_notice(pages[-1])
+        and not any(i == len(pages) for i, _ in numbers + ordinals) else [],
         'publicationOrders': publication_orders,
     }
 
@@ -462,9 +782,18 @@ if __name__ == '__main__':
             print(json.dumps(identify_gazette(directory, year, number)))
         elif sys.argv[4:] == ['--identify-many']:
             print(json.dumps(identify_many(directory, year, number.split(','))))
+        elif sys.argv[4:] == ['--identify-scan']:
+            print(json.dumps(identify_scan(directory, year, number)))
+        elif sys.argv[4:] == ['--scan-info']:
+            print(json.dumps(scan_info(directory, year, number)))
+        elif sys.argv[4:] == ['--verify-text']:
+            print(json.dumps(verify_native_text(directory, year, number)))
         else:
             evidence = prepare(directory, year, number, Path(sys.argv[4]) if len(sys.argv) > 4 else None)
             if len(sys.argv) > 4:
                 print(json.dumps(evidence))
+    except GazetteScan as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(3)
     except Exception as error:
         sys.exit(str(error))

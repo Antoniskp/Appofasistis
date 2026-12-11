@@ -103,8 +103,10 @@ full conversation in the browser and gives Qwen the latest question and recent
 turns that fit the input budget.
 
 **Start** processes one missing law at a time from the selected batch and then
-looks for earlier Gazettes. It regenerates the source extraction, checks the
-pages with Qwen, and imports laws that pass the source and graph checks. It can
+looks for earlier Gazettes. It regenerates the source extraction and checks
+whether the article text matches the uncropped PDF text in printed column order.
+Qwen reviews pages that still need an image check. The worker imports laws that
+pass the source and graph checks. It can
 correct publication metadata when the Gazette reproduces the saved text and
 page spans. Unresolved findings and extraction failures go into **Flagged laws**
 while other laws continue. **Stop** cancels review and prevents a new import from
@@ -112,6 +114,7 @@ starting. An import already committing can finish. Start resumes saved progress.
 **Retry flagged laws** checks those drafts again and removes a flag when its law
 is saved. Verification can clear a missing-text claim when the exact quotation
 is already in the draft and can recognize verified printer notices and signatures.
+The dashboard counts verified PDF scans separately from laws with searchable text.
 
 **Find and add earlier laws** checks the official Gazette catalogue for up to ten
 earlier laws, including the previous publication year when needed. It skips sources

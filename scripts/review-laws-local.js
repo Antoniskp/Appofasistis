@@ -6,6 +6,7 @@ const { execFileSync, spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const { parseArgs } = require('node:util');
 const { prepareContribution } = require('./import-law-contribution');
+const { verifyGazetteText } = require('./prepare-law-gazette');
 const { atomicWrite, sha256 } = require('../src/localLaw/releases');
 
 const root = path.join(__dirname, '..');
@@ -116,7 +117,7 @@ function stageLaw(year, number, input, output) {
   const draftPath = path.join(directory, `${name}.draft.json`);
   const content = JSON.stringify(draft, null, 2) + '\n';
   if (!fs.existsSync(draftPath) || fs.readFileSync(draftPath, 'utf8') !== content) atomicWrite(draftPath, content);
-  return { name, summary, jsonHash: sha256(json), directory, pdfPath, pages,
+  return { name, year, number, summary, jsonHash: sha256(json), directory, pdfPath, pages,
     pdfOnlyPages: new Set(extracted.pdf_only_pages || []) };
 }
 
@@ -211,8 +212,9 @@ async function reviewPage(law, index, automatic) {
 
 const inlineText = value => String(value).replace(/[\r\n\t]+/g, ' ').replace(/[\\`*_{}\[\]<>#!|]/g, '\\$&');
 
-function writeReport(law, cache, indexes) {
+function writeReport(law, cache, indexes, nativePages) {
   const reviewed = [];
+  const native = [];
   const rendered = [];
   const pending = [];
   const findings = [];
@@ -225,7 +227,8 @@ function writeReport(law, cache, indexes) {
       continue;
     }
     const issues = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
-    if (issues.some(issue => issue.kind === 'coverage' && issue.detail === pdfOnlyRender)) rendered.push(page);
+    if (nativePages.has(page)) native.push(page);
+    else if (issues.some(issue => issue.kind === 'coverage' && issue.detail === pdfOnlyRender)) rendered.push(page);
     else reviewed.push(page);
     findings.push(...new Set(issues.map(issue =>
       `- [PDF page ${page}](${pdfLink}#page=${page}) • ${issue.kind} • ${inlineText(issue.detail)}`)));
@@ -233,13 +236,14 @@ function writeReport(law, cache, indexes) {
   const lines = [
     `# ${law.name}`, '', inlineText(law.summary.title), '',
     `[Local Gazette PDF](${pdfLink}) · [Official PDF](${law.summary.sourceUrl}) · [Generated draft](${law.name}.draft.json)`, '',
-    `The contribution passed structural checks for ${law.summary.articleCount} articles. ${reviewed.length + rendered.length} of ${law.pages.length} PDF pages checked.`,
+    `The contribution passed structural checks for ${law.summary.articleCount} articles. ${reviewed.length + rendered.length + native.length} of ${law.pages.length} PDF pages checked.`,
     ...(indexes.length < law.pages.length ? [
       `This review covers only the transcribed draft pages (${pageList(indexes.map(index => index + 1))}).`,
     ] : []),
     `${model} compared ${reviewed.length} pages. ${rendered.length} pages retained in the PDF passed a rendering check.`,
+    ...(native.length ? [`Pages ${pageList(native)} matched the uncropped Gazette text in printed column order.`] : []),
     'The model can flag text already present in the draft and miss other errors. Verify findings and compare the draft with the Gazette before importing a reviewed copy.', '',
-    '## Findings', '', ...(findings.length ? findings : ['The model recorded no findings on the pages checked so far.']), '',
+    '## Findings', '', ...(findings.length ? findings : ['No findings on the pages checked so far.']), '',
     ...(pending.length ? [`Pages still waiting for checks: ${pending.join(', ')}.`, ''] : []),
   ];
   atomicWrite(path.join(law.directory, 'review.md'), lines.join('\n'));
@@ -308,12 +312,24 @@ async function main() {
     const key = reviewKey(law.jsonHash, law.summary.pdfSha256, law.pages, installed.digest, values.automatic);
     const cache = path.join(law.directory, 'pages', key);
     const indexes = [...law.pages.keys()].filter(index => !values['transcribed-pages-only'] || law.pages[index]);
+    const proof = values.automatic && await verifyGazetteText(input, law.year, law.number).catch(issue => {
+      console.error(`${law.name}: native text verification unavailable. ${issue.message}`);
+      return null;
+    });
+    const nativePages = new Set(proof?.sourceHash === law.jsonHash && proof.pdfHash === law.summary.pdfSha256 ? proof.pages : []);
     try {
       const order = [...indexes].sort((a, b) => Number(Boolean(law.pages[b])) - Number(Boolean(law.pages[a])));
       for (const index of order) {
         if (remaining === 0) break;
         const page = index + 1;
         const checkpoint = path.join(cache, `${page}.json`);
+        if (nativePages.has(page)) {
+          if (fs.existsSync(checkpoint) && fs.readFileSync(checkpoint, 'utf8') === '[]') continue;
+          remaining--;
+          atomicWrite(checkpoint, '[]');
+          console.log(`${law.name}: PDF page ${page}/${law.pages.length}, 0 findings. Gazette text matched.`);
+          continue;
+        }
         if (fs.existsSync(checkpoint)) continue;
         remaining--;
         let findings;
@@ -327,7 +343,7 @@ async function main() {
         console.log(`${law.name}: PDF page ${page}/${law.pages.length}, ${findings.length} findings.`);
       }
     } finally {
-      writeReport(law, cache, indexes);
+      writeReport(law, cache, indexes, nativePages);
     }
   }
 }

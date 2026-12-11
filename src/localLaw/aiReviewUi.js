@@ -206,10 +206,11 @@ function reviewState(output, batch) {
   const lastError = status === 'paused' ? issues.split(/\r?\n/)
     .findLast(line => line.trim() && !/^Syntax (Error|Warning):/.test(line))?.slice(0, 500) || '' : '';
   const runLog = Number.isSafeInteger(batch.logStart) ? Buffer.from(log).subarray(batch.logStart).toString('utf8') : log;
-  const step = batch.active && [...runLog.matchAll(/^law-(\d+)-\d{4}: (preparing official Gazette|reviewing Gazette pages|downloaded (\d+)% of the official Gazette)\.$/gm)].at(-1);
+  const step = batch.active && [...runLog.matchAll(/^law-(\d+)-\d{4}: (preparing official Gazette|identifying scanned Gazette|reviewing Gazette pages|downloaded (\d+)% of the official Gazette)\.$/gm)].at(-1);
   return { key: batch.key, year: batch.year, first: batch.first, last: batch.last, updated,
     status, done, blocked, laws, activity, lastError, ...(step && {
       activeLaw: step[1], preparing: step[2] !== 'reviewing Gazette pages',
+      ...(step[2] === 'identifying scanned Gazette' && { readingScan: true }),
       ...(step[3] && Number(step[3]) < 100 && { downloadPercent: Number(step[3]) }),
     }) };
 }
@@ -331,10 +332,6 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
     async initialize(signal) {
       while (batches(output).some(batch => batch.active)) await delay(1500, undefined, { signal });
       signal.throwIfAborted();
-      await startOllama();
-      signal.throwIfAborted();
-      const tags = await ollama('/api/tags');
-      if (!tags.models?.some(item => item.name === model)) throw new Error('The local Qwen model is unavailable.');
     },
     async nextBatch(current, signal) {
       const { year, numbers } = await nextLaws(store, current.year, current.first, { queued: flaggedLaws(), hasLocalPdf, signal });
@@ -353,7 +350,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
     if (!law) return {};
     const preparing = review.activeLaw !== law.number || review.preparing;
     return { year: law.year, number: law.number, checked: preparing ? 0 : law.checked,
-      total: preparing ? 0 : law.total, downloadPercent: preparing && review.activeLaw === law.number ? review.downloadPercent : undefined };
+      total: preparing ? 0 : law.total, downloadPercent: preparing && review.activeLaw === law.number ? review.downloadPercent : undefined,
+      ...(review.readingScan && review.activeLaw === law.number && { readingScan: true }) };
   }
 
   const handle = async (req, res) => {
@@ -397,6 +395,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
             for (const law of batch.laws) {
               const id = lawId(law.number, law.year);
               law.added = hasSource(kinds.get(id));
+              law.archivalScan = kinds.get(id) === 'archival_scan';
               law.verified = verified.find(item => item.id === id);
               if (!law.added) law.automationFlag = flags.find(item => item.number === law.number)?.reason;
             }

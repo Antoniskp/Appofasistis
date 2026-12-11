@@ -204,7 +204,7 @@ def verified_ordinal_title(body,profile,number):
 def heading_number(match,ordinal):
  return ORDINAL_NUMBERS[' '.join(match[1].casefold().split())] if ordinal else match[1]
 
-def extract(directory,entry,output=None):
+def extract(directory,entry,output=None,*,reader=None,verified_title=None):
  n,y=entry['number'],entry['year'];pdf=directory/f'law-{n}-{y}.pdf';raw=pdf.read_bytes()
  if not raw.startswith(b'%PDF-'):raise ValueError('Not an official PDF')
  if entry.get('pdf_sha256') and hashlib.sha256(raw).hexdigest()!=entry['pdf_sha256']:raise ValueError('Reviewed manifest PDF checksum changed')
@@ -265,7 +265,7 @@ def extract(directory,entry,output=None):
   import pdfplumber
   geometry_document=pdfplumber.open(pdf)
  heading_pattern=ORDINAL_HEADING if ordinal else HEADING
- reader=PdfReader(pdf);pages=[];bold_groups=[];bold_parts=[]
+ reader=reader if reader is not None else PdfReader(pdf);pages=[];bold_groups=[];bold_parts=[]
  reviewed_pdf_only=set(entry.get('reviewed_pdf_only_pages', ()))
  for page_number,page in enumerate(reader.pages,1):
   if page_number in reviewed_pdf_only:
@@ -351,14 +351,16 @@ def extract(directory,entry,output=None):
  if ordinal:
   observed=[dict(number=heading_number(h,ordinal),label=h[0].strip(),page=bisect_right(starts,h.start())) for h in matches]
   if observed!=ordinal['primary_headings']:raise ValueError('Reviewed ordinal heading pages changed')
- first_raw=repair_spacing(clean(reader.pages[0].extract_text()))
- if not re.search(r'ΑΡΙΘΜ\.?\s*'+n+r'\b',first_raw):raise ValueError('Printed law number mismatch')
- if not re.search(r'Αρ\.\s*Φύλλου\s*'+entry['fek_number']+r'\b',first_raw):raise ValueError('Printed Gazette issue mismatch')
- months={'01':'Ιανουαρίου','02':'Φεβρουαρίου','03':'Μαρτίου','04':'Απριλίου','05':'Μαΐου','06':'Ιουνίου','07':'Ιουλίου','08':'Αυγούστου','09':'Σεπτεμβρίου','10':'Οκτωβρίου','11':'Νοεμβρίου','12':'Δεκεμβρίου'}
- yy,mm,dd=entry['published_at'].split('-')
- if not re.search(r'\b'+str(int(dd))+r'\s+'+months[mm]+r'\s+'+yy+r'\b',first_raw):raise ValueError('Printed Gazette date mismatch')
- title_match=re.search(r'ΑΡΙΘΜ\.?\s*'+n+r'\s*(.*?)\n\s*[ΟOΗH] ΠΡΟΕΔΡΟΣ',first_raw,re.S)
- if not title_match:raise ValueError('Official law title missing')
+ if verified_title is None:
+  first_raw=repair_spacing(clean(reader.pages[0].extract_text()))
+  if not re.search(r'ΑΡΙΘΜ\.?\s*'+n+r'\b',first_raw):raise ValueError('Printed law number mismatch')
+  if not re.search(r'Αρ\.\s*Φύλλου\s*'+entry['fek_number']+r'\b',first_raw):raise ValueError('Printed Gazette issue mismatch')
+  months={'01':'Ιανουαρίου','02':'Φεβρουαρίου','03':'Μαρτίου','04':'Απριλίου','05':'Μαΐου','06':'Ιουνίου','07':'Ιουλίου','08':'Αυγούστου','09':'Σεπτεμβρίου','10':'Οκτωβρίου','11':'Νοεμβρίου','12':'Δεκεμβρίου'}
+  yy,mm,dd=entry['published_at'].split('-')
+  if not re.search(r'\b'+str(int(dd))+r'\s+'+months[mm]+r'\s+'+yy+r'\b',first_raw):raise ValueError('Printed Gazette date mismatch')
+  title_match=re.search(r'ΑΡΙΘΜ\.?\s*'+n+r'\s*(.*?)\n\s*[ΟOΗH] ΠΡΟΕΔΡΟΣ',first_raw,re.S)
+  if not title_match:raise ValueError('Official law title missing')
+  verified_title=' '.join(title_match[1].split())
  titles={}
  for group in map(repair_spacing,bold_groups):
   for h in heading_pattern.finditer(group):
@@ -410,8 +412,10 @@ def extract(directory,entry,output=None):
    finish=start+len(pages[p])
    if finish>start and start<body_end and finish>body_start:spans.append(dict(page=p+1,start=max(0,start-body_start),end=min(len(body),finish-body_start)))
   if not body or not spans:raise ValueError('Empty or unlocated article')
+  if entry.get('native_gazette_layout') and '\ufffd' in body:
+   raise ValueError('An article contains undecodable Gazette text and needs source review.')
   sections.append(dict(number=number,label=h[0].strip() if ordinal else 'Άρθρο '+number,original_label=h[0].strip(),title=title,text=body,source_page=spans[0]['page'],source_pages=[s['page'] for s in spans],page_spans=spans))
- source=dict(number=n,year=y,title=' '.join(title_match[1].split()),published_at=entry['published_at'],fek_number=entry['fek_number'],source_url=f'https://api.et.gr/apiLAW/1/{y}/{n}/pdf',sha256=hashlib.sha256(raw).hexdigest(),pdf_filename=pdf.name,page_count=len(pages),text=text,sections=sections,closing=closing,publication_notes=[f'Αρχική δημοσίευση του {y}· δεν αποτελεί ενοποιημένο κείμενο μεταγενέστερων τροποποιήσεων.'],extraction_profile='recent_gazette_ordinal_v1' if ordinal else ('recent_gazette_geometry_v1' if layout else 'recent_gazette_v1'),title_fallbacks=fallback,reviewed_table_pages=sorted(repairs),recovered_font_pages=mapped_pages,visible_text_corrections=visible_corrections,pdf_only_pages=sorted(set([i+1 for i,p in enumerate(pages) if not p.strip()]+(layout.get('pdf_only_supplement_pages',[]) if layout else [])+(ordinal['pdf_only_pages'] if ordinal else []))))
+ source=dict(number=n,year=y,title=verified_title,published_at=entry['published_at'],fek_number=entry['fek_number'],source_url=f'https://api.et.gr/apiLAW/1/{y}/{n}/pdf',sha256=hashlib.sha256(raw).hexdigest(),pdf_filename=pdf.name,page_count=len(pages),text=text,sections=sections,closing=closing,publication_notes=[f'Αρχική δημοσίευση του {y}· δεν αποτελεί ενοποιημένο κείμενο μεταγενέστερων τροποποιήσεων.'],extraction_profile='recent_gazette_ordinal_v1' if ordinal else ('recent_gazette_geometry_v1' if layout else 'recent_gazette_v1'),title_fallbacks=fallback,reviewed_table_pages=sorted(repairs),recovered_font_pages=mapped_pages,visible_text_corrections=visible_corrections,pdf_only_pages=sorted(set([i+1 for i,p in enumerate(pages) if not p.strip()]+(layout.get('pdf_only_supplement_pages',[]) if layout else [])+(ordinal['pdf_only_pages'] if ordinal else []))))
  if ordinal and ordinal.get('source_edition_note'):source['source_edition_note']=ordinal['source_edition_note'];source['publication_notes'].append(ordinal['source_edition_note'])
  if ordinal:source['coverage_note']=ordinal['coverage_note'];source['text_coverage']=ordinal.get('text_coverage','ratifying_articles_with_pdf_only_agreement');source['pdf_only_pages']=ordinal['pdf_only_pages']
  if 'pdf_only_pages' in entry:

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { atomicWrite } = require('./releases');
 const { hasSource, importReviewedBatch, lawId } = require('./aiImport');
-const { archiveGazettePdf } = require('./aiGazetteArchive');
+const { archiveGazettePdf, archiveScannedLaw } = require('./aiGazetteArchive');
 const { prepareGazette } = require('../../scripts/prepare-law-gazette');
 
 async function reviewLaw({ output, batch, number, signal }) {
@@ -35,17 +35,33 @@ async function processLaw({ output, batch, number, signal, store }) {
   signal.throwIfAborted();
   fs.mkdirSync(batch.directory, { recursive: true });
   const log = line => fs.appendFileSync(batch.log, line + '\n');
-  const sourceProof = await prepareGazette({ output, year: batch.year, number, verify: true, log, signal,
+  const sourceProof = await prepareGazette({ output, year: batch.year, number, verify: true, allowScan: true, log, signal,
     onPdfReady: (filename, identity) => archiveGazettePdf(store, filename, identity) });
+  if (sourceProof.scan) {
+    const pdf = path.join(output, `laws-${batch.year}`, `law-${number}-${batch.year}.pdf`);
+    const saved = await archiveScannedLaw(store, pdf, sourceProof.scan, signal);
+    if (saved) log(`law-${number}-${batch.year}: saved as a verified Gazette scan.`);
+    return saved ? 'archival_scan' : false;
+  }
+  try { await startReviewRuntime(); }
+  catch (issue) { throw Object.assign(issue, { pauseAutomation: true }); }
+  signal.throwIfAborted();
   await reviewLaw({ output, batch, number, signal });
   signal.throwIfAborted();
   const saved = await importReviewedBatch({ output, batch, store, numbers: [number], sourceProof, signal });
   return Boolean(saved.length);
 }
 
+async function startReviewRuntime() {
+  const { model, ollama, startOllama } = require('../../scripts/review-laws-local');
+  await startOllama();
+  const tags = await ollama('/api/tags');
+  if (!tags.models?.some(item => item.name === model)) throw new Error('The local Qwen model is unavailable.');
+}
+
 function createAutomation({ output, getBatch, nextBatch, openBatch, process, initialize = async () => {} }) {
   const filename = path.join(output, 'law-ai', 'automation.json');
-  const empty = { status: 'idle', batchKey: null, remaining: [], flags: {}, added: 0 };
+  const empty = { status: 'idle', batchKey: null, remaining: [], flags: {}, added: 0, scansSaved: 0 };
   let state = fs.existsSync(filename) ? JSON.parse(fs.readFileSync(filename, 'utf8')) : empty;
   if (['running', 'stopping'].includes(state.status)) {
     state = { ...state, status: 'stopped', current: null, message: 'The previous run was interrupted. Its progress is saved.' };
@@ -74,10 +90,12 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
       delete flags[id];
     } catch (issue) {
       signal.throwIfAborted();
+      if (issue.pauseAutomation) throw issue;
       const reason = issue.message.slice(0, 400);
       flags[id] = { batchKey: batch.key, number, year: batch.year, reason };
     }
-    save({ flags, added: state.added + Number(added), current: null });
+    const scan = added === 'archival_scan';
+    save({ flags, added: state.added + Number(added === true), scansSaved: (state.scansSaved || 0) + Number(scan), current: null });
   }
 
   async function run(signal) {

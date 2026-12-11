@@ -20,19 +20,25 @@ function includesKnownIssues(issues, previous = []) {
   return distinct.size === issues.length && previous.every(issue => distinct.has(issue));
 }
 
-async function fetchInventory(fetchImpl, { year, seriesCode, issues: previous }) {
+async function fetchGazetteRows(fetchImpl, year, seriesCode, signal) {
+  const deadline = AbortSignal.timeout(10_000);
   const response = await fetchImpl(searchApi, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ selectYear: [String(year)], selectIssue: [String(seriesCode)],
       documentNumber: '', searchText: '', datePublished: '', dateReleased: '' }),
     redirect: 'error',
-    signal: AbortSignal.timeout(10_000),
+    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
   });
   if (!response.ok) throw new Error('Official Gazette search failed.');
   const result = await response.json();
   const rows = result.status === 'ok' && JSON.parse(result.data);
   if (!Array.isArray(rows)) throw new Error('Invalid official Gazette search response.');
+  return rows;
+}
+
+async function fetchInventory(fetchImpl, { year, seriesCode, issues: previous }) {
+  const rows = await fetchGazetteRows(fetchImpl, year, seriesCode);
   const issues = rows.map(row => {
     const number = Number(row.search_DocumentNumber);
     if (Number(row.search_IssueGroupID) !== seriesCode || !String(row.search_PrimaryLabel).trim().endsWith(` ${number}/${year}`)) {
@@ -107,4 +113,4 @@ function createGazetteCatalogue(directory, { fetchImpl = fetch, now = Date.now }
   return { refresh, inventories: () => [...current.values()] };
 }
 
-module.exports = { createGazetteCatalogue };
+module.exports = { createGazetteCatalogue, fetchGazetteRows };

@@ -130,6 +130,26 @@ class LocalGazetteExtraction(unittest.TestCase):
   page.get_contents.return_value.operations=[([3],b'Tr')]
   self.assertFalse(verify(draft))
 
+ def test_short_page_numbers_are_removed_only_in_the_margin(self):
+  page=Mock(rotation=0)
+  page.mediabox.width=595
+  page.get_contents.return_value.operations=[]
+  page.get.return_value=None
+  article='Άρθρο 1\nΠοσό σε ευρώ\n'
+  order='Παραγγέλλομε τη δημοσίευση του παρόντος στην Εφημερίδα της Κυβερνήσεως και την εκτέλεσή του ως νόμου του Κράτους.'
+  lines=[(article,690),('83\n',781),(order,600)]
+  def extract_text(visitor_text):
+   for text,y in lines:
+    visitor_text(text,[1,0,0,1,0,0],[1,0,0,1,65,y],None,12)
+   return ''.join(text for text,_ in lines)
+  page.extract_text.side_effect=extract_text
+  verify=lambda heading: self.stage.native_text_page(page,article,heading,True,dict(year='2004',fek_number='12'))
+  self.assertTrue(verify('Άρθρο 1'))
+  lines[1]=('83\n',660)
+  self.assertFalse(verify('Άρθρο 1'))
+  lines[:2]=[('84 ΕΦΗΜΕΡΙΣ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ (ΤΕΥΧΟΣ ΠΡΩΤΟ)\n',780),(article,690)]
+  self.assertTrue(verify(None))
+
  def test_legacy_printer_notice_requires_the_subscription_table_bounds(self):
   notice=('ΕΘΝΙΚΟ ΤΥΠΟΓΡΑΦΕΙΟ\nΕΦΗΜΕΡΙΔΑ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\nΚΑΠΟΔΙΣΤΡΙΟΥ 34\n'
           'ΥΠΗΡΕΣΙΕΣ ΕΞΥΠΗΡΕΤΗΣΗΣ ΠΟΛΙΤΩΝ\nΤΙΜΗ ΠΩΛΗΣΗΣ ΦΥΛΛΩΝ ΕΦΗΜΕΡΙΔΟΣ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\n'
@@ -223,6 +243,24 @@ class ScannedLawOcr(unittest.TestCase):
 
  def reading(self, lines):
   return [[self.ocr.Line(text, tuple((word, 99) for word in text.split())) for text in lines]]
+
+ def test_reviewed_scans_require_the_same_printing_and_a_complete_article_sequence(self):
+  import json
+  for review in json.loads((ROOT/'config/law-ai-reviewed-scans.json').read_text(encoding='utf8')):
+   identity={key:review[key] for key in self.identity}
+   source=self.ocr.reviewed_scan(identity,review)
+   self.assertEqual(source['coverage'],'articles')
+   self.assertEqual([int(section['number']) for section in source['sections']],list(range(1,review['article_count']+1)))
+   for section,article in zip(source['sections'],review['articles']):
+    self.assertEqual(section['source_pages'],[article['page']])
+    self.assertEqual(section['page_spans'],[dict(page=article['page'],start=0,end=len(section['text']))])
+   for key in identity:
+    with self.assertRaisesRegex(ValueError,'differs'):
+     self.ocr.reviewed_scan({**identity,key:None},review)
+   with self.assertRaisesRegex(ValueError,'missing articles'):
+    self.ocr.reviewed_scan(identity,{**review,'articles':review['articles'][:-1]})
+   with self.assertRaisesRegex(ValueError,'Invalid reviewed article'):
+    self.ocr.reviewed_scan(identity,{**review,'articles':list(reversed(review['articles']))})
 
  def test_consistent_ocr_retains_articles_with_their_physical_page(self):
   reading=self.reading(self.lines)

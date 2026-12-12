@@ -482,6 +482,62 @@ test('automatic review flags an individual law, then stops and resumes the same 
   assert.equal(calls.at(-1), '5064');
 });
 
+test('a selected batch retries its flagged laws even after the last run exhausted the batch', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-recheck-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const batch = batchFromKey(output, '2020-4654-4654');
+  const calls = [];
+  const auto = createAutomation({ output, getBatch: () => batch, openBatch() {},
+    nextBatch: async () => assert.fail('Unexpected discovery'),
+    async process({ number }) {
+      calls.push(number);
+      if (calls.length === 1) throw new Error('Page 1 needs source review.');
+      return true;
+    },
+  });
+  for (let i = 0; i < 2; i++) {
+    auto.start(batch, { singleBatch: true });
+    for (let attempt = 0; auto.active && attempt < 30; attempt++) await new Promise(setImmediate);
+    assert.equal(auto.snapshot().status, 'complete');
+    assert.equal(auto.snapshot().flagged, 1 - i);
+  }
+  assert.deepEqual(calls, ['4654', '4654']);
+  assert.equal(auto.snapshot().added, 1);
+});
+
+test('continuous review revisits legacy parser and page failures once before discovering earlier laws', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-backlog-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const batch = batchFromKey(output, '2016-4406-4408');
+  const current = batchFromKey(output, '1988-1754-1754');
+  fs.mkdirSync(batch.directory, { recursive: true });
+  const flag = (number, reason) => ({ number, year: batch.year, batchKey: batch.key, reason });
+  const flags = {
+    'law:4406:2016': flag('4406', 'Page 1 has findings that need source review.'),
+    'law:4407:2016': flag('4407', 'The printed law number, date, title, or Gazette issue could not be verified.'),
+    'law:4408:2016': flag('4408', 'Article boundary unclear.'),
+  };
+  fs.writeFileSync(path.join(output, 'law-ai', 'automation.json'), JSON.stringify({
+    status: 'stopped', batchKey: current.key, remaining: current.numbers, flags, added: 0,
+  }));
+  const calls = [];
+  const auto = createAutomation({ output, getBatch: key => key === current.key ? current : batch, openBatch() {},
+    nextBatch: async () => { calls.push('discover'); return null; },
+    async process({ number }) {
+      calls.push(number);
+      if (number === '4407') throw new Error(flags['law:4407:2016'].reason);
+      return number === '4406';
+    },
+  });
+  assert.ok(auto.resume());
+  for (let attempt = 0; auto.active && attempt < 30; attempt++) await new Promise(setImmediate);
+  assert.equal(auto.snapshot().added, 1);
+  assert.equal(auto.snapshot().flagged, 2);
+  auto.start(current);
+  for (let attempt = 0; auto.active && attempt < 30; attempt++) await new Promise(setImmediate);
+  assert.deepEqual(calls, ['4406', '4407', '1754', 'discover', '1754', 'discover']);
+});
+
 test('resuming an interrupted flag retry keeps the original retry scope', async t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-resume-'));
   t.after(() => fs.rmSync(output, { recursive: true, force: true }));

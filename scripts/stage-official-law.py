@@ -544,9 +544,9 @@ def scan_info(directory, year, number):
 
 GAZETTE_NAME = r'ΕΦΗΜΕΡΙ(?:[Δ∆]Α|Σ)[ \t]+[ΤT]ΗΣ[ \t]+ΚΥΒΕΡΝΗΣΕΩΣ'
 RUNNING_MASTHEAD = re.compile(
-    r'(?m)^[ \t]*(?:ΦΕΚ[ \t]+[0-9]+[ \t]+)?(?:[0-9]{3,6}[ \t]+)?' + GAZETTE_NAME +
-    r'(?:[ \t]+\([ΤT]ΕΥΧΟΣ ΠΡΩΤΟ\)(?:[ \t]+[0-9]{3,6})?'
-    r'|[ \t]*[0-9]{3,6}[ \t]*Τεύχος [ΑA][’΄] [0-9]+/[0-9]{2}\.[0-9]{2}\.[0-9]{4})[ \t]*(?:\n|$)')
+    r'(?m)^[ \t]*(?:ΦΕΚ[ \t]+[0-9]+[ \t]+)?(?:[0-9]{1,6}[ \t]+)?' + GAZETTE_NAME +
+    r'(?:[ \t]+\([ΤT]ΕΥΧΟΣ ΠΡΩΤΟ\)(?:[ \t]+[0-9]{1,6})?'
+    r'|[ \t]*[0-9]{1,6}[ \t]*Τεύχος [ΑA][’΄] [0-9]+/[0-9]{2}\.[0-9]{2}\.[0-9]{4})[ \t]*(?:\n|$)')
 TRAILING_MASTHEAD = re.compile(
     r'\nΕΦΗΜΕΡΙ[Δ∆]Α[ \t]*\n[ΤT]ΗΣ ΚΥΒΕΡΝΗΣΕΩΣ[ \t]*\nΤΗΣ ΕΛΛΗΝΙΚΗΣ [Δ∆]ΗΜΟΚΡΑΤΙΑΣ[ \t]*\n'
     r'(?:E[ \t]*\n)?' + PRINTED_DATE + r'[ \t]+' + PRINTED_ISSUE + r'[ \t]*$')
@@ -631,14 +631,17 @@ def native_text_page(page, expected, first_heading, last, entry):
         end_header = list(RUNNING_MASTHEAD.finditer(raw))
         if end_header and not raw[end_header[-1].end():].strip() and end_header[-1].start() > start:
             stop = end_header[-1].start()
-        footer = re.search(r'\n[ \t]*[0-9]{3,6}\s*$', raw)
-        if footer and all(not raw[max(begin, footer.start()):end].strip() or y >= 760 or y < 55
-                          for begin, end, _, y, _ in chunks if end > footer.start()):
-            stop = footer.start()
         if first_heading:
             masthead = TRAILING_MASTHEAD.search(raw[:stop].rstrip())
             if masthead and masthead[3] == entry['year'] and masthead[4] == entry['fek_number']:
                 stop = masthead.start()
+    # Older issues can paint the page number between the last article and
+    # the publication order. Only discard a standalone number in the margin.
+    folio = re.search(r'\n[ \t]*[0-9]{1,6}\s*$', raw[:stop])
+    if folio and folio.start() > start and all(
+            not raw[max(begin, folio.start()):min(end, stop)].strip() or y >= 760 or y < 55
+            for begin, end, _, y, _ in chunks if end > folio.start() and begin < stop):
+        stop = folio.start()
     footer = recent.verified_printer_footer(raw, entry)
     ranges = [(start, stop)]
     if footer and start <= footer.start() < footer.end() <= stop:

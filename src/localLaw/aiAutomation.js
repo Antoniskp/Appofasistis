@@ -9,6 +9,43 @@ const { atomicWrite } = require('./releases');
 const { assertCompleteSource, importReviewedBatch, lawId } = require('./aiImport');
 const { prepareGazette, prepareScanText } = require('../../scripts/prepare-law-gazette');
 const { makeDraft } = require('../../scripts/review-laws-local');
+const { discoverBuildLaw } = require('./aiCoverage');
+const reviewedScans = require('../../config/law-ai-reviewed-scans.json');
+
+// Old runs skipped failed IDs forever, even after the masthead parser and
+// native page verifier changed. Give affected drafts one fresh attempt.
+const reviewVersion = 2;
+const scans = new Set(reviewedScans.map(scan => lawId(scan.number, scan.year)));
+function needsRecheck(id, flag) {
+  if (flag.reviewVersion >= reviewVersion) return false;
+  if (scans.has(id) || /^Page \d+ (?:has findings|needs source review)/.test(flag.reason)) return true;
+  if (flag.reviewVersion === 1) return false;
+  return /^(The printed law number, date, title, or Gazette issue could not be verified\.|fetch failed)/.test(flag.reason) ||
+    flag.reason.includes('law-ai-reviewed-scans.json');
+}
+
+function pendingRechecks(output, flags) {
+  const candidates = [];
+  for (const [id, flag] of Object.entries(flags)) {
+    if (!needsRecheck(id, flag)) continue;
+    if (scans.has(id)) {
+      candidates.push({ id, size: 0, partial: false });
+      continue;
+    }
+    const staged = path.join(output, 'laws-' + flag.year, `law-${flag.number}-${flag.year}.json`);
+    const size = fs.statSync(staged, { throwIfNoEntry: false })?.size;
+    // An old draft orders the queue only. Always regenerate the text from the official PDF.
+    let partial = false;
+    if (size && size <= 1024 * 1024) {
+      try {
+        const draft = JSON.parse(fs.readFileSync(staged, 'utf8').replace(/^\uFEFF/, ''));
+        partial = Boolean(draft.coverage_note || draft.annex || draft.pdf_only_pages?.length);
+      } catch { partial = true; }
+    }
+    candidates.push({ id, size: size ?? Number.MAX_SAFE_INTEGER, partial });
+  }
+  return candidates.sort((a, b) => Number(a.partial) - Number(b.partial) || a.size - b.size).map(item => item.id);
+}
 
 async function reviewLaw({ output, input, batch, number, signal }) {
   const stdout = fs.openSync(batch.log, 'a');
@@ -35,7 +72,7 @@ async function processLaw({ output, batch, number, signal, store }) {
   const id = lawId(number, batch.year);
   const sources = await store.sourceKinds([id], { completeOnly: true });
   if (sources.get(id) === 'source_text') return false;
-  if (sources.get(id) === 'source_excerpt') throw new Error('The saved text is an excerpt. It needs a complete source review.');
+  if (sources.get(id) === 'source_excerpt') throw new Error('The saved text has coverage limits. It needs a complete source review.');
   signal.throwIfAborted();
   fs.mkdirSync(batch.directory, { recursive: true });
   const log = line => fs.appendFileSync(batch.log, line + '\n');
@@ -79,7 +116,7 @@ async function startReviewRuntime() {
   if (!tags.models?.some(item => item.name === model)) throw new Error('The local Qwen model is unavailable.');
 }
 
-function createAutomation({ output, getBatch, nextBatch, openBatch, process, initialize = async () => {} }) {
+function createAutomation({ output, getBatch, nextBatch, openBatch, process, batchForLaw, discover = discoverBuildLaw, initialize = async () => {} }) {
   const filename = path.join(output, 'law-ai', 'automation.json');
   const empty = { status: 'idle', batchKey: null, remaining: [], flags: {}, added: 0, scansSaved: 0 };
   let state = fs.existsSync(filename) ? JSON.parse(fs.readFileSync(filename, 'utf8')) : empty;
@@ -90,7 +127,7 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
   let aborter;
 
   function canResume() {
-    return ['stopped', 'paused'].includes(state.status) && Boolean(state.retries?.length || (!state.retryOnly && state.batchKey));
+    return ['stopped', 'paused'].includes(state.status) && Boolean(state.build || state.retries?.length || (!state.retryOnly && state.batchKey));
   }
 
   function save(changes) {
@@ -99,10 +136,11 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
     state = updated;
   }
 
-  async function attempt(batch, number, signal) {
+  async function attempt(batch, number, signal, progress = {}) {
     const id = lawId(number, batch.year);
     openBatch(batch);
-    save({ current: { number, year: batch.year, batchKey: batch.key }, message: '' });
+    save({ current: { number, year: batch.year, batchKey: batch.key }, message: '',
+      ...(state.build && { build: { ...state.build, activeKey: batch.key } }) });
     let added = false;
     const flags = { ...state.flags };
     try {
@@ -110,15 +148,53 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
       delete flags[id];
     } catch (issue) {
       signal.throwIfAborted();
-      if (issue.pauseAutomation) throw issue;
+      if (issue.pauseAutomation || issue.status === 503 || issue.code === 'ENOSPC' ||
+          /^(fetch failed|Official Gazette download returned HTTP (403|429|5\d\d))/.test(issue.message)) throw issue;
       const reason = issue.message.slice(0, 400);
-      flags[id] = { batchKey: batch.key, number, year: batch.year, reason };
+      flags[id] = { batchKey: batch.key, number, year: batch.year, reason, reviewVersion };
     }
-    save({ flags, added: state.added + Number(added === true), current: null });
+    if (progress.build) progress.build.activeKey = batch.key;
+    save({ flags, added: state.added + Number(added === true), current: null, ...progress });
+  }
+
+  async function runBuild(signal) {
+    // Keep the user's interrupted range and explicit retry list intact.
+    while (!signal.aborted) {
+      const build = state.build;
+      if (build.found || (!build.latest && !build.gaps.length && build.queue.length)) {
+        const law = build.found || build.queue[0];
+        const batch = batchForLaw(law);
+        const queue = build.found ? build.queue : build.queue.slice(1);
+        await attempt(batch, law.number, signal, { build: { ...build, found: null, queue, checked: build.checked + 1 } });
+      } else if (build.latest || build.gaps.length) {
+        const update = await discover(build, signal);
+        signal.throwIfAborted();
+        if (update.found) {
+          const id = lawId(update.found.number, update.found.year);
+          if (state.flags[id] || build.queue.some(item => lawId(item.number, item.year) === id)) update.found = null;
+        }
+        save({ build: { ...build, ...update } });
+      } else {
+        const batch = build.oldest && build.oldest.number !== '1' &&
+          await nextBatch({ first: build.oldest.number, year: build.oldest.year }, signal);
+        signal.throwIfAborted();
+        if (!batch || Number(batch.year) < 1974) {
+          save({ status: 'stopped', build: null, message: `Library pass finished. ${build.checked} checked, ${build.unconfirmed || 0} gaps unconfirmed. See coverage and flagged laws.` });
+          return;
+        }
+        openBatch(batch);
+        const queue = batch.numbers.map(number => ({ year: batch.year, number, key: batch.key }));
+        save({ build: { ...build, queue, oldest: queue[0] } });
+      }
+    }
   }
 
   async function run(signal) {
     await initialize(signal);
+    if (state.build) return runBuild(signal);
+    // Keep an interrupted retry list intact. A single-batch request must
+    // never expand into a review of the entire library.
+    let checkBacklog = !state.singleBatch && !state.retryOnly && !state.retries?.length;
     while (!signal.aborted) {
       if (state.retries?.length) {
         const [id, ...retries] = state.retries;
@@ -139,6 +215,14 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
           save({ status: 'complete', current: null, message: '' });
           return;
         }
+        if (checkBacklog) {
+          checkBacklog = false;
+          const retries = pendingRechecks(output, state.flags);
+          if (retries.length) {
+            save({ retries });
+            continue;
+          }
+        }
         batch = await nextBatch(batch, signal);
         signal.throwIfAborted();
         if (!batch) {
@@ -149,8 +233,9 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
         save({ batchKey: batch.key, remaining: [...batch.numbers] });
       }
       const number = state.remaining[0];
-      const id = lawId(number, batch.year);
-      if (!state.flags[id]) await attempt(batch, number, signal);
+      // The selected batch is an explicit request to recheck its members.
+      // Discovery already excludes flagged laws from subsequent batches.
+      await attempt(batch, number, signal);
       save({ current: null, remaining: state.remaining.slice(1) });
     }
   }
@@ -178,30 +263,45 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
       save({ flags });
     },
     snapshot() {
-      const { flags, remaining, retries, retryOnly, singleBatch, ...status } = state;
+      const { flags, remaining, retries, retryOnly, singleBatch, build, ...status } = state;
       const flagged = Object.values(flags);
-      return { ...status, remaining: remaining.length, retriesRemaining: retries?.length || 0, retryOnly: Boolean(retryOnly),
+      return { ...status, batchKey: build?.activeKey || status.batchKey,
+        remaining: build ? 0 : remaining.length, retriesRemaining: build ? 0 : retries?.length || 0, retryOnly: !build && Boolean(retryOnly),
+        ...(build && { build: { checked: build.checked, pending: build.queue.length, unconfirmed: build.unconfirmed || 0 } }),
         resumable: canResume(), flagged: flagged.length, flags: flagged.reverse() };
+    },
+    build(plan) {
+      if (task || state.build) return false;
+      const flags = { ...state.flags };
+      for (const id of plan.resolved) delete flags[id];
+      save({ status: 'running', current: null, flags, message: '', build: plan.build });
+      startTask();
+      return true;
     },
     start(batch, { singleBatch = false } = {}) {
       if (task) return;
-      const resume = state.batchKey === batch.key && ['stopped', 'paused'].includes(state.status);
       const existing = getBatch(batch.key);
       if (!existing || !existing.active && existing.numbers.join(',') !== batch.numbers.join(',')) openBatch(batch);
-      save({ status: 'running', batchKey: batch.key, remaining: resume ? state.remaining : [...batch.numbers], current: null, message: '',
-        retries: resume ? state.retries : [], retryOnly: false, singleBatch });
+      save({ status: 'running', build: null, batchKey: batch.key, remaining: [...batch.numbers], current: null, message: '',
+        retries: [], retryOnly: false, singleBatch });
       startTask();
     },
     resume() {
       if (task || !canResume()) return false;
-      save({ status: 'running', current: null, message: '' });
+      let retries = state.retries;
+      if (!state.build && !retries?.length && !state.retryOnly && !state.singleBatch) {
+        const year = getBatch(state.batchKey)?.year;
+        const pending = new Set(state.remaining.map(number => lawId(number, year)));
+        retries = pendingRechecks(output, state.flags).filter(id => !pending.has(id));
+      }
+      save({ status: 'running', retries, current: null, message: '' });
       startTask();
       return true;
     },
     retry(ids, resume) {
       const retries = [...new Set(ids || Object.keys(state.flags))].filter(id => state.flags[id]);
       if (task || !retries.length) return false;
-      save({ status: 'running', retries, retryOnly: !resume, current: null, message: '' });
+      save({ status: 'running', build: null, retries, retryOnly: !resume, current: null, message: '' });
       startTask();
       return true;
     },
@@ -215,4 +315,4 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, ini
   };
 }
 
-module.exports = { createAutomation, processLaw };
+module.exports = { createAutomation, processLaw, needsRecheck };

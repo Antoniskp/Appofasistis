@@ -23,7 +23,7 @@
   <main class="workspace">
     <section id="review-view" aria-labelledby="review-title">
       <div class="page-heading">
-        <div><h1 id="review-title">Law review</h1><p>Follow Qwen as it compares drafts with the official Gazettes.</p></div>
+        <div><h1 id="review-title">Law review</h1><p>Check Greek laws against the official Gazettes and add verified articles to LawDB.</p></div>
         <div class="review-actions">
           <button class="button" type="button" id="new-batch" disabled>Check prepared laws</button>
           <button class="button" type="button" id="continue-batch" hidden>Find and add earlier laws</button>
@@ -31,6 +31,22 @@
         </div>
       </div>
       <section class="surface automatic-review" id="automatic-review" aria-label="Automatic review" hidden>
+        <div id="library-coverage" hidden>
+          <div class="section-heading">
+            <h2>LawDB coverage</h2>
+            <button type="button" class="button primary" id="build-library" disabled>Build LawDB</button>
+          </div>
+          <dl id="coverage-counts"></dl>
+          <details>
+            <summary>Coverage by year</summary>
+            <div class="table-scroll">
+              <table><thead><tr><th>Year</th><th>Tracked</th><th>Article text</th><th>Coverage limits</th><th>Scan only</th><th>Missing text</th></tr></thead>
+                <tbody id="coverage-years"></tbody></table>
+            </div>
+            <p class="muted">Tracked numbers come from LawDB, review batches and recent law lists. Coverage limits include excerpts, PDF-only material and other source notes. These counts do not establish which provisions are in force.</p>
+          </details>
+          <p id="build-description" class="muted"></p>
+        </div>
         <div class="automatic-heading">
           <p id="automatic-status" role="status"></p>
           <div class="review-actions">
@@ -41,8 +57,10 @@
         </div>
         <details id="automatic-flags" hidden>
           <summary id="automatic-flag-count"></summary>
+          <label>Filter by law, year or issue <input id="filter-flags" type="search" placeholder="e.g. 2011 or OCR"></label>
           <button class="button" type="button" id="retry-flagged">Retry all flagged laws</button>
           <ul id="automatic-flag-list"></ul>
+          <button type="button" class="link-button" id="more-flags" hidden>Show more</button>
         </details>
       </section>
       <p class="notice" id="state-error" role="alert" hidden></p>

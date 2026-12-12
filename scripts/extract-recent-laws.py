@@ -424,6 +424,11 @@ def extract(directory,entry,output=None,*,reader=None,verified_title=None):
     if not body_start<first<last<=closing_start or text[last:closing_start].strip():raise ValueError('Reviewed annex must end before the publication order')
     body=text[body_start:first].rstrip()
   title=verified_ordinal_title(body,ordinal,number) if ordinal else titles.get(number,body.splitlines()[0].strip())
+  # In automatic extraction an unmarked opening sentence is body text.
+  # Never manufacture a title from a single-line article or a paragraph.
+  if entry.get('native_gazette_layout') and number not in titles and not ordinal and (
+    title==body or re.match(r'^(?:\d+[.)]\s|[ΟΗ]\s+[α-ω])',body)):
+   title=None
   if title and not body.startswith(title):title=body.splitlines()[0].strip();fallback.append(number)
   if number in heading_repairs:
    repair=heading_repairs[number]

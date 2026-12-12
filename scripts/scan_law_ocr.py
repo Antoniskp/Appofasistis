@@ -278,7 +278,45 @@ def write_review_draft(path, readings, identity):
     path.write_text('\n'.join(lines), encoding='utf-8')
 
 
+def reviewed_scan(identity, review):
+    """Rebuild a complete, page-checked transcription of a specific printing."""
+    for key in ('pdf_sha256', 'number', 'year', 'fek_number', 'published_at', 'page_count'):
+        if review[key] != identity[key]:
+            raise ValueError('The Gazette differs from the reviewed scan.')
+    articles = review['articles']
+    if not articles or len(articles) != review['article_count']:
+        raise ValueError('The reviewed scan is missing articles.')
+    sections = []
+    last_page = 1
+    for number, article in enumerate(articles, 1):
+        page = article['page']
+        text = article['text'].strip()
+        if (article['number'] != number or not last_page <= page <= identity['page_count']
+                or not text or '\ufffd' in text):
+            raise ValueError('Invalid reviewed article or source page.')
+        last_page = page
+        title = article.get('title')
+        if title:
+            text = title + '\n' + text
+        label = f'Άρθρο {number}'
+        sections.append(dict(number=str(number), label=label, original_label=label, title=title, text=text,
+                             source_pages=[page], page_spans=[dict(page=page, start=0, end=len(text))]))
+    number, year = identity['number'], identity['year']
+    return dict(number=number, year=year, title=review['title'], published_at=identity['published_at'],
+                fek_number=identity['fek_number'], sha256=identity['pdf_sha256'], page_count=identity['page_count'],
+                source_url=f'https://api.et.gr/apiLAW/1/{year}/{number}/pdf',
+                extraction_profile=PROFILE, sections=sections, coverage='articles')
+
+
 def transcribe(pdf, identity, draft_path, progress=lambda page, total: None):
+    original = pdf.read_bytes()
+    if (sha256(original).hexdigest() != identity['pdf_sha256'] or
+            len(PdfReader(pdf).pages) != identity['page_count']):
+        raise ValueError('The Gazette scan changed after its identity was verified.')
+    reviews = json.loads((ROOT / 'config' / 'law-ai-reviewed-scans.json').read_text(encoding='utf8'))
+    for review in reviews:
+        if (review['number'], review['year']) == (identity['number'], identity['year']):
+            return reviewed_scan(identity, review)
     local = ROOT / '.runtime' / 'law-ai'
     bundled = local / 'poppler' / 'pdftoppm.exe'
     renderer = str(bundled) if bundled.is_file() else shutil.which('pdftoppm')
@@ -287,10 +325,6 @@ def transcribe(pdf, identity, draft_path, progress=lambda page, total: None):
         raise ValueError('Scan transcription requires Poppler and Tesseract with the Greek (ell) language pack.')
     best = local / 'tessdata-best'
     language_options = ['--tessdata-dir', str(best)] if (best / 'ell.traineddata').is_file() else []
-    original = pdf.read_bytes()
-    if (sha256(original).hexdigest() != identity['pdf_sha256'] or
-            len(PdfReader(pdf).pages) != identity['page_count']):
-        raise ValueError('The Gazette scan changed after its identity was verified.')
     options = dict(check=True, capture_output=True, timeout=30,
                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     readings = [[], []]

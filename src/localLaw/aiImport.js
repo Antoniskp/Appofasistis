@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
+const { parse } = require('node-html-parser');
 const { prepareContribution } = require('../../scripts/import-law-contribution');
 const { buildRecentGraph } = require('../../scripts/import-recent-laws');
 const { draftByPage, makeDraft, model, ollama, reviewKey } = require('../../scripts/review-laws-local');
@@ -19,7 +20,12 @@ async function officialGazetteExists(year, number, signal) {
   let response;
   try {
     response = await fetchOfficialGazette(`https://api.et.gr/apiLAW/1/${year}/${number}/html`, { timeout: 10_000, signal });
-    await response.body?.cancel();
+    if (response.ok && response.headers.get('content-type')?.startsWith('text/html')) {
+      const page = parse(await response.text());
+      const pdf = `https://api.et.gr/apiLAW/1/${year}/${number}/pdf`;
+      if (page.querySelector('h1')?.text.trim() === `Νόμος ${number}/${year}` &&
+          page.querySelectorAll('a').some(link => link.getAttribute('href') === pdf)) return true;
+    } else await response.body?.cancel();
   } catch {
     signal?.throwIfAborted();
     throw problem('Could not reach the National Printing House to check publication years. Try again.', 502);
@@ -28,10 +34,7 @@ async function officialGazetteExists(year, number, signal) {
   if ([403, 429].includes(response.status)) {
     throw problem('The National Printing House is limiting requests. Wait at least a minute before resuming the search.', 503);
   }
-  if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) {
-    throw problem(`The National Printing House could not confirm law ${number}/${year} (HTTP ${response.status}). Try again.`, 502);
-  }
-  return true;
+  throw problem(`The National Printing House could not confirm law ${number}/${year} (HTTP ${response.status}). Try again.`, 502);
 }
 
 async function nextLaws(store, year, before, { queued = [], exists = officialGazetteExists, hasLocalPdf = () => false, includeArchived = false, signal } = {}) {
@@ -271,4 +274,4 @@ async function importReviewedBatch({ output, batch, store, numbers, sourceProof,
   return saved.verified;
 }
 
-module.exports = { assertCompleteSource, automaticFinding, hasSource, importReviewedBatch, lawId, nextLaws, prepareReviewedLaw };
+module.exports = { assertCompleteSource, automaticFinding, hasSource, importReviewedBatch, lawId, nextLaws, officialGazetteExists, prepareReviewedLaw };

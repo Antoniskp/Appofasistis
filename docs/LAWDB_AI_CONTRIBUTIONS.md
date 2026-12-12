@@ -102,7 +102,30 @@ Choose **Think longer** for a message that needs more reasoning. Chat keeps the
 full conversation in the browser and gives Qwen the latest question and recent
 turns that fit the input budget.
 
-**Start** processes one missing law at a time from the selected batch and then
+**Build LawDB** starts a library-wide pass from the [review dashboard](http://127.0.0.1:3001/laws/ai/#review).
+It compares modern numbered laws (1974 onward) in Neo4j, the bundled recent
+law lists, all saved batches and the flags. It checks consecutive new
+publications after the newest saved source until the first number it cannot
+confirm. It also checks internal numbering gaps against the National Printing
+House. A catalogue hit must link the requested law number and year to its PDF.
+The worker revisits missing texts, eligible older failures and unreviewed
+scans, then searches backward from the oldest tracked law. The local app
+must remain running. You can close the browser. After Stop or a restart,
+choose **Resume building LawDB** to continue the saved pass. Starting a
+different batch or retry operation replaces that pass. The original interrupted
+retry list remains available when a library pass finishes.
+
+**Coverage by year** counts unique tracked law numbers and publication years.
+Article text excludes records with coverage notes, PDF-only pages or an
+explicit partial coverage designation. Existing texts with limits need
+correction review. The scan count identifies records without searchable
+articles. Missing text includes metadata-only records and candidates with no
+import. Flags can overlap those categories. The tracked list is not an
+official inventory of all laws. These are original publications, without
+consolidation of later amendments. Automatic checks use temporary PDF files
+and keep official links and checksums with the imported text.
+
+**Start automatic review** processes one missing law at a time from the selected batch and then
 looks for earlier Gazettes. It regenerates the source extraction and checks
 whether the article text matches the uncropped PDF text in printed column order.
 Qwen reviews pages that still need an image check. The worker imports laws that
@@ -110,11 +133,19 @@ pass the source and graph checks. It can
 correct publication metadata when the Gazette reproduces the saved text and
 page spans. Unresolved findings and extraction failures go into **Flagged laws**
 while other laws continue. **Stop** cancels review and prevents a new import from
-starting. An import already committing can finish. Start resumes saved progress.
-**Retry flagged laws** checks those drafts again and removes a flag when its law
+starting. An import already committing can finish. **Resume automatic review**
+preserves unfinished work. Continuous review gives older masthead and page-check
+failures one fresh attempt with the updated verifier before discovering earlier laws.
+An interrupted retry list resumes at the unfinished law. **Check and add remaining laws**
+rechecks the selected batch, including previously flagged laws, and stops there.
+**Retry all flagged laws** checks those drafts again and removes a flag when its law
 is saved. Verification can clear a missing-text claim when the exact quotation
 is already in the draft and can recognize verified printer notices and signatures.
-The dashboard counts verified PDF scans separately from laws with searchable text.
+Only complete, verified text counts as added. For scans, the worker compares two
+OCR readings. A page-checked transcription in `config/law-ai-reviewed-scans.json`
+can supply the numbered articles for a specific printing. Its PDF checksum, issue,
+publication date, page count and law identity must match. Unverified OCR drafts
+and excerpts stay out of automatic imports.
 
 **Find and add earlier laws** checks the official Gazette catalogue for up to ten
 earlier laws, including the previous publication year when needed. It skips sources

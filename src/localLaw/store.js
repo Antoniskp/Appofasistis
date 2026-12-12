@@ -12,6 +12,12 @@ const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 const referenceId = (id, index) => 'reference:' + hash(id + ':' + index);
 const parse = text => text ? JSON.parse(text) : null;
 const catalogueMetadata = text => { const { source_text, ...metadata } = parse(text) || {}; return JSON.stringify(metadata); };
+function reviewKind(kind, metadata) {
+  if (kind !== 'source_text') return kind;
+  const doc = parse(metadata);
+  return doc?.coverage_note || doc?.pdf_only_pages?.length ||
+    ['excerpt', 'partial', 'pdf_only', 'scan_only'].includes(doc?.text_coverage) ? 'source_excerpt' : kind;
+}
 const fail = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 const labels = new Set(['LegalEntity', 'LegalDocument', 'LegalUnit', 'Source', 'Annotation', 'Revision', 'LegalReference', 'ImportJob', 'TextVersion']);
 const relationships = new Set(['HAS_UNIT', 'CONTAINS', 'HAS_SOURCE', 'HAS_REFERENCE', 'TARGETS', 'FROM_UNIT', 'CITES', 'AMENDS', 'REPEALS', 'REPLACES', 'APPLIES', 'HAS_ANNOTATION', 'HAS_REVISION', 'HAS_TEXT_VERSION']);
@@ -325,17 +331,23 @@ class LawStore {
       citations: refs.length, resolved, pending: refs.length - resolved, sources: sources.length };
   }
 
+  async reviewSources() {
+    return this.read(async tx => {
+      const rows = await tx.run(`MATCH (d:LegalDocument {namespace:$ns,imported:true})
+        WHERE d.id STARTS WITH 'law:'
+        RETURN d.id AS id,d.text_kind AS kind,coalesce(d.catalogue_metadata,d.metadata) AS metadata`);
+      return new Map(rows.records.map(row => [row.get('id'), reviewKind(row.get('kind'), row.get('metadata'))]));
+    });
+  }
+
   async sourceKinds(ids, { completeOnly = false } = {}) {
     return this.read(async tx => {
       const rows = await tx.run(`MATCH (d:LegalDocument {namespace:$ns,imported:true}) WHERE d.id IN $ids
-        RETURN d.id AS id,d.text_kind AS kind${completeOnly ? ',d.metadata AS metadata' : ''}`, { ids });
+        RETURN d.id AS id,d.text_kind AS kind${completeOnly ? ',coalesce(d.catalogue_metadata,d.metadata) AS metadata' : ''}`, { ids });
       return new Map(rows.records.map(row => {
         const id = row.get('id');
         const kind = row.get('kind');
-        const metadata = completeOnly && kind === 'source_text' && parse(row.get('metadata'));
-        const incomplete = metadata && (['excerpt', 'partial', 'pdf_only', 'scan_only'].includes(metadata.text_coverage) ||
-          metadata.pdf_only_pages?.length);
-        return [id, incomplete ? 'source_excerpt' : kind];
+        return [id, completeOnly ? reviewKind(kind, row.get('metadata')) : kind];
       }));
     });
   }

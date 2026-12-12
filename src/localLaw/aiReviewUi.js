@@ -7,7 +7,8 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { atomicWrite } = require('./releases');
 const { model, ollama, startOllama } = require('../../scripts/review-laws-local');
 const { importReviewedBatch, lawId, nextLaws } = require('./aiImport');
-const { createAutomation, processLaw } = require('./aiAutomation');
+const { createAutomation, processLaw, needsRecheck } = require('./aiAutomation');
+const { coveragePlan } = require('./aiCoverage');
 
 const root = path.join(__dirname, '..', '..');
 const assets = path.join(root, 'public', 'law-ai');
@@ -176,7 +177,7 @@ function reviewState(output, batch) {
   const laws = batch.numbers.map(number => {
     const directory = path.join(batch.directory, number);
     const draft = path.join(directory, `law-${number}-${batch.year}.draft.json`);
-    const staged = new RegExp(`^law-${number}-${batch.year}: staged (\\d+) articles across a (\\d+)-page original\\.`, 'm').exec(log);
+    const staged = [...log.matchAll(new RegExp(`^law-${number}-${batch.year}: staged (\\d+) articles across a (\\d+)-page original\\.`, 'gm'))].at(-1);
     const pages = checkpoints(directory);
     const details = readDraftDetails(draft);
     const preparationError = failures.get(number);
@@ -327,6 +328,10 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
     { throwIfNoEntry: false })?.isFile());
   const auto = store && createAutomation({ output, getBatch, openBatch: openAutomaticBatch,
     process: input => processLaw({ ...input, store }),
+    batchForLaw({ year, number, key }) {
+      const batch = key && getBatch(key);
+      return batch?.year === year && batch.numbers.includes(number) ? batch : batchFromKey(output, `${year}-${number}-${number}`);
+    },
     async initialize(signal) {
       while (batches(output).some(batch => batch.active)) await delay(1500, undefined, { signal });
       signal.throwIfAborted();
@@ -336,9 +341,20 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         { queued: flaggedLaws(), hasLocalPdf, includeArchived: true, signal });
       if (!numbers.length) return null;
       const key = `${year}-${numbers[0]}-${numbers.at(-1)}`;
-      return getBatch(key) || batchFromKey(output, key, numbers);
+      return batchFromKey(output, key, numbers);
     },
   });
+
+  let cached;
+  async function planFor(catalog, automation, fresh = false) {
+    const key = [automation.added, automation.flagged, automation.build?.checked, catalog.length].join(':');
+    if (!fresh && cached?.key === key && Date.now() < cached.expires) return cached.plan;
+    const flags = Object.fromEntries(automation.flags.map(flag => [lawId(flag.number, flag.year), flag]));
+    const sources = await store.reviewSources();
+    const plan = coveragePlan(sources, catalog, flags, new Set(Object.keys(flags).filter(id => needsRecheck(id, flags[id]))));
+    cached = { key, plan, expires: Date.now() + 30000 };
+    return plan;
+  }
 
   function liveProgress() {
     const current = auto?.current;
@@ -391,20 +407,32 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
           recentlyAdded = recent.filter(item => kinds.get(item.id) === 'source_text');
           if (batch) {
             const verified = JSON.parse(read(selected.receipt, '[]'));
-            const flags = auto.flagsFor(selected.key);
+            const flags = new Map(automation.flags.map(flag => [lawId(flag.number, flag.year), flag.reason]));
             for (const law of batch.laws) {
               const id = lawId(law.number, law.year);
               const kind = kinds.get(id);
               law.added = kind === 'source_text';
               law.archivalScan = kind === 'archival_scan';
               law.incompleteText = kind === 'source_excerpt';
-              if (law.added) law.verified = verified.find(item => item.id === id);
-              const flag = flags.find(item => item.number === law.number);
-              if (!law.added) law.automationFlag = flag?.reason;
+              if (law.added) {
+                law.verified = verified.findLast(item => item.id === id);
+                law.articles = law.verified?.articles ?? law.articles;
+                delete law.preparationError;
+                delete law.coverageNote;
+                law.ocrDraft = false;
+              } else law.automationFlag = flags.get(id);
+            }
+            batch.done = batch.laws.filter(law => law.added || (law.total && law.checked === law.total && law.report)).length;
+            batch.blocked = batch.laws.filter(law => law.automationFlag || law.preparationError).length;
+            if (batch.status !== 'running' && batch.blocked) batch.status = 'needs_attention';
+            if (batch.laws.every(law => law.added)) {
+              batch.status = 'complete';
+              batch.lastError = '';
             }
           }
         }
-        json(res, 200, { model, online: Boolean(tags?.models?.some(item => item.name === model)),
+        const coverage = store?.reviewSources && (await planFor(catalog, automation)).coverage;
+        json(res, 200, { model, online: Boolean(tags?.models?.some(item => item.name === model)), coverage,
           canWrite: Boolean(store), automation, importing, continuing, busy: importing || continuing || Boolean(auto?.active) || legacyBusy,
           catalog: catalog.map(({ key, year, first, last }) => ({ key, year, first, last })), batch, recentlyAdded });
       } else if (req.method === 'GET' && ['/api/findings', '/api/file'].includes(pathname)) {
@@ -427,6 +455,16 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
           else if (kind === 'report') sendFile(res, path.join(directory, 'review.md'), 'text/plain; charset=utf-8', `attachment; filename="${name}-review.md"`);
           else throw error(400, 'Choose a law PDF, draft, or report.');
         }
+      } else if (req.method === 'POST' && pathname === '/api/automation/build') {
+        await body(req);
+        if (!store?.reviewSources) throw error(403, 'Use Local AI inside Appofasistis to build LawDB.');
+        if (importing || continuing || auto.active || auto.snapshot().build) throw error(409, 'Wait for the current review or resume the library pass.');
+        continuing = true;
+        try {
+          const plan = await planFor(batches(output), auto.snapshot(), true);
+          if (!auto.build(plan)) throw error(409, 'A review is already running.');
+          json(res, 202, auto.snapshot());
+        } finally { continuing = false; }
       } else if (req.method === 'POST' && pathname === '/api/automation/start') {
         const input = await body(req);
         if (!auto) throw error(403, 'Use Local AI inside Appofasistis to run automatic review.');

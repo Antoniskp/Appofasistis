@@ -49,7 +49,7 @@ test('verified OCR adds source text to a saved scan without requesting a model r
     },
   };
   await assert.rejects(importReviewedBatch({ output, batch, store, numbers: ['1851'],
-    sourceProof: { hash: sha256(source), ocrPdfHash: pdfHash }, completeOnly: true, retainPdf: false }), /full law text/);
+    sourceProof: { hash: sha256(source), ocrPdfHash: pdfHash }, completeOnly: true }), /full law text/);
   assert.equal(graphSaved, undefined);
 
   const complete = JSON.parse(source);
@@ -60,7 +60,7 @@ test('verified OCR adds source text to a saved scan without requesting a model r
   const staged = path.join(directory, 'law-1851-1989.json');
   fs.writeFileSync(staged, completeBytes);
   await importReviewedBatch({ output, batch, store, numbers: ['1851'],
-    sourceProof: { hash: sha256(completeBytes), ocrPdfHash: pdfHash }, completeOnly: true, retainPdf: false });
+    sourceProof: { hash: sha256(completeBytes), ocrPdfHash: pdfHash }, completeOnly: true });
   assert.equal(graphSaved.document.text_coverage, 'numbered_articles');
   assert.equal(graphSaved.attachments[0].url, complete.source_url);
   assert.equal(graphSaved.attachments[0].local_file, undefined);
@@ -72,7 +72,8 @@ test('verified OCR adds source text to a saved scan without requesting a model r
   assert.equal(fetchMock.mock.callCount(), 0);
   assert.equal(graphSaved.document.text_coverage, 'excerpt');
   assert.equal(graphSaved.units[0].text, text);
-  assert.deepEqual(fs.readFileSync(path.join(store.dataDirectory, 'files', pdfHash + '.pdf')), pdf);
+  assert.equal(graphSaved.attachments[0].local_file, undefined);
+  assert.equal(fs.existsSync(path.join(store.dataDirectory, 'files')), false);
 });
 
 test('Local AI lists live findings before the worker writes the final report', t => {

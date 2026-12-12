@@ -33,30 +33,6 @@ function officialPdfUrl(value) {
   return url;
 }
 
-async function fetchPdf(value, { maxBytes = 30 * 1024 * 1024, timeout = 45_000 } = {}) {
-  let url = officialPdfUrl(value);
-  for (let redirects = 0; redirects <= 3; redirects++) {
-    const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout) });
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      await response.body?.cancel();
-      url = officialPdfUrl(new URL(response.headers.get('location'), url).href);
-      continue;
-    }
-    if (!response.ok) { await response.body?.cancel(); throw badRequest('The official source returned HTTP ' + response.status + '.'); }
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-      size += chunk.length;
-      if (size > maxBytes) throw badRequest(`This PDF exceeds the ${maxBytes / (1024 * 1024)} MB download limit.`);
-      chunks.push(chunk);
-    }
-    const buffer = Buffer.concat(chunks);
-    if (!buffer.subarray(0, 1024).includes(Buffer.from('%PDF-'))) throw badRequest('The source did not return a PDF.');
-    return buffer;
-  }
-  throw badRequest('The source redirected too many times.');
-}
-
 async function readBody(req) {
   let size = 0;
   const chunks = [];
@@ -188,25 +164,21 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
         const graph = buildGreekLawDocument({ document: { ...existing?.document, canonical_id: id, type: 'law', document_type: 'law', law_number: String(body.number), law_year: String(body.year), title: body.title.trim(), source_url: body.sourceUrl, source_text: body.text, text_provenance: 'user_supplied_source_text' }, text: body.text });
         json(res, 201, { ...await store.saveGraphs([graph], 'source_text'), id });
       } else if (req.method === 'POST' && pathname === '/api/laws/download') {
-        const body = await readBody(req);
-        if (typeof body.id !== 'string' || !/^[a-f0-9]{64}$/.test(body.id)) throw badRequest('A source document ID is required.');
-        const attachment = await store.attachment(body.id);
-        if (!attachment) throw Object.assign(new Error('Source document not found.'), { statusCode: 404 });
-        const name = crypto.createHash('sha256').update(attachment.url).digest('hex') + '.pdf';
-        const directory = path.join(dataDir, 'files');
-        const filename = path.join(directory, name);
-        if (!fs.existsSync(filename)) {
-          const buffer = await fetchPdf(attachment.url);
-          fs.mkdirSync(directory, { recursive: true });
-          fs.writeFileSync(filename, buffer, { flag: 'wx' });
-        }
-        await store.markDownloaded(body.id, name);
-        json(res, 201, { url: '/api/laws/files/' + body.id });
+        json(res, 410, { error: 'Χρησιμοποίησε τον σύνδεσμο προς την επίσημη πηγή.' });
       } else if (req.method === 'GET' && /^\/api\/laws\/files\/[a-f0-9]{64}$/.test(pathname)) {
         const attachment = await store.attachment(path.basename(pathname));
         const filename = attachment?.local_file && /^[a-f0-9]{64}\.pdf$/.test(attachment.local_file) ? path.join(dataDir, 'files', attachment.local_file) : null;
-        if (!filename || !fs.existsSync(filename)) json(res, 404, { error: 'This PDF has not been saved on this PC.' });
-        else sendFile(res, filename, 'application/pdf', { 'content-disposition': 'inline', 'content-security-policy': "sandbox; default-src 'none'" });
+        if (filename && fs.existsSync(filename)) {
+          sendFile(res, filename, 'application/pdf', { 'content-disposition': 'inline', 'content-security-policy': "sandbox; default-src 'none'" });
+        } else {
+          let source;
+          try { source = officialPdfUrl(attachment?.url); } catch {}
+          if (!source) json(res, 404, { error: 'Open the source link from the law record.' });
+          else {
+            res.writeHead(302, { location: source.href, 'cache-control': 'no-store' });
+            res.end();
+          }
+        }
       } else if (req.method === 'POST' && pathname === '/api/laws/backup') {
         const directory = path.join(dataDir, 'backups');
         fs.mkdirSync(directory, { recursive: true });
@@ -231,4 +203,4 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
   return { handle, store, async close() { closed = true; await aiReview.close(); await releases.close(); await store.close(); } };
 }
 
-module.exports = { createLawApp, safeUrl, officialPdfUrl, fetchPdf };
+module.exports = { createLawApp, safeUrl, officialPdfUrl };

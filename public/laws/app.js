@@ -697,10 +697,14 @@ function renderArticleText(data) {
       return '<div id="unit-' + esc(paragraph.id) + '" class="numbered-paragraph' + (state.focusArticle === primaryNumber(unit) && state.focusParagraph === paragraph.paragraph_number ? ' target-paragraph' : '') + '"><p class="legal-paragraph' + (paragraph.text.split('\n').filter(line => line.includes('|')).length > 1 ? ' source-table-lines' : '') + '"><button type="button" class="paragraph-label" data-article="' + esc(primaryNumber(unit)) + '" data-paragraph="' + esc(paragraph.paragraph_number) + '" aria-label="Σύνδεσμος στην παράγραφο ' + esc(paragraph.paragraph_number) + '">' + esc(paragraph.paragraph_number) + '.</button> ' + LawCitationText.renderCitationText(paragraph.text, ranges, offset, paragraph.text.split('\n').filter(line => line.includes('|')).length > 1) + '</p>' + feedbackLink(data, paragraph) + '</div>';
     }).join('') : prose(unit.text.slice(titleOffset), titleOffset, ranges);
     const pages = unit.source_pages?.length > 1 ? 'Σελίδες ' + LawCitationText.formatPageRanges(unit.source_pages) : (unit.unit_type === 'article' ? 'Έναρξη άρθρου: σελίδα ' : 'Σελίδα ') + unit.source_page;
-    const source = data.attachments.find(attachment => attachment.local_file && attachment.url === data.document.source_url && /^[0-9a-f]{64}$/.test(attachment.id));
-    const pageLabel = esc(pages + (data.document.fek_raw && !data.document.historical ? ' του πρωτότυπου ΦΕΚ' : ' του πρωτοτύπου'));
-    const pageLink = source && Number.isSafeInteger(unit.source_page) && unit.source_page > 0
-      ? `<a href="/api/laws/files/${source.id}#page=${unit.source_page}" target="_blank" rel="noopener">${pageLabel} ↗</a>` : pageLabel;
+    const sourceUrl = safeUrl(data.document.source_url);
+    const pdf = sourceUrl && new URL(sourceUrl);
+    const pageLabel = pages + (data.document.fek_raw && !data.document.historical ? ' του πρωτότυπου ΦΕΚ' : ' του πρωτοτύπου');
+    let pageLink = esc(pageLabel);
+    if (pdf && /(?:\.pdf|\/pdf)$/i.test(pdf.pathname) && Number.isSafeInteger(unit.source_page) && unit.source_page > 0) {
+      pdf.hash = `page=${unit.source_page}`;
+      pageLink = sourceLink(pdf.href, pageLabel + ' ↗');
+    }
     return '<section class="legal-article" id="unit-' + esc(unit.id) + '">' + (unit.unit_type !== 'body' ? '<h3 class="article-title">' + esc(unit.label) + (unit.title ? ' — ' + (unit.text.startsWith(unit.title) ? LawCitationText.renderCitationText(unit.title, ranges) : esc(unit.title)) : '') + '</h3>' : '') + (unit.source_page ? '<p class="source-page">' + pageLink + '</p>' : '') + (unit.unit_type !== 'body' ? feedbackLink(data, unit) : '') + body + '</section>';
   }).join('');
 }
@@ -793,11 +797,11 @@ function renderReader() {
     renderReaderMatches();
   }
   if (state.tab === 'overview') {
-    body.innerHTML = renderGuide(doc) + sourcePublicationNote(doc) + renderStarterTopics(doc) + '<div class="reader-actions"><button class="button primary" data-tab="text">' + (doc.text_kind === 'archival_scan' ? 'Δες το πρωτότυπο PDF' : doc.text_coverage === 'excerpt' ? 'Διάβασε το απόσπασμα' : 'Διάβασε το κείμενο') + ' →</button><button class="button secondary" data-tab="notes">Πρόσθεσε σημειώσεις</button></div>' + (guide?.related?.length ? '<h3>Διάβασε μαζί</h3><p class="muted">Σχετικές δημοσιεύσεις της συλλογής· δεν αποτελούν πλήρες ιστορικό αλλαγών.</p>' + guide.related.map(id => '<p><button class="text-link" data-doc="' + esc(id) + '">' + esc(state.guides[id]?.short_title || id) + '</button></p>').join('') : '') + '<h3>Πρωτότυπο & πηγές</h3><p>' + sourceLink(doc.source_url) + '</p>' + data.attachments.map(attachment => '<div class="attachment-row"><div>' + sourceLink(attachment.url, attachment.file_type || attachment.title || 'Έγγραφο πηγής') + (attachment.local_file ? '<br><a href="/api/laws/files/' + attachment.id + '" target="_blank" rel="noopener">Άνοιγμα αποθηκευμένου PDF ↗</a>' : '') + '</div><button class="button secondary small" data-download="' + attachment.id + '" ' + (attachment.local_file ? 'disabled' : '') + '>' + (attachment.local_file ? 'Αποθηκευμένο ✓' : 'Αποθήκευση PDF ↓') + '</button></div>').join('') + (data.annotation.summary ? '<h3>Η προσωπική σου περίληψη</h3><p class="text-unit">' + esc(data.annotation.summary) + '</p>' : '') + data.annotation.tags.map(tag => '<span class="tag">' + esc(tag) + '</span>').join('') + '<details class="import-details"><summary>Στοιχεία αποθήκευσης</summary><p class="muted">Πρώτη εισαγωγή: ' + date(doc.imported_at) + '<br>Τελευταία αποθήκευση: ' + date(doc.updated_at) + '</p></details>';
+    body.innerHTML = renderGuide(doc) + sourcePublicationNote(doc) + renderStarterTopics(doc) + '<div class="reader-actions"><button class="button primary" data-tab="text">' + (doc.text_kind === 'archival_scan' ? 'Δες το πρωτότυπο PDF' : doc.text_coverage === 'excerpt' ? 'Διάβασε το απόσπασμα' : 'Διάβασε το κείμενο') + ' →</button><button class="button secondary" data-tab="notes">Πρόσθεσε σημειώσεις</button></div>' + (guide?.related?.length ? '<h3>Διάβασε μαζί</h3><p class="muted">Σχετικές δημοσιεύσεις της συλλογής· δεν αποτελούν πλήρες ιστορικό αλλαγών.</p>' + guide.related.map(id => '<p><button class="text-link" data-doc="' + esc(id) + '">' + esc(state.guides[id]?.short_title || id) + '</button></p>').join('') : '') + '<h3>Πρωτότυπο & πηγές</h3><p>' + sourceLink(doc.source_url) + '</p>' + data.attachments.map(attachment => '<div class="attachment-row">' + sourceLink(attachment.url, attachment.file_type || attachment.title || 'Έγγραφο πηγής') + '</div>').join('') + (data.annotation.summary ? '<h3>Η προσωπική σου περίληψη</h3><p class="text-unit">' + esc(data.annotation.summary) + '</p>' : '') + data.annotation.tags.map(tag => '<span class="tag">' + esc(tag) + '</span>').join('') + '<details class="import-details"><summary>Στοιχεία αποθήκευσης</summary><p class="muted">Πρώτη εισαγωγή: ' + date(doc.imported_at) + '<br>Τελευταία αποθήκευση: ' + date(doc.updated_at) + '</p></details>';
   } else if (state.tab === 'text') {
     if (doc.text_kind === 'archival_scan') {
       const archiveIntro = doc.historical
-        ? '<h3>Το πρωτότυπο, όπως διασώζεται</h3><p>Η σάρωση έχει αποθηκευτεί ολόκληρη. Δεν έχει προστεθεί ελεγμένη μεταγραφή. Διάβασε το κείμενο στις σελίδες του πρωτοτύπου.</p>'
+        ? '<h3>Το πρωτότυπο, όπως διασώζεται</h3><p>Διάβασε το κείμενο στις σελίδες του πρωτοτύπου.</p>'
         : '<h3>Το πρωτότυπο ΦΕΚ</h3>';
       body.innerHTML = sourcePublicationNote(doc) + '<div class="archive-reader">' + archiveIntro + data.attachments.filter(a => a.local_file).map(a => '<a class="button primary" href="/api/laws/files/' + esc(a.id) + '" target="_blank" rel="noopener">Άνοιξε το αποθηκευμένο PDF ↗</a>').join('') + '<p>' + sourceLink(doc.source_url, 'Άνοιγμα στην επίσημη πηγή ↗') + '</p></div>';
     } else body.innerHTML = sourcePublicationNote(doc) + renderArticleText(data) + (data.sourceText ? '<details><summary>' + (doc.text_coverage === 'excerpt' ? 'Αποθηκευμένο απόσπασμα' : doc.text_coverage === 'complete_greek_transcription' ? 'Μεταγραφή ελληνικού κειμένου' : doc.incorporated_code_article_count ? 'Αποθηκευμένο κείμενο κυρωτικού νόμου' : 'Πλήρες αποθηκευμένο κείμενο πηγής') + '</summary><p class="text-unit">' + esc(data.sourceText) + '</p></details><br>' : '') + (doc.historical ? '' : '<button class="button secondary" data-add-text>Προσθήκη / ενημέρωση κειμένου</button>');
@@ -1029,13 +1033,6 @@ document.addEventListener('click', async event => {
       }
     }
     if (button.hasAttribute('data-add-text')) textDialog(true);
-    if (button.dataset.download) {
-      button.disabled = true;
-      button.textContent = 'Λήψη…';
-      await api('download', { method: 'POST', body: JSON.stringify({ id: button.dataset.download }) });
-      await openDocument(state.selected.document.canonical_id, true);
-      notice('Το PDF αποθηκεύτηκε στον υπολογιστή σου.');
-    }
   } catch (error) { notice(error.message, true); button.disabled = false; }
 });
 

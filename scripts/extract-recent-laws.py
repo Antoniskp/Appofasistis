@@ -21,6 +21,27 @@ ORDINAL_HEADING=re.compile(r'(?m)^[ \t]*Άρθρο[ \t]+('+ '|'.join(re.escape(w
 CLOSING=re.compile(r'(?m)(?:^[ \t]*Παραγγέλ{1,2}(?:ομε|ουμε)\s|'
                    r'(?<=\.)[ \t]*Παραγγέλ{1,2}(?:ομε|ουμε)\s+τη\s+δημοσίευση\s+του\s+παρόντος)')
 GREEK='Α-Ωα-ωάέήίόύώϊϋΐΰ'
+PRINTER_FOOTER_HEADING='ΑΠΟ ΤΟ ΕΘΝΙΚΟ ΤΥΠΟΓΡΑΦΕΙΟ'
+PRINTER_FOOTER=re.compile(re.escape(PRINTER_FOOTER_HEADING)+
+ r'\s+ΚΑΠΟΔΙΣΤΡΙΟΥ 34\s*\*\s*ΑΘΗΝΑ 104\s*32\s*\*\s*ΤΗΛ\. 210 52 79 000\s*\*\s*FAX 210 52 21 004'
+ r'\s+ΗΛΕΚΤΡΟΝΙΚΗ ΔΙΕΥΘΥΝΣΗ:\s*https?://www\.et\.gr\s*[-−–]\s*e-mail:\s*webmaster(?:\.et)?@et\.gr\s*(\*\d{17}\*)')
+
+def verified_printer_footer(raw,entry):
+ footer=PRINTER_FOOTER.search(raw)
+ if footer:
+  year,month,day=entry['published_at'].split('-')
+  barcode=f"01{int(entry['fek_number']):05}{day}{month}{year[-2:]}"
+  if footer[1][1:].startswith(barcode):return footer
+ return None
+
+def remove_printer_footer(text,raw,entry):
+ footer=verified_printer_footer(raw,entry)
+ if not footer:return text
+ full=clean(footer[0])
+ if full in text:return text.replace(full,'',1)
+ # The vertical crop can retain only the first line of the verified footer.
+ return text.replace(PRINTER_FOOTER_HEADING,'',1) if text.count(PRINTER_FOOTER_HEADING)==1 else text
+
 def clean(text):
  text=text.replace('\xa0',' ').replace('\r','').replace('µ','μ')
  text=re.sub(r'(?<=['+GREEK+r'])[-\u00ad]\s*\n\s*(?=[α-ωάέήίόύώϊϋΐΰ])','',text)
@@ -305,7 +326,8 @@ def extract(directory,entry,output=None,*,reader=None,verified_title=None):
     parts.append(t)
     if font and re.search('bold',str(font.get('/BaseFont','')),re.I):bold_parts.append(t)
     elif t.strip() and bold_parts:bold_groups.append(clean(''.join(bold_parts)));bold_parts.clear()
-  page.extract_text(visitor_text=visit);validate_reviewed_regions(excluded_parts,regions);native=clean(''.join(parts))
+  raw_text=page.extract_text(visitor_text=visit);validate_reviewed_regions(excluded_parts,regions);native=clean(''.join(parts))
+  if entry.get('native_gazette_layout'):native=remove_printer_footer(native,raw_text,entry).strip()
   if font_mappings:
    for boundary in font_spec.get('reviewed_line_breaks',[]):
     if page_number==boundary['page']:

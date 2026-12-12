@@ -418,7 +418,10 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         } else {
           const name = `law-${number}-${year}`;
           const kind = searchParams.get('kind');
-          if (kind === 'pdf') sendFile(res, path.join(output, `laws-${year}`, `${name}.pdf`), 'application/pdf', 'inline');
+          if (kind === 'pdf') {
+            res.writeHead(302, { ...localHeaders, location: `https://api.et.gr/apiLAW/1/${year}/${number}/pdf` });
+            res.end();
+          }
           else if (kind === 'draft') sendFile(res, path.join(directory, `${name}.draft.json`), 'application/json', `attachment; filename="${name}.draft.json"`);
           else if (kind === 'ocr') sendFile(res, path.join(directory, 'ocr.txt'), 'text/plain; charset=utf-8', `attachment; filename="${name}-ocr-review.txt"`);
           else if (kind === 'report') sendFile(res, path.join(directory, 'review.md'), 'text/plain; charset=utf-8', `attachment; filename="${name}-review.md"`);
@@ -493,8 +496,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         if (importing || continuing || auto?.active) throw error(409, 'Wait for the current import or automatic review to finish.');
         importing = true;
         try {
-          const verified = await importReviewedBatch({ output, batch, store, numbers: input.numbers,
-            completeOnly: true, retainPdf: false });
+          const verified = await importReviewedBatch({ output, batch, store, numbers: input.numbers, completeOnly: true });
           auto.clearFlags(verified.map(item => item.id));
           json(res, 200, { verified });
         }

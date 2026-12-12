@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
-const { prepareContribution, cachePdf } = require('../../scripts/import-law-contribution');
+const { prepareContribution } = require('../../scripts/import-law-contribution');
 const { buildRecentGraph } = require('../../scripts/import-recent-laws');
 const { draftByPage, makeDraft, model, ollama, reviewKey } = require('../../scripts/review-laws-local');
 const { atomicWrite, sha256 } = require('./releases');
@@ -150,8 +150,8 @@ function verifiedFinding(finding, text, publicationOrder, articleText) {
   return containsQuote(passage, evidence);
 }
 
-function automaticFinding(pages, pdfOnlyPages, readPage, { contentsPages = [], publisherPages = [], publicationOrders = {}, sections } = {}) {
-  const outsideArticles = new Set([...pdfOnlyPages, ...contentsPages, ...publisherPages]);
+function automaticFinding(pages, pdfOnlyPages, readPage, { contentsPages = [], publisherPages = [], blankPages = [], publicationOrders = {}, sections } = {}) {
+  const outsideArticles = new Set([...pdfOnlyPages, ...contentsPages, ...publisherPages, ...blankPages]);
   for (const [index, text] of pages.entries()) {
     const page = index + 1;
     const findings = readPage(page);
@@ -173,12 +173,12 @@ function assertCompleteSource(source, sourceProof) {
   if ((source.coverage ?? 'articles') !== 'articles' || source.coverage_note || source.annex) {
     throw problem('The full law text could not be verified. Review the official Gazette for missing articles or annexes.', 422);
   }
-  const outsideLaw = new Set([...(sourceProof?.contentsPages || []), ...(sourceProof?.publisherPages || [])]);
+  const outsideLaw = new Set([...(sourceProof?.contentsPages || []), ...(sourceProof?.publisherPages || []), ...(sourceProof?.blankPages || [])]);
   const unverified = (source.pdf_only_pages || []).find(page => !outsideLaw.has(page));
   if (unverified) throw problem(`Gazette page ${unverified} has no verified law text. Review it before adding this law.`, 422);
 }
 
-function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly = false, retainPdf = true } = {}) {
+function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly = false } = {}) {
   const name = `law-${number}-${batch.year}`;
   const base = path.join(output, `laws-${batch.year}`, name);
   const directory = path.join(batch.directory, number);
@@ -195,7 +195,7 @@ function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, {
   if (source.number !== number || source.year !== batch.year || !isDeepStrictEqual(draft, expected)) {
     throw problem(`${name} changed after review. Restage it before importing.`);
   }
-  const { filename, summary } = prepareContribution(draft, pdf);
+  const { summary } = prepareContribution(draft, pdf);
   if (source.sha256 !== summary.pdfSha256) throw problem(`${name} no longer matches the original Gazette checksum.`);
   const pages = draftByPage(source.sections, source.page_count);
   if (!ocr) verifyPageReviews({ directory, pages, digest, pdfHash: summary.pdfSha256, extractionHash, source, sourceProof, name });
@@ -206,8 +206,7 @@ function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, {
     text_coverage: draft.coverage === 'excerpt' ? 'excerpt' : 'numbered_articles' },
   { short_title: source.title, article_count: sections.length }, known);
   if (ocr) graph.document.text_provenance = 'official_gazette_transcription';
-  if (retainPdf) graph.attachments[0].local_file = filename;
-  return { graph, filename, pdf };
+  return graph;
 }
 
 function verifyPageReviews({ directory, pages, digest, pdfHash, extractionHash, source, sourceProof, name }) {
@@ -231,7 +230,7 @@ function verifyPageReviews({ directory, pages, digest, pdfHash, extractionHash, 
   }
 }
 
-async function importReviewedBatch({ output, batch, store, numbers, sourceProof, signal, completeOnly = false, retainPdf = true }) {
+async function importReviewedBatch({ output, batch, store, numbers, sourceProof, signal, completeOnly = false }) {
   const kinds = await store.sourceKinds(numbers.map(number => lawId(number, batch.year)), { completeOnly });
   const allowScanUpgrade = Boolean(sourceProof?.ocrPdfHash || completeOnly && sourceProof);
   const missing = numbers.filter(number => {
@@ -250,19 +249,16 @@ async function importReviewedBatch({ output, batch, store, numbers, sourceProof,
     if (!digest) throw problem('Start the local Qwen model so the completed review can be identified.', 503);
   }
   const known = await store.knownDocuments();
-  const prepared = missing.map(number => prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly, retainPdf }));
+  const graphs = missing.map(number => prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly }));
   const id = 'ai-review-' + randomUUID();
   const before = await store.stats();
   signal?.throwIfAborted();
   await store.startJob(id, { source: 'national_printing_office',
-    collection: sourceProof?.ocrPdfHash ? 'local_ocr_review' : 'local_ai_review', pageSize: prepared.length });
+    collection: sourceProof?.ocrPdfHash ? 'local_ocr_review' : 'local_ai_review', pageSize: graphs.length });
   let saved;
   try {
-    if (retainPdf) {
-      for (const item of prepared) cachePdf(path.join(store.dataDirectory, 'files'), item.filename, item.pdf);
-    }
     signal?.throwIfAborted();
-    saved = await store.saveGraphs(prepared.map(item => item.graph), 'source_text',
+    saved = await store.saveGraphs(graphs, 'source_text',
       { requireMissingSource: true, allowScanUpgrade, verifyLinks: true });
   } catch (issue) {
     await store.finishJob(id, null, issue.message);

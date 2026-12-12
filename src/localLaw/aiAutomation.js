@@ -63,7 +63,7 @@ async function processLaw({ output, batch, number, signal, store }) {
     }
     signal.throwIfAborted();
     const saved = await importReviewedBatch({ output: scratch, batch, store, numbers: [number],
-      sourceProof: proof, completeOnly: true, retainPdf: false, signal });
+      sourceProof: proof, completeOnly: true, signal });
     return Boolean(saved.length);
   } finally {
     if (path.dirname(scratch) === tempRoot && path.basename(scratch).startsWith('appofasistis-law-')) {

@@ -212,10 +212,11 @@ async function reviewPage(law, index, automatic) {
 
 const inlineText = value => String(value).replace(/[\r\n\t]+/g, ' ').replace(/[\\`*_{}\[\]<>#!|]/g, '\\$&');
 
-function writeReport(law, cache, indexes, nativePages, publisherPages, temporaryInput) {
+function writeReport(law, cache, indexes, nativePages, publisherPages, blankPages, temporaryInput) {
   const reviewed = [];
   const native = [];
   const publisher = [];
+  const blank = [];
   const rendered = [];
   const pending = [];
   const findings = [];
@@ -230,7 +231,8 @@ function writeReport(law, cache, indexes, nativePages, publisherPages, temporary
       continue;
     }
     const issues = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
-    if (publisherPages.has(page)) publisher.push(page);
+    if (blankPages.has(page)) blank.push(page);
+    else if (publisherPages.has(page)) publisher.push(page);
     else if (nativePages.has(page)) native.push(page);
     else if (issues.some(issue => issue.kind === 'coverage' && issue.detail === pdfOnlyRender)) rendered.push(page);
     else reviewed.push(page);
@@ -240,13 +242,14 @@ function writeReport(law, cache, indexes, nativePages, publisherPages, temporary
   const lines = [
     `# ${law.name}`, '', inlineText(law.summary.title), '',
     `${localLink}[Official PDF](${law.summary.sourceUrl}) · [Generated draft](${law.name}.draft.json)`, '',
-    `The contribution passed structural checks for ${law.summary.articleCount} articles. ${reviewed.length + rendered.length + native.length + publisher.length} of ${law.pages.length} PDF pages checked.`,
+    `The contribution passed structural checks for ${law.summary.articleCount} articles. ${indexes.length - pending.length} of ${law.pages.length} PDF pages checked.`,
     ...(indexes.length < law.pages.length ? [
       `This review covers only the transcribed draft pages (${pageList(indexes.map(index => index + 1))}).`,
     ] : []),
     `${model} compared ${reviewed.length} pages. ${rendered.length} pages retained in the PDF passed a rendering check.`,
     ...(native.length ? [`Pages ${pageList(native)} matched the uncropped Gazette text in printed column order.`] : []),
     ...(publisher.length ? [`Publisher information appears on pages ${pageList(publisher)}.`] : []),
+    ...(blank.length ? [`Blank pages after the law: ${pageList(blank)}.`] : []),
     'The model can flag text already present in the draft and miss other errors. Verify findings and compare the draft with the Gazette before importing a reviewed copy.', '',
     '## Findings', '', ...(findings.length ? findings : ['No findings on the pages checked so far.']), '',
     ...(pending.length ? [`Pages still waiting for checks: ${pending.join(', ')}.`, ''] : []),
@@ -324,17 +327,20 @@ async function main() {
     const verified = proof?.sourceHash === law.jsonHash && proof.pdfHash === law.summary.pdfSha256;
     const nativePages = new Set(verified ? proof.pages : []);
     const publisherPages = new Set(verified ? proof.publisherPages : []);
+    const blankPages = new Set(verified ? proof.blankPages : []);
     try {
       const order = [...indexes].sort((a, b) => Number(Boolean(law.pages[b])) - Number(Boolean(law.pages[a])));
       for (const index of order) {
         if (remaining === 0) break;
         const page = index + 1;
         const checkpoint = path.join(cache, `${page}.json`);
-        if (nativePages.has(page) || publisherPages.has(page)) {
+        const sourceCheck = blankPages.has(page) ? 'Blank page.' : publisherPages.has(page) ? 'Publisher information.' :
+          nativePages.has(page) ? 'Gazette text matched.' : null;
+        if (sourceCheck) {
           if (fs.existsSync(checkpoint) && fs.readFileSync(checkpoint, 'utf8') === '[]') continue;
           remaining--;
           atomicWrite(checkpoint, '[]');
-          console.log(`${law.name}: PDF page ${page}/${law.pages.length}, 0 findings. ${publisherPages.has(page) ? 'Publisher information.' : 'Gazette text matched.'}`);
+          console.log(`${law.name}: PDF page ${page}/${law.pages.length}, 0 findings. ${sourceCheck}`);
           continue;
         }
         if (fs.existsSync(checkpoint)) continue;
@@ -350,7 +356,7 @@ async function main() {
         console.log(`${law.name}: PDF page ${page}/${law.pages.length}, ${findings.length} findings.`);
       }
     } finally {
-      writeReport(law, cache, indexes, nativePages, publisherPages, Boolean(values.input));
+      writeReport(law, cache, indexes, nativePages, publisherPages, blankPages, Boolean(values.input));
     }
   }
 }

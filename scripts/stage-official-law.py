@@ -50,7 +50,7 @@ CONTRACT_INTRO = re.compile(
 PUBLISHER_ADDRESS = re.compile(r'\s*Καποδιστρίου 34, Τ\.Κ\. 104\s*32, Αθήνα\s*$')
 PUBLICATION_ORDER = re.compile(
     r'Παραγγέλ{1,2}(?:ομε|ουμε)\s+τη\s+δημοσίευση\s+του\s+παρόντος\s+στην\s+Εφημερίδα\s+της\s+Κυβερνήσεως'
-    r'\s+και\s+την\s+εκτέλεσή\s+του\s+ως\s+νόμου\s+του\s+Κράτους\.')
+    r'\s+και\s+την\s+εκτέλεσ[ηή]\s+του\s+ως\s+νόμου\s+του\s+Κράτους\.')
 CONTENTS = re.compile(r'^[ \t]*(?:Π[ΙΊ]ΝΑΚΑΣ\s+ΠΕΡΙΕΧΟΜ[ΕΈ]ΝΩΝ|ΠΕΡΙΕΧ[ΟΌ]ΜΕΝΑ)[ \t]*$', re.I | re.M)
 CONTENTS_ARTICLE = re.compile(r'^[ \t]*Άρθρ[οo][ \t]+(\d+)\b(?=[ \t:.)]|$)', re.M)
 
@@ -98,7 +98,7 @@ def decode_legacy_fonts(page):
         font[NameObject('/ToUnicode')] = cmap
 
 
-def native_page(page):
+def native_page(page, entry=None):
     decode_legacy_fonts(page)
     parts = []
 
@@ -106,9 +106,10 @@ def native_page(page):
         if 55 <= matrix[5] < 760:
             parts.append(text)
 
-    page.extract_text(visitor_text=visit)
+    raw = page.extract_text(visitor_text=visit)
     # Some scanned annexes put a non-printing glyph before the native law heading.
-    return re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', recent.clean(''.join(parts))).strip()
+    text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', recent.clean(''.join(parts)))
+    return (recent.remove_printer_footer(text, raw, entry) if entry else text).strip()
 
 
 def quoted_numbered_headings(pages, headings):
@@ -638,10 +639,14 @@ def native_text_page(page, expected, first_heading, last, entry):
             masthead = TRAILING_MASTHEAD.search(raw[:stop].rstrip())
             if masthead and masthead[3] == entry['year'] and masthead[4] == entry['fek_number']:
                 stop = masthead.start()
-    actual = review_text(raw[start:stop])
+    footer = recent.verified_printer_footer(raw, entry)
+    ranges = [(start, stop)]
+    if footer and start <= footer.start() < footer.end() <= stop:
+        ranges = [(start, footer.start()), (footer.end(), stop)]
+    actual = review_text('\n'.join(raw[begin:end] for begin, end in ranges))
     if not actual or '\ufffd' in actual or actual != review_text(expected):
         return False
-    body = [chunk for chunk in chunks if raw[max(start, chunk[0]):min(stop, chunk[1])].strip()]
+    body = [chunk for chunk in chunks if any(raw[max(begin, chunk[0]):min(end, chunk[1])].strip() for begin, end in ranges)]
     return ordered_columns(body, float(page.mediabox.width)) and outside_body_graphics(operations, body)
 
 
@@ -671,8 +676,11 @@ def verify_native_text(directory, year, number):
         if native_text_page(reader.pages[i - 1], '\n'.join(expected[i - 1]),
                             sections[0]['original_label'] if i == first else None, i == last, entry):
             pages.append(i)
-    publisher_pages = [len(reader.pages)] if last < len(reader.pages) and printer_notice(native_page(reader.pages[-1])) else []
-    return {'pages': pages, 'publisherPages': publisher_pages, 'sourceHash': hashlib.sha256(source_bytes).hexdigest(),
+    after_closing = source['closing'].get('source_pages', [last])[-1]
+    blank_pages = [i for i in range(after_closing + 1, len(reader.pages) + 1) if blank_page(reader.pages[i - 1])]
+    publisher_pages = [len(reader.pages)] if after_closing < len(reader.pages) and printer_notice(native_page(reader.pages[-1])) else []
+    return {'pages': pages, 'publisherPages': publisher_pages, 'blankPages': blank_pages,
+            'sourceHash': hashlib.sha256(source_bytes).hexdigest(),
             'pdfHash': entry['pdf_sha256']}
 
 
@@ -692,11 +700,23 @@ def identify_many(directory, year, numbers):
 
 
 def printer_notice(text):
-    if recent.HEADING.search(text) or recent.ORDINAL_HEADING.search(text) or CLOSING.search(text):
+    if text.startswith('ÅÈÍÉÊÏ ÔÕÐÏÃÑÁÖÅÉÏ'):
+        try:
+            text = text.encode('cp1252').decode('cp1253')
+        except UnicodeError:
+            return False
+    if (recent.HEADING.search(text) or recent.ORDINAL_HEADING.search(text) or
+            LAW_HEADING.search(text) or CLOSING.search(text)):
         return False
     if text.startswith('Ταχυδρομική Διεύθυνση: Καποδιστρίου 34,'):
         return 'ΕΚΤΥΠΩΤΙΚΕΣ - ΕΚΔΟΤΙΚΕΣ ΑΝΑΓΚΕΣ' in text
     compact = ''.join(text.split())
+    if (compact.startswith('ΕΘΝΙΚΟΤΥΠΟΓΡΑΦΕΙΟΕΦΗΜΕΡΙΔΑΤΗΣΚΥΒΕΡΝΗΣΕΩΣΤΙΜΗΠΩΛΗΣΗΣ') and
+            compact.endswith('ΠΕΡΙΦΕΡΕΙΑΚΑΓΡΑΦΕΙΑΠΩΛΗΣΗΣΦ.Ε.Κ.')):
+        return 'ΤΙΜΗΠΩΛΗΣΗΣΦΥΛΛΩΝ' in compact and 'ΦΩΤΟΑΝΤΙΓΡΑΦΑ' in ocr_uppercase(compact)
+    if (compact.startswith('ΑΠΟΤΟΕΘΝΙΚΟΤΥΠΟΓΡΑΦΕΙΟ1.ΜΕΤΟΤΑΧΥΔΡΟΜΕΙΟ,ΤΟΤΗΛΕΦΩΝΟ') and
+            compact.endswith('εκτυπωτικώναναγκώντουΔημοσίου.(ν.3469/2006,Α΄131).')):
+        return 'ΤαχυδρομικήΔιεύθυνση:Καποδιστρίου34' in compact and 'ΤΜΗΜΑΤΑΕΞΥΠΗΡΕΤΗΣΗΣΚΟΙΝΟΥ' in compact
     if (compact.startswith('Τηνευθύνηγιατηνεκτύπωση,διαχείρισηκαικυκλοφορίατωνφύλλωντηςΕφημερίδας') and
             compact.endswith('καιαλληλογραφία:grammateia@et.gr')):
         return all(marker in compact for marker in ('ΥΠΗΡΕΣΙΕΣΠΟΥΠΑΡΕΧΕΙΤΟΕΘΝΙΚΟΤΥΠΟΓΡΑΦΕΙΟ',
@@ -706,6 +726,12 @@ def printer_notice(text):
             'ΤΙΜΗΠΩΛΗΣΗΣΦΥΛΛΩΝΕΦΗΜΕΡΙΔΟΣΤΗΣΚΥΒΕΡΝΗΣΕΩΣ' in compact and
             'ΕΤΗΣΙΕΣΣΥΝΔΡΟΜΕΣΦ.Ε.Κ.' in compact and
             re.search(r'ΓΙΑΟΛΑΤΑΤΕΥΧΗΕΚΤΟΣΑ\.Ε\.&Ε\.Π\.Ε\.[0-9.,»]+$', compact) is not None)
+
+
+def blank_page(page):
+    contents = page.get_contents()
+    return not page.get('/Annots') and (contents is None or all(
+        operator in (b'q', b'Q', b'cm') for _, operator in contents.operations))
 
 
 def prepare(directory, year, number, output=None):
@@ -722,7 +748,7 @@ def prepare(directory, year, number, output=None):
     if len(reader.pages) > 1 and printer_notice(native_page(reader.pages[-1])):
         publisher_pages.append(len(reader.pages))
         pdf_only.update(publisher_pages)
-    pages = ['' if i in pdf_only else recent.reviewed_page_order(native_page(page), page_order.get(str(i)))
+    pages = ['' if i in pdf_only else recent.reviewed_page_order(native_page(page, entry), page_order.get(str(i)))
              for i, page in enumerate(reader.pages, 1)]
     if 'ratification' in profile:
         pages[0] = recent.without_masthead(pages[0], entry['fek_number'])
@@ -771,6 +797,10 @@ def prepare(directory, year, number, output=None):
         if any('\ufffd' in section['text'] for section in drafted['sections']):
             raise ValueError('An article contains undecodable Gazette text and needs source review.')
         output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+    source = drafted if drafted else json.loads(output.read_text(encoding='utf8'))
+    closing = source.get('closing')
+    after_closing = closing.get('source_pages', [closing['source_page']])[-1] if closing else len(pages)
+    blank_pages = [i for i in range(after_closing + 1, len(pages) + 1) if blank_page(reader.pages[i - 1])]
     publication_orders = {}
     for i, text in enumerate(pages, 1):
         order = CLOSING.search(text)
@@ -781,6 +811,7 @@ def prepare(directory, year, number, output=None):
     return {
         'contentsPages': contents_pages,
         'publisherPages': publisher_pages,
+        'blankPages': blank_pages,
         'publicationOrders': publication_orders,
     }
 

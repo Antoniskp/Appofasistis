@@ -67,6 +67,26 @@ class LocalGazetteExtraction(unittest.TestCase):
    self.assertEqual(self.stage.native_page(PdfReader(pdf).pages[0]), source)
    self.assertEqual(pdf.read_bytes(), before)
 
+ def test_drops_printer_footer_only_when_the_barcode_matches_the_issue(self):
+  entry=dict(fek_number='276', published_at='2007-12-11')
+  cropped='Κείμενο νόμου.\nΑΠΟ ΤΟ ΕΘΝΙΚΟ ΤΥΠΟΓΡΑΦΕΙΟ\nΠαραγγέλλομε τη δημοσίευση.'
+  footer=('ΑΠΟ ΤΟ ΕΘΝΙΚΟ ΤΥΠΟΓΡΑΦΕΙΟ\n'
+          'ΚΑΠΟΔΙΣΤΡΙΟΥ 34 * ΑΘΗΝΑ 104 32 * ΤΗΛ. 210 52 79 000 * FAX 210 52 21 004\n'
+          'ΗΛΕΚΤΡΟΝΙΚΗ ΔΙΕΥΘΥΝΣΗ: http://www.et.gr – e-mail: webmaster.et@et.gr*01002761112070008*')
+  raw=cropped.replace('ΑΠΟ ΤΟ ΕΘΝΙΚΟ ΤΥΠΟΓΡΑΦΕΙΟ',footer)
+  self.assertEqual(extractor.remove_printer_footer(cropped,raw,entry),
+                   'Κείμενο νόμου.\n\nΠαραγγέλλομε τη δημοσίευση.')
+  self.assertEqual(extractor.remove_printer_footer(cropped,raw,{**entry,'fek_number':'275'}),cropped)
+
+ def test_a_page_with_painted_content_is_not_blank(self):
+  page=Mock()
+  page.get.return_value=None
+  page.get_contents.return_value.operations=[([],b'q'),([],b'Q')]
+  self.assertTrue(self.stage.blank_page(page))
+  for operator in (b'Tj',b'Do',b'INLINE IMAGE',b'f',b'S'):
+   page.get_contents.return_value.operations=[([],operator)]
+   self.assertFalse(self.stage.blank_page(page))
+
  def test_scan_metadata_requires_a_printed_law_and_series_a_identity(self):
   masthead='ΑΘΗΝΑ ΑΡΙΘΜΟΣ ΦΥΛΛΟΥ\n4 ΟΚΤΩΒΡΙΟΥ 1991 ΤΕΥΧΟΣ ΠΡΩΤΟ 149\n\nΝΟΜΟΣ ΥΠ’ Αριθ. 1967'
   text=masthead+'\nΔιατάξεις.\n10 Ιουλίου 1991\n'

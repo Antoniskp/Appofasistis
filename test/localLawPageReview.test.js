@@ -7,7 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { batchFromKey } = require('../src/localLaw/aiReviewUi');
 const { createPageReview } = require('../src/localLaw/aiPageReview');
-const { applyEdits, pageParts } = require('../src/localLaw/reviewEdits');
+const { applyEdits, pageParts, reviewParagraphs } = require('../src/localLaw/reviewEdits');
 const { createAutomation, needsRecheck } = require('../src/localLaw/aiAutomation');
 const { assertCompleteSource, prepareReviewedLaw, automaticFinding } = require('../src/localLaw/aiImport');
 const { sha256 } = require('../src/localLaw/releases');
@@ -57,6 +57,115 @@ function fixture(t) {
   return { viewer, batch, pages, source, store, pdf, imported: () => imported, scratch: () => scratch,
     auto: () => prepareReviewedLaw(scratch, batch, '4654', 'model-id', [], { hash }, { completeOnly: true }) };
 }
+
+test('paragraph checks survive unrelated edits, never approve a page and cannot hide a marked passage', async t => {
+  const { viewer, batch, auto, pages } = fixture(t);
+  for (const page of [1, 2]) fs.writeFileSync(path.join(pages, page + '.json'), '[]');
+  const { token, paragraphs, parts } = await viewer.open(batch, '4654');
+  const page = 1;
+  const paragraph = paragraphs[0][0].id;
+  assert.throws(() => viewer.decide({ token, page, paragraph, decision: 'matches' }), /Open the original/);
+  await viewer.image(token, page);
+  viewer.decide({ token, page, paragraph, decision: 'matches' });
+  assert.throws(auto, /Resume the saved human review/);
+  await assert.rejects(viewer.finish({ token, reviewed: true }), /every remaining page/);
+  const edited = structuredClone(parts[0]);
+  edited[0].text += '\n2. Κείμενο 😀\nσυνέχεια\n\nΤέλος.';
+  const update = viewer.edit({ token, page, parts: edited });
+  assert.equal(update.paragraphs.length, 3);
+  assert.equal(update.checks[page][paragraph], 'matches');
+  const second = update.paragraphs[1];
+  assert.equal(edited[0].text.slice(second.start, second.end), '2. Κείμενο 😀\nσυνέχεια');
+  viewer.decide({ token, page, paragraph: second.id, decision: 'correction' });
+  assert.throws(() => viewer.decide({ token, page, decision: 'matches' }), /marked paragraphs/);
+  const reopened = await viewer.open(batch, '4654');
+  assert.deepEqual(reopened.checks[page], { [paragraph]: 'matches', [second.id]: 'correction' });
+  await viewer.image(reopened.token, page);
+  edited[0].text = edited[0].text.replace('Κείμενο', 'Διόρθωση');
+  const result = viewer.edit({ token: reopened.token, page, parts: edited });
+  assert.deepEqual(result.checks[page], { [paragraph]: 'matches' });
+  assert.throws(() => viewer.decide({ token: reopened.token, page, paragraph: second.id, decision: 'matches' }), /Invalid paragraph/);
+  viewer.decide({ token: reopened.token, page, decision: 'matches' });
+  await assert.rejects(viewer.finish({ token: reopened.token, reviewed: true }), /every remaining page/);
+});
+
+test('duplicate passages and article continuations have independent page checks', () => {
+  const part = { number: '1', label: '', title: '', text: '4. Α.\r\n5. Β.\r\n\r\nΓ.\n\nΓ.', join: '' };
+  const items = reviewParagraphs([part, { ...part, number: 'annex' }]);
+  assert.equal(new Set(items.map(item => item.id)).size, 8);
+  assert.deepEqual(items.slice(0, 4).map(({ start, end }) => part.text.slice(start, end)), ['4. Α.', '5. Β.', 'Γ.', 'Γ.']);
+});
+
+test('diagram marks defer import until the page is checked and keep the original page linked', async t => {
+  const { viewer, batch, pages, auto, imported } = fixture(t);
+  for (const page of [1, 2]) fs.writeFileSync(path.join(pages, page + '.json'), '[]');
+  const draft = await viewer.open(batch, '4654');
+  await viewer.image(draft.token, 1);
+  viewer.decide({ token: draft.token, page: 1, decision: 'matches' });
+  viewer.decide({ token: draft.token, page: 2, decision: 'diagram' });
+  assert.throws(auto, /Resume the saved human review/);
+  const { token, decisions } = await viewer.open(batch, '4654');
+  assert.equal(decisions[2], 'diagram');
+  await assert.rejects(viewer.finish({ token, reviewed: true }), /every remaining page/);
+  assert.throws(() => viewer.decide({ token, page: 2, decision: 'diagramChecked' }), /Open the original/);
+  await viewer.image(token, 2);
+  assert.throws(() => viewer.decide({ token, page: 2, decision: 'matches' }), /Invalid/);
+  viewer.decide({ token, page: 2, decision: 'diagramChecked' });
+  await viewer.finish({ token, reviewed: true });
+  assert.deepEqual(imported().document.reviewed_diagram_pages, [2]);
+  assert.equal(imported().units[1].text, draft.parts[1][0].text);
+});
+
+test('new findings reopen diagram and paragraph approvals while keeping review flags', async t => {
+  const { viewer, batch, pages } = fixture(t);
+  const { token, paragraphs } = await viewer.open(batch, '4654');
+  await viewer.image(token, 1);
+  viewer.decide({ token, page: 1, decision: 'diagram' });
+  viewer.decide({ token, page: 1, decision: 'diagramChecked' });
+  const paragraph = paragraphs[1][0].id;
+  viewer.decide({ token, page: 2, paragraph, decision: 'correction' });
+  fs.writeFileSync(path.join(pages, '1.json'), '[]');
+  const reopened = await viewer.open(batch, '4654');
+  assert.deepEqual(reopened.decisions, { 1: 'diagram' });
+  assert.deepEqual(reopened.checks, { 2: { [paragraph]: 'correction' } });
+  await viewer.image(reopened.token, 2);
+  viewer.decide({ token: reopened.token, page: 2, paragraph, decision: 'pending' });
+  const result = viewer.decide({ token: reopened.token, page: 2, decision: 'matches' });
+  assert.equal(result.checks[2][paragraph], 'matches');
+});
+
+test('a checked diagram-only page can interrupt a manual article or annex without adding invented text', async t => {
+  const { batch, store, pdf, imported } = fixture(t);
+  const viewer = createPageReview({ store, render: async () => Buffer.from('image'),
+    async readGazette(directory) {
+      fs.mkdirSync(directory);
+      fs.writeFileSync(path.join(directory, 'law-4654-2020.pdf'), pdf);
+      return { title: 'Δοκιμή', page_count: 5, pdf_sha256: sha256(pdf), published_at: '2020-01-29', fek_number: '15' };
+    } });
+  t.after(() => viewer.close());
+  const { token } = await viewer.open(batch, '4654', { manual: true });
+  const article = { number: '1', label: 'Άρθρο 1', title: '', text: 'Α.', join: '' };
+  const annex = { ...article, number: 'annex', label: 'Σχέδιο', text: 'Γ.' };
+  const changes = { 1: [article], 3: [{ ...article, label: '', join: '\n', text: 'Β.' }, annex],
+    5: [{ ...annex, label: '', join: '\n', text: 'Δ.' }] };
+  for (let page = 1; page <= 5; page++) {
+    await viewer.image(token, page);
+    if (changes[page]) {
+      viewer.edit({ token, page, parts: changes[page] });
+      viewer.decide({ token, page, decision: 'matches' });
+    } else {
+      viewer.decide({ token, page, decision: 'diagram' });
+      viewer.decide({ token, page, decision: 'diagramChecked' });
+    }
+  }
+  assert.throws(() => applyEdits({ page_count: 5, sections: [] }, changes), /continuation/);
+  await viewer.finish({ token, reviewed: true });
+  assert.deepEqual(imported().document.reviewed_diagram_pages, [2, 4]);
+  assert.equal(imported().units[0].text, 'Α.\nΒ.');
+  assert.deepEqual(imported().units[0].source_pages, [1, 3]);
+  assert.equal(imported().units.at(-1).text, 'Γ.\nΔ.');
+  assert.deepEqual(imported().units.at(-1).source_pages, [3, 5]);
+});
 
 test('a human addition on a clean page survives reopening, blocks a retry and imports only after checking the change', async t => {
   const { viewer, batch, auto, pages, imported, source } = fixture(t);

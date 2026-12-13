@@ -173,10 +173,27 @@ page findings. Avoid starting **Retry all flagged laws** during a library pass.
    removed text and green shows additions. Use **Download edits** for a JSON
    copy. To discard a saved edit, choose **Edit text**, **Restore original**
    and **Save changes**.
-4. Choose **Page matches** or **Confirm corrected page** after checking the
-   page. **Needs correction** blocks import. **Undo decision** clears the
-   decision. Every edit requires a fresh check. Once the law is complete,
-   confirm completeness and choose **Import verified law**.
+4. For a long page, choose **Paragraphs**. Set each passage to **Checked**
+   or **Review later** as you work. The view separates numbered lines and
+   blank-line breaks within each article or annex on this page. The count
+   starts over on each page and has no effect on printed paragraph numbers.
+   Editing a passage clears its check. Unchanged passages keep their checks
+   if the heading and title stay the same.
+5. Choose **Mark diagram** to set a page aside. After inspecting the image
+   and transcribing any text, captions and tables, choose **Confirm diagram
+   page**. This works for mixed pages and for pages containing only diagrams.
+   The reader links to the original PDF pages. An article or annex can
+   continue after an intervening diagram-only page.
+6. **Needs correction** marks a whole page. Use **Next unresolved** to work
+   through unchecked pages first and **Next marked** to revisit diagrams,
+   corrections and paragraphs marked for later. To resume after closing the
+   viewer, select **Saved reviews** in **Flagged laws** or **Resume review**
+   in the batch queue.
+7. Resolve any paragraphs marked **Review later** before confirming the page.
+   **Page matches** or **Confirm corrected page** confirms the entire page,
+   including any remaining unchecked passages. **Undo page decision** reopens
+   the page. Every edit requires a fresh page confirmation. Once every page
+   is confirmed, confirm completeness and choose **Import verified law**.
 
 When extraction failed, start with **Add text**. Transcribe the entire law.
 Number articles in order from 1 and copy the printed headings. For a continuation,
@@ -186,8 +203,9 @@ decision. Unverified Gazette identities allow local edits and downloads only.
 Existing LawDB texts and excerpts still require the correction workflow.
 
 The viewer opens one law at a time and expires after 30 minutes of inactivity.
-Saved edits reopen against the same PDF and extraction. If findings change,
-check those edits again. The importer verifies the PDF and rebuilds the source
+Saved edits and decisions reopen against the same PDF and extraction. A
+saved human review blocks automatic import of that draft. If findings change,
+check the draft again. The importer verifies the PDF and rebuilds the source
 page ranges and graph links from the reviewed text.
 
 ### Other automatic review options

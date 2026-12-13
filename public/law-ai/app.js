@@ -215,6 +215,7 @@ function renderAutomation(automatic, previous) {
 let flagLimit = 40;
 const types = {
   all: ['All flags', 'Use Review to correct a draft or transcribe a missing article. Start with Compare pages for completed drafts.'],
+  saved: ['Saved reviews', 'Resume a local review to finish unchecked pages or revisit marked paragraphs and diagrams.'],
   pages: ['Compare pages', 'Review the original beside the draft. Edit any page, including pages with no AI findings.'],
   queued: ['Automatic recheck', 'The worker retries scans, annexes and article numbering automatically. The reasons below are from earlier checks.'],
   scans: ['Scans and OCR', 'Review the scan and save transcriptions. Unverified Gazette identities stay in draft.'],
@@ -232,7 +233,7 @@ function renderFlags() {
   const automatic = state.automation;
   const query = $('#filter-flags').value.trim().toLowerCase();
   const type = $('#flag-type').value || 'all';
-  const groups = { all: automatic.flags };
+  const groups = { all: automatic.flags, saved: automatic.flags.filter(flag => flag.humanReview) };
   for (const flag of automatic.flags) (groups[flagType(flag)] ??= []).push(flag);
   $('#flag-type').innerHTML = Object.entries(types).map(([key, [title]]) =>
     `<option value="${key}">${title} (${number(groups[key]?.length || 0)})</option>`).join('');
@@ -355,33 +356,54 @@ const comparison = $('#compare-dialog');
 let review;
 let currentPage;
 let opening = 0;
+let paragraphView = false;
 const changedPages = () => Object.keys(review.changes || {}).map(Number);
-const pendingPages = () => review.pages.map((_, i) => i + 1).filter(page =>
-  review.decisions[page] === 'correction' || (review.manual || review.changes?.[page] || review.issues.some(issue => issue.page === page)) &&
-    !['matches', 'outside'].includes(review.decisions[page]));
-const nextPending = () => pendingPages().find(page => page > currentPage) || pendingPages()[0];
+const confirmed = page => ['matches', 'outside', 'diagramChecked'].includes(review.decisions[page]);
+const diagram = page => ['diagram', 'diagramChecked'].includes(review.decisions[page]);
+const checksFor = page => Object.values(review.checks?.[page] || {});
+const marked = page => ['diagram', 'correction'].includes(review.decisions[page]) || checksFor(page).includes('correction');
+const pendingPages = () => review.pages.map((_, i) => i + 1).filter(page => !confirmed(page));
+const nextIn = pages => pages.find(page => page > currentPage) || pages[0];
+function nextPending() {
+  const pending = pendingPages().filter(page => page !== currentPage);
+  return nextIn(pending.filter(page => !marked(page))) || nextIn(pending);
+}
 
 function showDecision() {
   const pending = pendingPages();
+  const markedCount = pending.filter(marked).length;
   const changed = changedPages();
-  $('#compare-status').textContent = `${pending.length} unresolved · ${changed.length} edited · ` +
+  $('#compare-status').textContent = `${review.pages.length - pending.length} of ${review.pages.length} pages checked · ${pending.length} unresolved · ${markedCount} marked · ` +
     (review.canImport === false ? 'Local draft only. The printed Gazette identity could not be verified.' :
-      review.manual ? 'Transcribe the entire law and check every page before import.' : 'Check all pages for omissions. Click the original to zoom.');
+      'Decisions save locally. Check every page before import.');
   $('#compare-changes').hidden = $('#compare-export').hidden = !changed.length;
   $('#compare-changes').textContent = `Review changes (${changed.length})`;
-  $('#compare-pending').disabled = !pending.length;
+  $('#compare-pending').disabled = !nextPending();
+  $('#compare-marked').hidden = !markedCount;
+  $('#compare-marked').textContent = `Next marked (${markedCount})`;
   $('#compare-page').innerHTML = review.pages.map((_, index) => {
     const page = index + 1;
     const state = review.decisions[page];
-    const note = (review.changes?.[page] ? ' · Edited' : '') +
-      (state === 'matches' ? ' · Matched' : state === 'outside' ? ' · No provisions' : state === 'correction' ? ' · Correction' : pending.includes(page) ? ' · Unchecked' : '');
+    const checks = checksFor(page);
+    const status = { matches: 'Matched', outside: 'No provisions', diagramChecked: 'Diagram checked', diagram: 'Diagram to review',
+      correction: 'Correction' }[state] || (marked(page) ? 'Marked' : checks.length ? 'In progress' : 'Unchecked');
+    const note = ' · ' + status + (review.changes?.[page] ? ' · Edited' : '') +
+      (!confirmed(page) && checks.length ? ` · ${checks.filter(value => value === 'matches').length}/${review.paragraphs[index].length} checked` : '');
     return `<option value="${page}">Page ${page} / ${review.pages.length}${note}</option>`;
   }).join('');
   $('#compare-page').value = String(currentPage);
-  $('[data-choice="matches"]').textContent = review.manual && !review.changes[currentPage] ? 'No provisions on this page' :
+  const match = $('[data-choice="matches"]');
+  const flagged = checksFor(currentPage).includes('correction');
+  match.disabled = $('#edit-page').disabled || flagged;
+  match.textContent = diagram(currentPage) ? 'Confirm diagram page' : review.manual && !review.changes[currentPage] ? 'No provisions on this page' :
     review.changes?.[currentPage] ? 'Confirm corrected page' : 'Page matches';
-  $('#compare-saved').textContent = { matches: 'Saved as matching', outside: 'Saved as outside the law', correction: 'Saved for correction' }[review.decisions[currentPage]] ||
-    (review.changes?.[currentPage] ? 'Saved locally. Check the highlighted changes.' : '');
+  $('[data-choice="diagram"]').hidden = !review.paragraphs || diagram(currentPage);
+  $('#compare-saved').textContent = flagged ? 'Resolve the marked paragraphs before confirming this page.' :
+    { matches: 'Saved as matching', outside: 'Saved as outside the law', correction: 'Saved for correction',
+      diagram: 'Check the diagram and transcribe any text or tables before confirming. The image stays in the PDF.',
+      diagramChecked: 'Diagram checked. The original stays linked.' }[review.decisions[currentPage]] ||
+    (checksFor(currentPage).length ? 'Progress saved. Page confirmation also checks remaining paragraphs.' :
+      review.changes?.[currentPage] ? 'Saved locally. Check the highlighted changes.' : '');
   $('#compare-finish').hidden = Boolean(pending.length || review.canImport === false || review.manual && !changed.length);
   $('#compare-confirm').checked = false;
   $('#compare-import').disabled = true;
@@ -394,6 +416,8 @@ function setEditing(value) {
   $('#page-editor').hidden = $('#save-edits').hidden = $('#cancel-edits').hidden = !value;
   $('#edit-page').hidden = value || !review.parts;
   $('#compare-text').hidden = value;
+  $('#toggle-paragraphs').hidden = value || !review.paragraphs?.[currentPage - 1]?.length;
+  $('#paragraph-review').hidden = true;
   $('#compare-decisions').inert = $('#compare-finish').inert = value;
   $('#compare-content > .review-actions').inert = value;
   $('#reset-edits').hidden = !value || !review.changes?.[currentPage];
@@ -413,13 +437,42 @@ function highlightChange(before, after) {
     '<ins>' + slice(right, start, right.length - end) + '</ins>' + slice(right, right.length - end);
 }
 
+function showParagraphs() {
+  const paragraphs = review.paragraphs[currentPage - 1];
+  const parts = savedParts();
+  const checks = review.checks[currentPage] || {};
+  const target = $('#paragraph-review');
+  target.hidden = false;
+  $('#compare-text').hidden = true;
+  const count = confirmed(currentPage) ? paragraphs.length : checksFor(currentPage).filter(value => value === 'matches').length;
+  $('#draft-label').textContent = `${count} / ${paragraphs.length} checked`;
+  target.innerHTML = paragraphs.map(({ id, part, start, end }, i) => {
+    const { number, label, title, text } = parts[part];
+    const heading = label || (number === 'annex' ? 'Annex' : 'Article ' + number) + ' · continued';
+    const status = confirmed(currentPage) ? 'matches' : checks[id] || 'pending';
+    return `<section data-status="${status}"><div class="review-actions">
+      <span>${html(heading)} · Paragraph ${i + 1}</span>
+      <select aria-label="Paragraph ${i + 1}" data-paragraph="${id}">
+        <option value="pending">Unchecked</option>
+        <option value="matches" ${status === 'matches' ? 'selected' : ''}>Checked</option>
+        <option value="correction" ${status === 'correction' ? 'selected' : ''}>Review later</option>
+      </select></div>
+      ${title && paragraphs[i - 1]?.part !== part ? '<p lang="el"><strong>' + html(title) + '</strong></p>' : ''}
+      <p lang="el">${html(text.slice(start, end))}</p></section>`;
+  }).join('');
+  target.inert = $('#edit-page').disabled;
+}
+
 function showDraft() {
   setEditing(false);
-  const target = $('#compare-text');
   const changes = review.changes?.[currentPage];
-  $('#draft-label').textContent = changes ? 'Draft → Your changes' : review.manual ? 'Your transcription' : 'Draft text';
   $('#edit-page').textContent = review.manual && !changes ? 'Add text' : 'Edit text';
   $('#page-reference').hidden = !review.parts;
+  const byParagraph = paragraphView && !$('#toggle-paragraphs').hidden;
+  $('#toggle-paragraphs').setAttribute('aria-pressed', String(byParagraph));
+  if (byParagraph) return showParagraphs();
+  const target = $('#compare-text');
+  $('#draft-label').textContent = changes ? 'Draft → Your changes' : review.manual ? 'Your transcription' : 'Draft text';
   if (!changes) {
     target.textContent = review.pages[currentPage - 1] || 'No article text on this page. Check for omitted provisions.';
     return;
@@ -432,6 +485,11 @@ function showDraft() {
       .map(key => highlightChange(prior?.[key] || '', part[key])).join('\n');
   })].join('\n\n');
 }
+
+$('#toggle-paragraphs').addEventListener('click', () => {
+  paragraphView = !paragraphView;
+  showDraft();
+});
 
 function appendPart(part) {
   const fieldset = document.createElement('fieldset');
@@ -479,7 +537,7 @@ $('#edit-parts').addEventListener('click', event => {
 });
 $('#compare-changes').addEventListener('click', () => {
   const pages = changedPages();
-  showPage(pages.find(page => page > currentPage) || pages[0]);
+  showPage(nextIn(pages), false);
 });
 $('#compare-export').addEventListener('click', () => {
   const { number, year, pdfHash, decisions, changes, parts } = review;
@@ -519,6 +577,9 @@ $('#save-edits').addEventListener('click', async () => {
     if (result.parts) review.changes[page] = result.parts;
     else delete review.changes[page];
     review.decisions = result.decisions;
+    review.checks = result.checks;
+    if (result.paragraphs) review.paragraphs[page - 1] = result.paragraphs;
+    paragraphView = false;
     showDraft();
     showDecision();
   } catch (issue) { $('#compare-error').textContent = issue.message; }
@@ -533,8 +594,9 @@ window.addEventListener('beforeunload', event => {
   if (comparison.open && editing()) event.preventDefault();
 });
 
-function showPage(page) {
+function showPage(page, byParagraph = paragraphView || !confirmed(page) && checksFor(page).length > 0) {
   currentPage = page;
+  paragraphView = byParagraph;
   $('#compare-error').textContent = '';
   $('#compare-prev').disabled = page === 1;
   $('#compare-next').disabled = page === review.pages.length;
@@ -548,15 +610,20 @@ function showPage(page) {
   $('#page-reference pre').textContent = '';
   $('#edit-page').disabled = true;
   showDraft();
+  if (byParagraph && !$('#paragraph-review').hidden) {
+    const target = $('#paragraph-review [data-status="correction"]') || $('#paragraph-review [data-status="pending"]');
+    if (target) $('#review-pane').scrollTop = target.offsetTop - $('#review-pane .edit-bar').offsetHeight;
+  }
   $('#compare-zoom').classList.remove('zoomed');
   $('#compare-zoom').parentElement.scrollTo(0, 0);
   const image = new Image();
   image.id = 'compare-image';
   image.alt = `Loading Gazette page ${page}…`;
-  const match = $('[data-choice="matches"]');
-  match.disabled = true;
   image.onload = () => {
-    if (image.isConnected) match.disabled = $('#edit-page').disabled = false;
+    if (image.isConnected) {
+      $('#edit-page').disabled = $('#paragraph-review').inert = false;
+      $('[data-choice="matches"]').disabled = checksFor(page).includes('correction');
+    }
     image.alt = `Gazette page ${page}`;
   };
   image.onerror = () => {
@@ -580,7 +647,9 @@ async function openComparison(flag) {
     if (opening !== version || !comparison.open) return;
     review = { ...data, reason: flag.reason };
     $('#compare-content').hidden = false;
-    showPage(pendingPages()[0] || review.issues[0]?.page || 1);
+    paragraphView = false;
+    const pending = pendingPages();
+    showPage(pending.find(page => checksFor(page).length) || pending.find(page => !marked(page)) || pending[0] || 1);
   } catch (issue) {
     if (opening !== version) return;
     $('#compare-status').textContent = 'This law is still flagged.';
@@ -593,22 +662,43 @@ $('#compare-prev').addEventListener('click', () => showPage(currentPage - 1));
 $('#compare-next').addEventListener('click', () => showPage(currentPage + 1));
 $('#compare-page').addEventListener('change', event => showPage(Number(event.target.value)));
 $('#compare-pending').addEventListener('click', () => showPage(nextPending()));
-$('#compare-decisions').addEventListener('click', async event => {
-  let decision = event.target.dataset.choice;
-  if (!decision) return;
-  if (decision === 'matches' && review.manual && !review.changes[currentPage]) decision = 'outside';
+$('#compare-marked').addEventListener('click', () => showPage(nextIn(pendingPages().filter(marked))));
+$('#paragraph-review').addEventListener('change', event => {
+  const { paragraph } = event.target.dataset;
+  if (paragraph) saveDecision(event.target.value, paragraph);
+});
+$('#compare-decisions').addEventListener('click', event => {
+  const decision = event.target.dataset.choice;
+  if (decision) saveDecision(decision);
+});
+async function saveDecision(decision, paragraph) {
   const { token } = review;
   const page = currentPage;
+  if (!paragraph && decision === 'matches') {
+    if (diagram(page)) decision = 'diagramChecked';
+    else if (review.manual && !review.changes[page]) decision = 'outside';
+  }
+  $('#compare-error').textContent = '';
   $('#compare-content').inert = true;
   try {
-    const result = await request('api/review/decide', { token, page, decision });
+    const result = await request('api/review/decide', { token, page, decision, paragraph });
     if (review.token !== token) return;
     review.decisions = result.decisions;
-    if (['matches', 'outside'].includes(decision) && nextPending()) showPage(nextPending());
-    else showDecision();
+    review.checks = result.checks;
+    if (confirmed(page) && nextPending()) showPage(nextPending());
+    else {
+      showDecision();
+      if (!paragraph && !$('#paragraph-review').hidden) showParagraphs();
+    }
   } catch (issue) { $('#compare-error').textContent = issue.message; }
-  finally { $('#compare-content').inert = false; }
-});
+  finally {
+    $('#compare-content').inert = false;
+    if (paragraph && review.token === token && page === currentPage) {
+      showParagraphs();
+      $(`[data-paragraph="${paragraph}"]`)?.focus({ preventScroll: true });
+    }
+  }
+}
 $('#compare-confirm').addEventListener('change', event => { $('#compare-import').disabled = !event.target.checked; });
 $('#compare-import').addEventListener('click', async () => {
   const { token, number, year } = review;

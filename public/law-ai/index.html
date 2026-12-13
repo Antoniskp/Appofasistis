@@ -160,6 +160,7 @@
         <select id="compare-page" aria-label="Gazette page"></select>
         <button class="button" type="button" id="compare-next">Next</button>
         <button class="button" type="button" id="compare-pending">Next unresolved</button>
+          <button class="button" type="button" id="compare-marked" hidden>Next marked</button>
         <button class="button" type="button" id="compare-changes" hidden>Review changes</button>
         <button class="button" type="button" id="compare-export" hidden>Download edits</button>
         <span id="compare-original"></span>
@@ -170,6 +171,7 @@
         <div id="review-pane">
           <div class="review-actions edit-bar">
             <strong id="draft-label">Draft text</strong>
+              <button type="button" class="button" id="toggle-paragraphs" aria-pressed="false" hidden>Paragraphs</button>
             <button type="button" class="button" id="edit-page">Edit text</button>
             <button type="button" class="button primary" id="save-edits" hidden>Save changes</button>
             <button type="button" class="button" id="cancel-edits" hidden>Cancel</button>
@@ -177,6 +179,7 @@
           </div>
           <details id="page-reference"><summary>Show raw PDF or OCR text</summary><pre lang="el"></pre></details>
           <div id="compare-text" lang="el"></div>
+            <div id="paragraph-review" hidden></div>
           <div id="page-editor" hidden>
             <p>Copy the printed text exactly. For a continuation, repeat the article number and leave its heading and title empty.</p>
             <div id="edit-parts"></div>
@@ -189,8 +192,9 @@
       </div>
       <div id="compare-decisions" class="review-actions">
         <button class="button primary" type="button" data-choice="matches">Page matches</button>
+          <button class="button" type="button" data-choice="diagram">Mark diagram</button>
         <button class="button" type="button" data-choice="correction">Needs correction</button>
-        <button class="button" type="button" data-choice="pending">Undo decision</button>
+          <button class="button" type="button" data-choice="pending">Undo page decision</button>
         <span id="compare-saved" role="status"></span>
       </div>
       <div id="compare-finish" hidden>

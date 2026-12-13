@@ -63,7 +63,7 @@ function makeDraft(extracted) {
   return draft;
 }
 
-function draftByPage(sections, pageCount, annex) {
+function draftByPage(sections, pageCount, annex, diagramPages = []) {
   const pages = Array.from({ length: pageCount }, () => []);
   for (const section of annex ? [...sections, annex] : sections) {
     const characters = Array.from(section.text);
@@ -78,7 +78,9 @@ function draftByPage(sections, pageCount, annex) {
     }
     for (const [index, { page, start, end }] of spans.entries()) {
       if (section === annex) {
-        if (!Number.isInteger(page) || !pages[page - 1] || (index && page !== spans[index - 1].page + 1)) {
+        let expected = index ? spans[index - 1].page + 1 : page;
+        while (expected < page && diagramPages.includes(expected)) expected++;
+        if (!Number.isInteger(page) || !pages[page - 1] || page !== expected) {
           throw new Error('Invalid annex page sequence.');
         }
         pages[page - 1].push(characters.slice(start, end).join(''));

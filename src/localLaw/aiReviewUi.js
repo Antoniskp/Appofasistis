@@ -325,7 +325,9 @@ async function chat(input) {
 function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store } = {}) {
   let importing = false;
   let continuing = false;
-  const human = createPageReview({ store });
+  // Avoid probing thousands of flag directories on every dashboard poll.
+  const savedReviews = new Map();
+  const human = createPageReview({ store, onSave: directory => savedReviews.set(directory, true) });
   const getBatch = key => batches(output).find(batch => batch.key === key);
   const flaggedLaws = () => auto.snapshot().flags.map(({ year, number }) => ({ year, numbers: [number] }));
   const hasLocalPdf = (year, number) => Boolean(fs.statSync(path.join(output, `laws-${year}`, `law-${number}-${year}.pdf`),
@@ -396,9 +398,11 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         const legacyBusy = catalog.some(batch => batch.active);
         const automation = auto && { ...auto.snapshot(), legacyBusy };
         if (automation) automation.flags = automation.flags.map(flag => {
-          if (flag.queued || !/^Page \d+ /.test(flag.reason)) return flag;
-          const draft = path.join(output, 'law-ai', flag.year, flag.number, `law-${flag.number}-${flag.year}.draft.json`);
-          return { ...flag, pageCount: readDraftDetails(draft)?.pageCount };
+          const directory = path.join(output, 'law-ai', flag.year, flag.number);
+          if (!savedReviews.has(directory)) savedReviews.set(directory, fs.existsSync(path.join(directory, 'human-review.json')));
+          const draft = path.join(directory, `law-${flag.number}-${flag.year}.draft.json`);
+          return { ...flag, humanReview: savedReviews.get(directory),
+            pageCount: !flag.queued && /^Page \d+ /.test(flag.reason) ? readDraftDetails(draft)?.pageCount : undefined };
         });
         const automaticKey = automation?.current?.batchKey || automation?.batchKey;
         const automaticBatch = catalog.find(batch => batch.key === automaticKey);
@@ -490,7 +494,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         json(res, 200, human.edit(await body(req) || {}));
       } else if (req.method === 'POST' && pathname === '/api/review/decide') {
         const input = await body(req);
-        json(res, 200, { decisions: human.decide(input || {}) });
+        json(res, 200, human.decide(input || {}));
       } else if (req.method === 'POST' && pathname === '/api/review/finish') {
         const input = await body(req);
         if (!auto || importing || continuing) throw error(409, 'Wait for the current import or search to finish.');

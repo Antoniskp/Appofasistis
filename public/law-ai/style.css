@@ -75,7 +75,7 @@ a { color: var(--forest); text-underline-offset: .22em; }
 #compare-zoom { display: block; padding: 0; border: 0; width: 100%; cursor: zoom-in; }
 #compare-zoom.zoomed { width: 220%; cursor: zoom-out; }
 #compare-image { width: 100%; display: block; }
-#review-pane { background: white; }
+#review-pane { position: relative; background: white; }
 .edit-bar { background: var(--pale); padding: 9px 14px; position: sticky; top: 0; z-index: 1; }
 .edit-bar strong { margin-right: auto; }
 .edit-bar .button, .file-links .button, .review-law { padding: 5px 11px; min-height: 34px; font-size: 14px; }
@@ -88,6 +88,15 @@ a { color: var(--forest); text-underline-offset: .22em; }
 #page-reference pre { max-height: 25vh; overflow: auto; padding-top: 10px; }
 #compare-text ins { color: #144c2b; background: #cef2d3; text-decoration: none; }
 #compare-text del { color: #842e20; background: #fce1db; }
+#toggle-paragraphs[aria-pressed="true"] { border-color: var(--forest); background: var(--forest); color: white; }
+#paragraph-review { padding: 0 15px 12px; }
+#paragraph-review section { border-bottom: 1px solid var(--line); padding-block: 12px; scroll-margin-top: 85px; }
+#paragraph-review .review-actions { color: var(--muted); font-size: 13px; font-weight: 650; }
+#paragraph-review select { margin-left: auto; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: white; }
+#paragraph-review [data-status="matches"] select { background: var(--pale); color: var(--forest); }
+#paragraph-review [data-status="correction"] select { background: #f5eedb; color: #735a27; }
+#paragraph-review p { color: var(--ink); margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 17px/1.55 Georgia, serif; }
+#compare-content > .review-actions .button, #compare-decisions .button { font-size: 14px; padding: 6px 11px; min-height: 36px; }
 #page-editor fieldset { border: 1px solid var(--line); padding: 12px; min-width: 0; margin: 0 0 12px; border-radius: 8px; }
 #page-editor label { display: block; font-size: 14px; color: var(--muted); margin: 6px 0; }
 #page-editor input, #page-editor textarea { width: 100%; padding: 8px; border: 1px solid #acbcaf; border-radius: 5px; background: white; color: var(--ink); }

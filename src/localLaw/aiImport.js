@@ -206,7 +206,7 @@ function assertCompleteSource(source, sourceProof) {
   }
 }
 
-function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly = false, inspect = false, confirmation, changes } = {}) {
+function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly = false, inspect = false, confirmation, changes, diagramPages } = {}) {
   const name = `law-${number}-${batch.year}`;
   const base = path.join(output, `laws-${batch.year}`, name);
   const directory = path.join(batch.directory, number);
@@ -216,9 +216,15 @@ function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, {
   const decisions = path.join(directory, 'human-review.json');
   if (!inspect && !confirmation && fs.existsSync(decisions)) {
     const saved = JSON.parse(fs.readFileSync(decisions, 'utf8'));
-    const blocked = Object.keys(saved.changes || {})[0] || Object.keys(saved.decisions).find(page => saved.decisions[page] === 'correction');
+    const correction = Object.keys(saved.changes || {})[0] || Object.keys(saved.decisions).find(page => saved.decisions[page] === 'correction');
+    // A saved human review must finish in the viewer, even if a later
+    // automatic pass reports no findings on the same PDF.
+    const reviewed = Object.keys(saved.decisions);
+    const blocked = correction || reviewed.find(page => ['diagram', 'pending'].includes(saved.decisions[page])) ||
+      Object.keys(saved.checks || {})[0] || reviewed[0];
     if (blocked && (saved.extraction === extractionHash || saved.pdfHash === sha256(fs.readFileSync(base + '.pdf')))) {
-      throw problem(`Page ${blocked} needs source review. Marked for correction by a reviewer.`, 422);
+      const reason = correction ? 'Marked for correction by a reviewer.' : 'Resume the saved human review.';
+      throw problem(`Page ${blocked} needs source review. ${reason}`, 422);
     }
   }
   const source = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
@@ -246,15 +252,15 @@ function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, {
   }
   if (changes && Object.keys(changes).length) {
     if (!confirmation) throw problem('Human edits require explicit page review.');
-    return reviewedGraph(applyEdits(source, changes), known, pdf);
+    return reviewedGraph(applyEdits(source, changes, diagramPages), known, pdf, diagramPages);
   }
   return sourceGraph(source, known, draft, completeOnly, ocr);
 }
 
-function reviewedGraph(source, known, pdf) {
+function reviewedGraph(source, known, pdf, diagramPages) {
   try {
     prepareContribution(makeDraft(source), pdf);
-    draftByPage(source.sections, source.page_count, source.annex);
+    draftByPage(source.sections, source.page_count, source.annex, diagramPages);
   } catch (issue) { throw problem(issue.message, 422); }
   if (sha256(pdf) !== source.sha256) throw problem('The original Gazette changed. Reopen this review.', 409);
   return sourceGraph(source, known, { coverage: 'articles' }, true, true);
@@ -298,7 +304,7 @@ function verifyPageReviews({ directory, pages, digest, pdfHash, extractionHash, 
   }
 }
 
-async function importReviewedBatch({ output, batch, store, numbers, sourceProof, signal, completeOnly = false, confirmation, changes, transcription }) {
+async function importReviewedBatch({ output, batch, store, numbers, sourceProof, signal, completeOnly = false, confirmation, changes, transcription, diagramPages = [] }) {
   const kinds = await store.sourceKinds(numbers.map(number => lawId(number, batch.year)), { completeOnly });
   const allowScanUpgrade = Boolean(sourceProof?.ocrPdfHash || completeOnly && sourceProof);
   const missing = numbers.filter(number => {
@@ -322,10 +328,11 @@ async function importReviewedBatch({ output, batch, store, numbers, sourceProof,
       if (!confirmation || !completeOnly || transcription.number !== number || transcription.year !== batch.year ||
           transcription.sha256 !== confirmation) throw problem('Invalid transcription identity.');
       const pdf = fs.readFileSync(path.join(output, 'laws-' + batch.year, `law-${number}-${batch.year}.pdf`));
-      return reviewedGraph(applyEdits(transcription, changes), known, pdf);
+      return reviewedGraph(applyEdits(transcription, changes, diagramPages), known, pdf, diagramPages);
     }
-    return prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly, confirmation, changes });
+    return prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly, confirmation, changes, diagramPages });
   });
+  if (confirmation && diagramPages.length) graphs[0].document.reviewed_diagram_pages = diagramPages;
   const id = 'ai-review-' + randomUUID();
   const before = await store.stats();
   signal?.throwIfAborted();

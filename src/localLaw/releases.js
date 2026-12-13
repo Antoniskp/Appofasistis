@@ -19,7 +19,7 @@ const publicFields = `canonical_id title title_official short_title title_is_edi
   text_coverage coverage_note consolidation_status publication_label publication_notes chronology_key category extraction_profile historical date_basis
   date_precision source_edition_note source_edition_year transcription_note primary_unit_type original_provision_count published_at_julian
   published_at_gregorian issued_at_julian issued_at_gregorian pdf_only_pages reviewed_table_pages recovered_font_pages visible_text_corrections
-  incorporated_code_article_count starter_topics`.split(/\s+/);
+  reviewed_diagram_pages incorporated_code_article_count starter_topics`.split(/\s+/);
 const legalId = /^[a-z][a-z0-9_]*:[\p{L}\p{N}_.:-]{1,250}$/u;
 
 function officialSource(value) {

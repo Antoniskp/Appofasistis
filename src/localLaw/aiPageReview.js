@@ -10,11 +10,13 @@ const { promisify, isDeepStrictEqual } = require('node:util');
 const { prepareGazette, reviewGazette, reviewPageText } = require('../../scripts/prepare-law-gazette');
 const { model, ollama } = require('../../scripts/review-laws-local');
 const { atomicWrite, sha256 } = require('./releases');
-const { validateParts } = require('./reviewEdits');
+const { validateParts, reviewParagraphs } = require('./reviewEdits');
 const { prepareReviewedLaw, importReviewedBatch } = require('./aiImport');
 
 const problem = (message, status = 409) => Object.assign(new Error(message), { status });
 const execute = promisify(execFile);
+const isDiagram = decision => ['diagram', 'diagramChecked'].includes(decision);
+const unresolved = checks => Object.values(checks || {}).some(value => value !== 'matches');
 
 async function renderPage(pdf, page) {
   const bundled = path.join(__dirname, '../../.runtime/law-ai/poppler/pdftoppm.exe');
@@ -36,7 +38,7 @@ async function manualReview(directory, year, number, readGazette) {
     title, pages, pdfHash: pdf_sha256, parts: pages.map(() => []), issues: [] } };
 }
 
-function createPageReview({ store, prepare = prepareGazette, render = renderPage, readGazette = reviewGazette }) {
+function createPageReview({ store, prepare = prepareGazette, render = renderPage, readGazette = reviewGazette, onSave }) {
   let active;
   let timer;
   let busy = false;
@@ -57,22 +59,28 @@ function createPageReview({ store, prepare = prepareGazette, render = renderPage
     return active;
   }
   function snapshot() {
-    const { token, number, batch, evidence, decisions, changes, transcription } = active;
+    const { token, number, batch, evidence, decisions, changes, transcription, checks, paragraphs } = active;
     return { token, number, year: batch.year, title: evidence.title, pages: evidence.pages,
-      issues: evidence.issues, decisions, changes, parts: evidence.parts, pdfHash: evidence.pdfHash,
+      issues: evidence.issues, decisions, checks, paragraphs, changes, parts: evidence.parts, pdfHash: evidence.pdfHash,
       manual: Boolean(transcription), canImport: !transcription || Boolean(transcription.title && transcription.published_at && transcription.fek_number) };
   }
-  function save(update, changes = active.changes) {
-    const decisions = { ...active.decisions, ...update };
+  function save(page, decision, pageChecks, changes = active.changes) {
+    const decisions = { ...active.decisions, [page]: decision };
+    const checks = { ...active.checks };
+    if (pageChecks && Object.keys(pageChecks).length) checks[page] = pageChecks;
+    else delete checks[page];
     if (active.stale) {
       atomicWrite(active.filename + '.' + sha256(active.stale) + '.bak', active.stale);
       active.stale = undefined;
     }
     atomicWrite(active.filename, JSON.stringify({ key: active.evidence.key, extraction: active.proof.hash,
       pdfHash: active.evidence.pdfHash, manual: Boolean(active.transcription),
-      updated: new Date().toISOString(), decisions, changes }, null, 2));
+      updated: new Date().toISOString(), decisions, checks, changes }, null, 2));
     active.decisions = decisions;
+    active.checks = checks;
     active.changes = changes;
+    onSave?.(path.dirname(active.filename));
+    return { decisions, checks };
   }
   function validatePage(review, page) {
     if (!Number.isInteger(page) || page < 1 || page > review.evidence.pages.length) throw problem('Invalid page.', 400);
@@ -91,7 +99,7 @@ function createPageReview({ store, prepare = prepareGazette, render = renderPage
           const saved = previous && JSON.parse(previous);
           const directory = path.join(output, 'laws-' + batch.year);
           let proof, evidence, transcription;
-          if (manual || (saved?.manual && Object.keys(saved.changes || {}).length)) {
+          if (manual || saved?.manual) {
             ({ proof, evidence, transcription } = await manualReview(directory, batch.year, number, readGazette));
           } else {
             proof = await prepare({ output, number, year: batch.year, verify: true,
@@ -108,9 +116,22 @@ function createPageReview({ store, prepare = prepareGazette, render = renderPage
           const sameDraft = saved && saved.extraction === proof.hash && saved.pdfHash === evidence.pdfHash &&
             Boolean(saved.manual) === Boolean(transcription);
           const changes = sameDraft ? saved.changes || {} : {};
+          const paragraphs = evidence.parts.map((parts, i) => reviewParagraphs(changes[i + 1] || parts));
+          const checks = saved?.key === evidence.key ? saved.checks || {} : {};
+          if (sameDraft && saved.key !== evidence.key) {
+            for (const [page, decision] of Object.entries(saved.decisions)) {
+              if (isDiagram(decision)) decisions[page] = 'diagram';
+              if (decision === 'correction') decisions[page] = decision;
+            }
+            for (const [page, prior] of Object.entries(saved.checks || {})) {
+              for (const [id, status] of Object.entries(prior)) {
+                if (status === 'correction') (checks[page] ??= {})[id] = status;
+              }
+            }
+          }
           const pdf = path.join(directory, `law-${number}-${batch.year}.pdf`);
           active = { token: randomUUID(), output, number, batch, proof, evidence, filename, decisions, pdf, rendered: new Set(),
-            transcription, changes, stale: saved && saved.key !== evidence.key ? previous : undefined };
+            transcription, changes, paragraphs, checks, stale: saved && saved.key !== evidence.key ? previous : undefined };
           touch();
           return snapshot();
         } catch (issue) {
@@ -146,36 +167,60 @@ function createPageReview({ store, prepare = prepareGazette, render = renderPage
       const changes = { ...current.changes };
       if (isDeepStrictEqual(original, validateParts(original, parts))) delete changes[page];
       else changes[page] = parts;
-      save({ [page]: 'pending' }, changes);
-      return { decisions: current.decisions, parts: changes[page] || null };
+      const paragraphs = reviewParagraphs(parts);
+      const checks = {};
+      for (const { id } of paragraphs) {
+        const prior = current.checks[page]?.[id];
+        if (prior) checks[id] = prior;
+      }
+      const saved = save(page, isDiagram(current.decisions[page]) ? 'diagram' : 'pending', checks, changes);
+      current.paragraphs[page - 1] = paragraphs;
+      return { ...saved, paragraphs, parts: changes[page] || null };
     },
-    decide({ token, page, decision }) {
+    decide({ token, page, paragraph, decision }) {
       if (busy) throw problem('Wait for the current review request.');
       const current = session(token);
       validatePage(current, page);
+      const prior = current.decisions[page];
+      const checks = { ...current.checks[page] };
+      if (['matches', 'outside', 'diagramChecked'].includes(decision) && !current.rendered.has(page)) {
+        throw problem('Open the original page before confirming it.', 400);
+      }
+      if (paragraph !== undefined) {
+        if (!current.paragraphs[page - 1].some(item => item.id === paragraph) ||
+            !['matches', 'correction', 'pending'].includes(decision)) throw problem('Invalid paragraph decision.', 400);
+        if (decision === 'pending') delete checks[paragraph];
+        else checks[paragraph] = decision;
+        return save(page, isDiagram(prior) ? 'diagram' : prior === 'correction' ? prior : 'pending', checks);
+      }
       const empty = current.transcription && !current.changes[page];
-      if (![empty ? 'outside' : 'matches', 'correction', 'pending'].includes(decision)) throw problem('Invalid review decision.', 400);
-      if (['matches', 'outside'].includes(decision) && !current.rendered.has(page)) throw problem('Open the original page before confirming it.', 400);
-      save({ [page]: decision });
-      return current.decisions;
+      const approval = isDiagram(prior) ? 'diagramChecked' : empty ? 'outside' : 'matches';
+      if (![approval, 'correction', 'diagram', 'pending'].includes(decision)) throw problem('Invalid review decision.', 400);
+      if (decision === approval && unresolved(checks)) throw problem('Resolve the marked paragraphs before confirming this page.', 400);
+      if (decision === approval) {
+        for (const { id } of current.paragraphs[page - 1]) checks[id] = 'matches';
+      }
+      return save(page, decision, checks);
     },
     async finish({ token, reviewed }) {
       if (busy) throw problem('Wait for the current review request.');
-      const { output, batch, number, proof, evidence, decisions, changes, transcription } = session(token);
+      const { output, batch, number, proof, evidence, decisions, changes, transcription, checks } = session(token);
       if (transcription && (!transcription.title || !transcription.published_at || !transcription.fek_number)) {
         throw problem('The printed Gazette identity is unverified. Only a local draft can be saved.', 422);
       }
-      if (reviewed !== true || Object.values(decisions).includes('correction') ||
-          Object.keys(changes).some(page => decisions[page] !== 'matches') ||
-          (transcription && evidence.pages.some((_, i) => decisions[i + 1] !== (changes[i + 1] ? 'matches' : 'outside'))) ||
-          evidence.issues.some(issue => decisions[issue.page] !== 'matches')) {
-        throw problem('Check each flagged page and confirm that the draft is complete before importing.', 400);
+      const diagramPages = [];
+      for (let page = 1; page <= evidence.pages.length; page++) {
+        const expected = transcription && !changes[page] ? 'outside' : 'matches';
+        if (decisions[page] === 'diagramChecked') diagramPages.push(page);
+        if (reviewed !== true || unresolved(checks[page]) || ![expected, 'diagramChecked'].includes(decisions[page])) {
+          throw problem('Check each flagged page and confirm every remaining page before importing.', 400);
+        }
       }
       busy = true;
       clearTimeout(timer);
       try {
         const verified = await importReviewedBatch({ output, batch, store, numbers: [number],
-          completeOnly: true, sourceProof: proof, confirmation: transcription ? evidence.pdfHash : evidence.key, changes, transcription });
+          completeOnly: true, sourceProof: proof, confirmation: transcription ? evidence.pdfHash : evidence.key, changes, transcription, diagramPages });
         if (!verified.length) throw problem('LawDB already has a source for this law. Check the library.');
         await close();
         return verified;

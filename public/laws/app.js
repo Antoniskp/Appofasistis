@@ -471,6 +471,14 @@ async function openDocument(id, replace = false, target = {}) {
 state.loadingDoc = 0;
 
 function sourcePublicationNote(doc) {
+  const diagrams = doc.reviewed_diagram_pages;
+  const note = publicationNote(doc);
+  if (!Array.isArray(diagrams) || !diagrams.length) return note;
+  return note + '<div class="source-note">Διαγράμματα στο πρωτότυπο PDF · ' +
+    diagrams.map(page => sourceLink(doc.source_url + '#page=' + page, 'σελ. ' + page + ' ↗')).join(' · ') + '</div>';
+}
+
+function publicationNote(doc) {
   if (doc.historical) return '<div class="source-note publication-note"><strong>Ιστορικό τεκμήριο · ' + esc(doc.publication_label) + '</strong><br>' + esc(doc.transcription_note) + (doc.source_edition_note ? '<br>' + esc(doc.source_edition_note) : '') + ' ' + sourceLink(doc.source_url, 'Πρωτότυπο PDF ↗') + '</div>';
   if (doc.type === 'fek' && doc.text_kind === 'archival_scan') return '<div class="source-note publication-note"><strong>Δημοσίευση · ' + esc(doc.publication_label) + '</strong><br>' + sourceLink(doc.source_url, 'Εθνικό Τυπογραφείο ↗') + '</div>';
   const aiAssisted = doc.text_provenance === 'ai_assisted_official_gazette_transcription';

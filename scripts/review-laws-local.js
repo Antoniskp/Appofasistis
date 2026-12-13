@@ -53,6 +53,8 @@ function makeDraft(extracted) {
         text: titleInBody(section) ? text.slice(title.length + 1) : text, source_pages };
     }) };
   if (extracted.coverage_note) draft.coverage_note = extracted.coverage_note;
+  if (extracted.annex) draft.annex = extracted.annex;
+  if (extracted.ocr_review_pages?.length) draft.ocr_review_pages = extracted.ocr_review_pages;
   if (extracted.pdf_only_pages?.length) {
     const listedPages = extracted.format_pdf_page_ranges ? pageList(extracted.pdf_only_pages) : extracted.pdf_only_pages.join(', ');
     draft.coverage_note = [draft.coverage_note, `Υλικό μόνο στο πρωτότυπο PDF (σελίδες PDF ${listedPages}).`]
@@ -61,9 +63,9 @@ function makeDraft(extracted) {
   return draft;
 }
 
-function draftByPage(sections, pageCount) {
+function draftByPage(sections, pageCount, annex) {
   const pages = Array.from({ length: pageCount }, () => []);
-  for (const section of sections) {
+  for (const section of annex ? [...sections, annex] : sections) {
     const characters = Array.from(section.text);
     const spans = section.page_spans ?? (section.source_pages.length === 1
       ? [{ page: section.source_pages[0], start: 0, end: characters.length }] : []);
@@ -75,6 +77,13 @@ function draftByPage(sections, pageCount) {
       throw new Error(`Article ${section.number} needs valid page_spans before page-by-page review.`);
     }
     for (const [index, { page, start, end }] of spans.entries()) {
+      if (section === annex) {
+        if (!Number.isInteger(page) || !pages[page - 1] || (index && page !== spans[index - 1].page + 1)) {
+          throw new Error('Invalid annex page sequence.');
+        }
+        pages[page - 1].push(characters.slice(start, end).join(''));
+        continue;
+      }
       const heading = index === 0 ? [section.original_label ?? section.label, titleInBody(section) ? null : section.title].filter(Boolean).join('\n')
         : `[Continuation of article ${section.number}]`;
       pages[page - 1].push(`${heading}\n${characters.slice(start, end).join('')}`);
@@ -112,7 +121,7 @@ function stageLaw(year, number, input, output) {
   if (Number(/^Pages:\s+(\d+)/m.exec(pdfInfo)?.[1]) !== draft.page_count) {
     throw new Error('The actual PDF page count differs from the extraction.');
   }
-  const pages = draftByPage(extracted.sections, draft.page_count);
+  const pages = draftByPage(extracted.sections, draft.page_count, extracted.annex);
   const directory = path.join(output, 'law-ai', year, number);
   const draftPath = path.join(directory, `${name}.draft.json`);
   const content = JSON.stringify(draft, null, 2) + '\n';

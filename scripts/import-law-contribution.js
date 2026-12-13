@@ -102,6 +102,7 @@ async function main() {
   if (positionals.length !== 2) throw new Error('Usage: npm run laws:contribution -- <contribution.json> <official.pdf> [--apply]');
   const [jsonPath, pdfPath] = positionals;
   const input = JSON.parse(fs.readFileSync(jsonPath, 'utf8').replace(/^\uFEFF/, ''));
+  if (input.annex || input.ocr_review_pages) throw new Error('Review this draft in Local AI so its annex and OCR checks are preserved.');
   const pdf = fs.readFileSync(pdfPath);
   const { graph, filename, summary } = prepareContribution(input, pdf);
   if (!values.apply) {

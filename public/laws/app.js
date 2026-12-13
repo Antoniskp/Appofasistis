@@ -122,9 +122,20 @@ function renderCollectionProgress(stats) {
 
 async function refreshStatus() {
   const result = await api('status');
+  if (result.readerTools && !state.toolsLoading && isLocal) {
+    state.toolsLoading = true;
+    const script = document.createElement('script');
+    script.src = '/laws/study.js';
+    script.onerror = () => { state.toolsLoading = false; notice('Τα εργαλεία ανάγνωσης δεν φορτώθηκαν.', true); };
+    document.head.append(script);
+  }
+  if (isLocal && !result.readerTools && !state.restartNotice) {
+    state.restartNotice = true;
+    notice('Για την αναβαθμισμένη αναζήτηση και τις επισημάνσεις, επανεκκίνησε την εφαρμογή αφού ολοκληρωθούν οι εργασίες εισαγωγής.');
+  }
   const gazetteSignature = JSON.stringify([result.stats.lastUpdated, result.stats.downloadedPdfs, result.stats.documents]);
-  if (state.gazetteSignature !== gazetteSignature || !$('#gazettes-view').hidden) {
-    await loadGazettes();
+  if ((!$('#sources-view').hidden || !$('#gazettes-view').hidden) && state.gazetteSignature !== gazetteSignature) {
+    void loadGazettes().catch(() => { state.gazetteSignature = null; });
     state.gazetteSignature = gazetteSignature;
   }
   renderCollectionProgress(result.stats);
@@ -171,13 +182,19 @@ async function loadList() {
   const result = await api('documents?q=' + encodeURIComponent(state.q) + '&page=' + state.page + '&category=' + encodeURIComponent(state.category) + '&sort=' + encodeURIComponent(state.sort) + '&type=' + encodeURIComponent(state.type));
   if (version !== state.loading) return;
   state.items = result.items;
+  state.target = result.target;
+  $('#filter-title').textContent = ['Φίλτρα και ταξινόμηση', state.category, state.type && 'Νόμοι', state.sort === 'oldest' && 'Παλαιότερα πρώτα'].filter(Boolean).join(' · ');
+  if (!state.selected && !location.hash.startsWith('#law=')) $('.list-panel').scrollTop = 0;
   $('#search-context').textContent = state.q || state.category ? 'Αποτελέσματα' + (state.category ? ' στην ενότητα «' + state.category + '»' : '') + (state.q ? ' για «' + state.q + '»' : '') + '. Η αναζήτηση περιλαμβάνει το κείμενο και τις σημειώσεις.' : 'Αναζήτηση στους τίτλους, στο αποθηκευμένο κείμενο και στις σημειώσεις. Δοκίμασε «κλοπή» ή «4727/2020».';
   $('#result-count').textContent = number(result.total) + (state.type === 'law' ? (result.total === 1 ? ' νόμος' : ' νόμοι') : (result.total === 1 ? ' έγγραφο' : ' έγγραφα'));
   $('#library-list-title').textContent = state.type === 'law' ? 'Οι νόμοι σου' : 'Τα έγγραφά σου';
   $('#document-list').innerHTML = result.items.length ? result.items.map(doc => {
     const guide = state.guides[doc.canonical_id];
-    return '<button class="doc-card' + (state.selected?.document.canonical_id === doc.canonical_id ? ' selected' : '') + '" data-doc="' + esc(doc.canonical_id) + '"><span class="citation">' + esc(citation(doc)) + (guide ? ' · ' + esc(guide.category) : '') + '</span><h3>' + esc(guide?.short_title || doc.title) + '</h3><span class="document-kind ' + (doc.text_kind === 'parliament_metadata' ? 'metadata-kind' : '') + '">' + (doc.text_kind === 'archival_scan' ? 'Πρωτότυπο PDF · χωρίς μεταγραφή' : doc.text_coverage === 'excerpt' ? 'Απόσπασμα · πλήρες PDF διαθέσιμο' : doc.text_kind === 'parliament_metadata' ? 'Στοιχεία νόμου · χωρίς πλήρες κείμενο' : 'Κείμενο πηγής διαθέσιμο') + '</span><span class="meta">' + esc(doc.historical ? doc.publication_label : doc.source === 'national_printing_office' ? 'ΦΕΚ · δημοσίευση ' + doc.publication_label : doc.ministry || 'Νομοθετικό έγγραφο') + '</span></button>';
+    const exact = result.target?.id === doc.canonical_id;
+    const heading = result.target ? (exact ? '<strong class="exact">Ακριβής αντιστοιχία</strong>' : '<span class="mention">Αναφορά στον νόμο</span>') : '';
+    return '<button class="doc-card' + (state.selected?.document.canonical_id === doc.canonical_id ? ' selected' : '') + '" data-doc="' + esc(doc.canonical_id) + '"' + (exact ? targetAttributes(result.target) : '') + '>' + heading + '<span class="citation">' + esc(citation(doc)) + (guide ? ' · ' + esc(guide.category) : '') + '</span><h3>' + esc(guide?.short_title || doc.title) + '</h3><span class="document-kind ' + (doc.text_kind === 'parliament_metadata' ? 'metadata-kind' : '') + '">' + (doc.text_kind === 'archival_scan' ? 'Πρωτότυπο PDF · χωρίς μεταγραφή' : doc.text_coverage === 'excerpt' ? 'Απόσπασμα · πλήρες PDF διαθέσιμο' : doc.text_kind === 'parliament_metadata' ? 'Στοιχεία νόμου · χωρίς πλήρες κείμενο' : 'Κείμενο πηγής διαθέσιμο') + '</span><span class="meta">' + esc(doc.historical ? doc.publication_label : doc.source === 'national_printing_office' ? 'ΦΕΚ · δημοσίευση ' + doc.publication_label : doc.ministry || 'Νομοθετικό έγγραφο') + '</span></button>';
   }).join('') : '<div class="empty-list"><h3>' + (state.q || state.category ? 'Δεν βρέθηκαν έγγραφα.' : 'Η βιβλιοθήκη σου ξεκινά εδώ.') + '</h3><p>' + (state.q || state.category ? 'Δοκίμασε άλλη λέξη ή εμφάνισε όλα τα θέματα.' : 'Εισήγαγε τα πρώτα έγγραφα από τη Βουλή ή πρόσθεσε κείμενο από μια πηγή.') + '</p>' + (state.q || state.category ? '<button class="button secondary" data-reset-search>Όλα τα έγγραφα</button>' : '<button class="button secondary" data-open-import>Πρώτη εισαγωγή ↧</button>') + '</div>';
+  showPassages(result, version);
   $('#pagination').innerHTML = result.total > 30 ? '<button class="button secondary small" data-page="' + (state.page - 1) + '" ' + (state.page <= 1 ? 'disabled' : '') + '>←</button><span class="muted">' + state.page + ' / ' + Math.ceil(result.total / 30) + '</span><button class="button secondary small" data-page="' + (state.page + 1) + '" ' + (state.page * 30 >= result.total ? 'disabled' : '') + '>→</button>' : '';
 }
 
@@ -189,8 +206,16 @@ function switchView(view, updateUrl = true) {
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  $('#stats').hidden = view !== 'library';
-  $('#open-import').hidden = view === 'justice';
+  document.body.dataset.view = view;
+  if (view !== 'library') document.body.classList.remove('reading-mode');
+  $('#stats').hidden = true;
+  if (view === 'gazettes' && !state.gazettes) void loadGazettes().catch(error => notice(error.message, true));
+  if (view === 'sources') {
+    window.study?.shelf();
+    if (state.toolsLoading) window.dispatchEvent(new Event('collection-change'));
+  }
+  if (view === 'jobs' || view === 'gazettes') window.dispatchEvent(new Event('collection-change'));
+  $('#open-import').hidden = !['jobs','settings','library'].includes(view);
   $('#page-title').textContent = { sources: 'Η νομοθεσία, βήμα βήμα.', library: 'Βιβλιοθήκη νομοθεσίας', justice: 'Η δικαιοσύνη, με απλά λόγια.', jobs: 'Ιστορικό εισαγωγών', settings: 'Τα δεδομένα στον υπολογιστή σου' }[view];
   $('#page-description').textContent = { sources: 'Μάθε πώς διαβάζεται ένας νόμος και βρες το κείμενο που σε ενδιαφέρει.', library: 'Νόμοι ανά θέμα, σύντομες εξηγήσεις και πρόσβαση στα πρωτότυπα κείμενα.', justice: 'Πώς λειτουργεί το σύστημα, τι μπορείς να κάνεις και πού θα βρεις βοήθεια.', jobs: 'Δες ποια έγγραφα προστέθηκαν και ποιες εισαγωγές χρειάζονται έλεγχο.', settings: 'Δες πού αποθηκεύονται τα δεδομένα σου και κράτησε αντίγραφο.' }[view];
   if (view === 'gazettes') {
@@ -354,6 +379,7 @@ function renderUnavailableReference(id, target) {
   const detail = [target.article && 'Άρθρο ' + target.article,
     (target.provision || target.paragraph) && 'παρ. ' + (target.provision || target.paragraph)].filter(Boolean).join(' · ');
   state.selected = null;
+  $('#library-layout').classList.add('has-reader');
   switchView('library', false);
   const reader = $('#reader');
   reader.innerHTML = '<div class="doc-heading"><p class="eyebrow">Παραπομπή στη βιβλιοθήκη</p><h2 tabindex="-1">' +
@@ -367,6 +393,8 @@ function renderUnavailableReference(id, target) {
 async function openDocument(id, replace = false, target = {}) {
   if (!id) return;
   if (!replace && !allowNavigation()) return;
+  if (!replace && (target.push || !target.hash)) rememberPosition();
+  if ($('#library-view').hidden && !state.items.length) void loadList().catch(error => notice(error.message, true));
   const version = ++state.loadingDoc;
   let result;
   try { result = await api('document?id=' + encodeURIComponent(id)); }
@@ -380,10 +408,13 @@ async function openDocument(id, replace = false, target = {}) {
   }
   if (version !== state.loadingDoc) return;
   if (!replace) notice('');
+  $('#library-layout').classList.add('has-reader');
+  result.annotation.marks ||= [];
   state.selected = result;
   state.dirty = false;
   const requested = target.article || target.provision || target.unit || target.paragraph;
   if (!replace) {
+    state.articleLimit = 12;
     state.tab = 'overview';
     state.readerMessage = '';
     state.readerQuery = target.query || '';
@@ -422,11 +453,18 @@ async function openDocument(id, replace = false, target = {}) {
     const quotedId = 'quoted-' + quoteUnit?.id + '-' + target.quote + '-' + target.quoteParagraph;
     state.focusQuote = quotedId;
   }
-  if (target.push) history.pushState(null, '', target.hash);
-  else if (!target.hash) updateReaderUrl();
+  if (target.push) history.pushState({ search: searchState() }, '', target.hash);
+  if (target.hash) rememberReading(target.hash);
+  else updateReaderUrl(!replace);
   switchView('library', false);
   renderReader();
-  if (requested) { $('#reader').scrollIntoView({ block: 'start' }); scrollToParagraph(); }
+  if (!replace) {
+    if (target.hash && !target.push && history.state?.position != null) restorePosition();
+    else {
+      $('#reader').scrollIntoView({ block: 'start' });
+      if (requested) scrollToParagraph();
+    }
+  }
   document.querySelectorAll('[data-doc]').forEach(button => button.classList.toggle('selected', button.dataset.doc === id));
 }
 
@@ -542,11 +580,13 @@ function setLibrarySearch(q, category, sort, type) {
 
 async function findLaws(q = '', category = '', sort = 'recent', type = '') {
   if (!allowNavigation()) return;
+  clearReader();
   setLibrarySearch(q, category, sort, type);
   switchView('library');
   window.scrollTo({ top: 0, behavior: 'instant' });
-  $('#search').focus();
+  $('#search').focus({ preventScroll: true });
   await loadList();
+  if (state.target?.article && state.items[0]?.canonical_id === state.target.id) await openDocument(state.target.id, false, state.target);
 }
 
 function renderGuide(doc) {
@@ -555,7 +595,7 @@ function renderGuide(doc) {
   return '<section class="reading-guide"><p class="eyebrow">ΟΔΗΓΟΣ ΑΝΑΓΝΩΣΗΣ · ' + esc(guide.category) + '</p><h3>Με απλά λόγια</h3><p>' + esc(guide.summary) + '</p>' + (guide.context ? '<p class="guide-context">' + esc(guide.context) + '</p>' : '') + '<small>Βοήθημα προσανατολισμού στην αρχική δημοσίευση. Το ακριβές περιεχόμενο βρίσκεται στο κείμενο και στο πρωτότυπο τεκμήριο.</small></section>';
 }
 
-function updateReaderUrl() {
+function updateReaderUrl(push = false) {
   const params = new URLSearchParams({ law: state.selected.document.canonical_id });
   if (state.tab === 'text' && state.focusArticle) {
     const primary = state.selected.units.find(unit => !unit.parent_id && primaryNumber(unit) === state.focusArticle);
@@ -563,7 +603,10 @@ function updateReaderUrl() {
     if (state.focusParagraph) params.set('paragraph', state.focusParagraph);
     if (state.focusQuote) { const match = state.focusQuote.match(/-([^-]+)-([^-]+)$/); if (match) { params.set('quote', match[1]); params.set('quoteParagraph', match[2]); } }
   }
-  history.replaceState(null, '', '#' + params.toString());
+  const hash = '#' + params;
+  if (push && hash !== location.hash) history.pushState({ search: searchState() }, '', hash);
+  else history.replaceState({ search: searchState() }, '', hash);
+  rememberReading(hash);
 }
 
 function scrollToParagraph() {
@@ -670,7 +713,9 @@ async function saveFeedback(resource, method, fields, success) {
 
 function renderArticleText(data) {
   const provisions = data.units.filter(unit => !unit.parent_id);
-  const selected = provisions.filter(unit => !state.focusArticle || primaryNumber(unit) === state.focusArticle);
+  const selected = state.focusArticle ? provisions.filter(unit => primaryNumber(unit) === state.focusArticle) :
+    provisions.slice(0, state.articleLimit);
+  const remaining = state.focusArticle ? 0 : provisions.length - selected.length;
   const currentIndex = provisions.findIndex(unit => primaryNumber(unit) === state.focusArticle);
   const current = provisions[currentIndex];
   const primaryParagraphs = data.document.primary_unit_type === 'paragraph';
@@ -706,7 +751,8 @@ function renderArticleText(data) {
       pageLink = sourceLink(pdf.href, pageLabel + ' ↗');
     }
     return '<section class="legal-article" id="unit-' + esc(unit.id) + '">' + (unit.unit_type !== 'body' ? '<h3 class="article-title">' + esc(unit.label) + (unit.title ? ' — ' + (unit.text.startsWith(unit.title) ? LawCitationText.renderCitationText(unit.title, ranges) : esc(unit.title)) : '') + '</h3>' : '') + (unit.source_page ? '<p class="source-page">' + pageLink + '</p>' : '') + (unit.unit_type !== 'body' ? feedbackLink(data, unit) : '') + body + '</section>';
-  }).join('');
+  }).join('') + (remaining ? '<button class="button secondary" data-more-articles>Περισσότερες ενότητες (' +
+    Math.min(12, remaining) + ' από ' + remaining + ' ακόμη)</button>' : '');
 }
 
 function provisionCountLabel(doc, units) {
@@ -804,7 +850,7 @@ function renderReader() {
         ? '<h3>Το πρωτότυπο, όπως διασώζεται</h3><p>Διάβασε το κείμενο στις σελίδες του πρωτοτύπου.</p>'
         : '<h3>Το πρωτότυπο ΦΕΚ</h3>';
       body.innerHTML = sourcePublicationNote(doc) + '<div class="archive-reader">' + archiveIntro + data.attachments.filter(a => a.local_file).map(a => '<a class="button primary" href="/api/laws/files/' + esc(a.id) + '" target="_blank" rel="noopener">Άνοιξε το αποθηκευμένο PDF ↗</a>').join('') + '<p>' + sourceLink(doc.source_url, 'Άνοιγμα στην επίσημη πηγή ↗') + '</p></div>';
-    } else body.innerHTML = sourcePublicationNote(doc) + renderArticleText(data) + (data.sourceText ? '<details><summary>' + (doc.text_coverage === 'excerpt' ? 'Αποθηκευμένο απόσπασμα' : doc.text_coverage === 'complete_greek_transcription' ? 'Μεταγραφή ελληνικού κειμένου' : doc.incorporated_code_article_count ? 'Αποθηκευμένο κείμενο κυρωτικού νόμου' : 'Πλήρες αποθηκευμένο κείμενο πηγής') + '</summary><p class="text-unit">' + esc(data.sourceText) + '</p></details><br>' : '') + (doc.historical ? '' : '<button class="button secondary" data-add-text>Προσθήκη / ενημέρωση κειμένου</button>');
+    } else body.innerHTML = sourcePublicationNote(doc) + renderArticleText(data) + (data.sourceText ? '<details><summary>' + (doc.text_coverage === 'excerpt' ? 'Αποθηκευμένο απόσπασμα' : doc.text_coverage === 'complete_greek_transcription' ? 'Μεταγραφή ελληνικού κειμένου' : doc.incorporated_code_article_count ? 'Αποθηκευμένο κείμενο κυρωτικού νόμου' : 'Πλήρες αποθηκευμένο κείμενο πηγής') + '</summary><p class="text-unit" id="source-transcript"></p></details><br>' : '') + (doc.historical ? '' : '<button class="button secondary" data-add-text>Προσθήκη / ενημέρωση κειμένου</button>');
   } else if (state.tab === 'links') {
     const relations = { mentions: 'Αναφορά', amends: 'Πιθανή τροποποίηση', repeals: 'Πιθανή κατάργηση', replaces: 'Πιθανή αντικατάσταση', applies: 'Πιθανή εφαρμογή' };
     body.innerHTML = '<p class="muted">Οι παραπομπές εντοπίζονται αυτόματα. Ο χαρακτηρισμός της σχέσης χρειάζεται έλεγχο στο κείμενο πηγής.</p><h3>Παραπέμπει σε</h3>' + (data.references.length ? data.references.map(ref => renderReferenceRow(ref, relations[ref.relation_type])).join('') : '<p class="muted">Δεν έχουν εντοπιστεί παραπομπές στο αποθηκευμένο κείμενο.</p>') + '<h3>Δίκτυο συνδέσεων</h3><div id="graph-connections"><p class="muted">Αναζήτηση συνδεδεμένων νόμων…</p></div><h3>Αναφέρεται από</h3>' + (data.incoming.length ? data.incoming.map(item => '<div class="reference-row"><button class="text-link" data-doc="' + esc(item.id) + '">' + esc(item.title) + '</button></div>').join('') : '<p class="muted">Δεν υπάρχουν ακόμη εισερχόμενες παραπομπές στη βιβλιοθήκη σου.</p>');
@@ -813,6 +859,11 @@ function renderReader() {
     $('#notes-form').addEventListener('input', () => { state.dirty = true; });
     $('#notes-form').addEventListener('submit', saveNotes);
   }
+  const transcript = $('#source-transcript');
+  if (transcript) transcript.closest('details').addEventListener('toggle', () => {
+    if (!transcript.textContent) transcript.textContent = data.sourceText;
+  });
+  window.study?.attach();
   if (state.readerMessage) body.insertAdjacentHTML('afterbegin', '<p class="source-note" role="status">' + esc(state.readerMessage) + '</p>');
 }
 
@@ -909,6 +960,8 @@ document.addEventListener('click', async event => {
   }
   const citationLink = event.target.closest('a[data-inline-doc]');
   if (citationLink) {
+    if (citationLink.closest('#study-dialog')) return;
+    if (window.study?.previewCitation(event, citationLink)) return;
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     try { await openReaderRoute(citationLink.hash, citationLink.dataset.inlineUnit, true); }
@@ -926,6 +979,13 @@ document.addEventListener('click', async event => {
   }
   const button = event.target.closest('button');
   if (!button) return;
+  if (button.hasAttribute('data-more-articles')) {
+    const position = window.scrollY;
+    state.articleLimit += 12;
+    renderReader();
+    window.scrollTo(0, position);
+    return;
+  }
   if (button.hasAttribute('data-reference-back')) { history.back(); return; }
   try {
     if (button.dataset.topicGuide) {
@@ -966,6 +1026,8 @@ document.addEventListener('click', async event => {
     if (button.hasAttribute('data-home-query')) await findLaws(button.dataset.homeQuery);
     if (button.hasAttribute('data-home-category')) await findLaws('', button.dataset.homeCategory, button.dataset.homeCategory === 'Ιστορικές αφετηρίες' ? 'oldest' : 'recent');
     if (button.hasAttribute('data-category')) {
+      if (!allowNavigation()) return;
+      if (state.selected) { clearReader(); switchView('library'); }
       clearTimeout(searchTimer);
       state.category = button.dataset.category;
       state.page = 1;
@@ -989,7 +1051,7 @@ document.addEventListener('click', async event => {
       await saveFeedback('vote', 'PUT', { choice }, choice ? 'Η ψήφος σου αποθηκεύτηκε.' : 'Η ψήφος σου αποσύρθηκε.');
     }
     if (button.hasAttribute('data-open-import')) $('#import-dialog').showModal();
-    if (button.dataset.doc) await openDocument(button.dataset.doc, false, { article: button.dataset.targetArticle, paragraph: button.dataset.targetParagraph, unit: button.dataset.targetUnit, query: button.closest('#document-list') ? state.q : '' });
+    if (button.dataset.doc) await openDocument(button.dataset.doc, false, { article: button.dataset.targetArticle, paragraph: button.dataset.targetParagraph, unit: button.dataset.targetUnit, query: button.closest('#document-list') && button.dataset.doc !== state.target?.id ? state.target ? state.target.number + '/' + state.target.year : state.q : '' });
     if (button.dataset.readerHit && allowNavigation()) {
       state.readerMessage = '';
       const units = state.selected.units;
@@ -1009,7 +1071,12 @@ document.addEventListener('click', async event => {
       }
       return;
     }
-    if (button.dataset.page) { state.page = Number(button.dataset.page); await loadList(); }
+    if (button.dataset.page) {
+      state.page = Number(button.dataset.page);
+      await loadList();
+      $('.list-panel').scrollTop = 0;
+      if (!state.selected) $('.list-panel').scrollIntoView({ block: 'start' });
+    }
     if (button.dataset.article && state.selected && allowNavigation()) {
       state.readerMessage = '';
       state.focusArticle = button.dataset.article;
@@ -1018,7 +1085,7 @@ document.addEventListener('click', async event => {
       state.tab = 'text';
       updateReaderUrl();
       renderReader();
-      $('#reader').scrollIntoView({block:'start'});
+      ($('#doc-body .legal-article') || $('#reader')).scrollIntoView({block:'start'});
       scrollToParagraph();
     }
     if (button.dataset.tab && allowNavigation()) {
@@ -1033,6 +1100,7 @@ document.addEventListener('click', async event => {
       }
     }
     if (button.hasAttribute('data-add-text')) textDialog(true);
+    if (button.hasAttribute('data-new-text')) textDialog();
   } catch (error) { notice(error.message, true); button.disabled = false; }
 });
 
@@ -1051,8 +1119,9 @@ $('#import-form').addEventListener('submit', async event => {
   try {
     await api('import', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) });
     $('#import-dialog').close();
+    state.importing = true;
+    window.dispatchEvent(new Event('collection-change'));
     notice('Η εισαγωγή ξεκίνησε. Μπορείς να συνεχίσεις την περιήγηση.');
-    await Promise.all([refreshStatus(), loadJobs()]);
   } catch (error) { $('#import-error').textContent = error.message; }
   finally { button.disabled = false; }
 });
@@ -1165,6 +1234,11 @@ document.addEventListener('change', event => {
     if (event.target.id === 'gazette-year') renderGazetteSeries();
     renderGazettes();
   }
+  if (['library-sort','library-document-type'].includes(event.target.id) && state.selected) {
+    if (!allowNavigation()) { event.target.value = event.target.id === 'library-sort' ? state.sort : state.type; return; }
+    clearReader();
+    switchView('library');
+  }
   if (event.target.id === 'library-document-type') {
     clearTimeout(searchTimer);
     state.type = event.target.value;
@@ -1174,10 +1248,11 @@ document.addEventListener('change', event => {
   }
   if (event.target.id === 'library-sort') { clearTimeout(searchTimer); state.sort = event.target.value; state.page = 1; loadList().catch(error => notice(error.message, true)); }
   if (event.target.id === 'article-jump' || event.target.id === 'paragraph-jump') {
-    if (event.target.id === 'article-jump') { state.focusArticle = event.target.value || null; state.focusParagraph = null; state.focusQuote = null; }
+    if (event.target.id === 'article-jump') { state.articleLimit = 12; state.focusArticle = event.target.value || null; state.focusParagraph = null; state.focusQuote = null; }
     else state.focusParagraph = event.target.value || null;
     updateReaderUrl();
     renderReader();
+    $('#doc-body .legal-article')?.scrollIntoView({ block: 'start' });
     scrollToParagraph();
   }
 });
@@ -1194,6 +1269,11 @@ $('#home-search-form').addEventListener('submit', event => {
   findLaws($('#home-search').value).catch(error => notice(error.message, true));
 });
 $('#search').addEventListener('input', event => {
+  if (state.selected) {
+    if (!allowNavigation()) { event.target.value = state.q; return; }
+    clearReader();
+    history.pushState(null, '', '#library');
+  }
   state.q = event.target.value;
   state.page = 1;
   clearTimeout(searchTimer);
@@ -1208,27 +1288,41 @@ window.addEventListener('keydown', event => {
     tabs[next].click();
     document.querySelector('[role="tab"][aria-selected="true"]')?.focus();
   }
-  if (event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) && !document.querySelector('dialog[open]')) { event.preventDefault(); switchView('library'); $('#search').focus(); }
+  if (event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    if (!allowNavigation()) return;
+    if ($('#library-view').hidden || state.selected) void findLaws().catch(error => notice(error.message, true));
+    else $('#search').focus();
+  }
 });
 window.addEventListener('beforeunload', event => { if (state.dirty) { event.preventDefault(); event.returnValue = ''; } });
 async function renderRoute(loadLibrary = true) {
   const route = location.hash;
   if (route.startsWith('#law=')) {
     switchView('library', false);
+    if (history.state?.search) applySearch(history.state.search);
     await openReaderRoute(route);
+    if (loadLibrary) { await loadList(); restorePosition(); }
     return;
   }
   ++state.loadingDoc;
   if (['#library', '#laws', '#history'].includes(route)) {
     const historical = route === '#history';
-    setLibrarySearch('', historical ? 'Ιστορικές αφετηρίες' : '', historical ? 'oldest' : 'recent', route === '#laws' ? 'law' : '');
+    clearReader();
+    const saved = history.state?.search;
+    if (saved) applySearch(saved);
+    else setLibrarySearch('', historical ? 'Ιστορικές αφετηρίες' : '', historical ? 'oldest' : 'recent', route === '#laws' ? 'law' : '');
     switchView('library', false);
     if (loadLibrary) await loadList();
+    restorePosition();
     return;
   }
   const view = viewLinks.find(link => link.hash === route)?.dataset.view || 'sources';
   switchView(view, false);
-  if (view === 'sources') showTopicGuide(new URLSearchParams(route.slice(1)).get('topic'));
+  if (view === 'sources') {
+    showTopicGuide(new URLSearchParams(route.slice(1)).get('topic'));
+    restorePosition();
+  }
 }
 
 window.addEventListener('hashchange', event => {
@@ -1250,12 +1344,134 @@ async function init() {
   state.guides = await api('guides');
   renderFilters();
   renderHistory();
-  const loading = Promise.all([renderRoute(false), refreshStatus(), loadList(), loadJobs()]);
-  setInterval(async () => {
-    if (!$('#gazettes-view').hidden) void loadGazetteReview();
-    try { await Promise.all([refreshStatus(), loadJobs()]); }
-    catch { notice('Η τοπική υπηρεσία δεν απαντά. Έλεγξε ότι το παράθυρο του Appofasistis παραμένει ανοιχτό.', true); }
-  }, 3500);
+  const loading = Promise.all([renderRoute(false), refreshStatus(), !$('#library-view').hidden && loadList(), loadJobs()]);
+  let timer;
+  let polling = false;
+  async function poll() {
+    clearTimeout(timer);
+    if (document.hidden || polling) return;
+    polling = true;
+    try {
+      if (!$('#gazettes-view').hidden) void loadGazetteReview();
+      if (state.importing || ['jobs','sources','settings','gazettes'].includes(document.body.dataset.view)) {
+        await Promise.all([refreshStatus(), (state.importing || !$('#jobs-view').hidden || !$('#sources-view').hidden) && loadJobs()]);
+      }
+    } catch { notice('Η τοπική υπηρεσία δεν απαντά. Έλεγξε ότι το Appofasistis παραμένει ανοιχτό.', true); }
+    finally {
+      polling = false;
+      if (!document.hidden) timer = setTimeout(poll, state.importing || !$('#gazettes-view').hidden ? 4000 : 30000);
+    }
+  }
+  document.addEventListener('visibilitychange', poll);
+  window.addEventListener('collection-change', poll);
+  timer = setTimeout(poll, 15000);
   await loading;
 }
+// Preserve search and scroll context locally, without putting private queries in links.
+history.scrollRestoration = 'manual';
+function searchState() {
+  const { q, category, sort, type, page } = state;
+  return { q, category, sort, type, page };
+}
+function applySearch(saved) {
+  setLibrarySearch(saved.q, saved.category, saved.sort, saved.type);
+  state.page = saved.page;
+}
+function rememberPosition() {
+  history.replaceState({ search: searchState(), position: window.scrollY, list: $('.list-panel').scrollTop,
+    results: $('#document-list').scrollTop, focus: document.body.classList.contains('reading-mode') }, '');
+}
+function restorePosition() {
+  const saved = history.state;
+  if (saved?.position == null) return;
+  const focused = Boolean(saved.focus && state.selected && !$('#library-view').hidden);
+  document.body.classList.toggle('reading-mode', focused);
+  const toggle = $('#reader [data-study=focus]');
+  if (toggle) toggle.textContent = focused ? 'Έξοδος από ανάγνωση' : 'Συγκέντρωση';
+  window.scrollTo(0, saved.position);
+  $('.list-panel').scrollTop = saved.list;
+  $('#document-list').scrollTop = saved.results;
+}
+function clearReader() {
+  ++state.loadingDoc;
+  state.selected = null;
+  state.dirty = false;
+  document.body.classList.remove('reading-mode');
+  $('#library-layout').classList.remove('has-reader');
+  $('#reader').replaceChildren();
+}
+function recentReading() {
+  try { return JSON.parse(localStorage.getItem('lawdb.reading.v1') || '[]'); }
+  catch { return []; }
+}
+function rememberReading(hash) {
+  if (!isLocal || !state.selected) return;
+  const doc = state.selected.document;
+  const item = { id: doc.canonical_id, hash, title: citation(doc) + (state.tab === 'text' && state.focusArticle ? ' · § ' + state.focusArticle : '') };
+  try { localStorage.setItem('lawdb.reading.v1', JSON.stringify([item, ...recentReading().filter(row => row.id !== item.id)].slice(0, 6))); }
+  catch { /* Storage is optional. */ }
+}
+
+function targetAttributes(target) {
+  return target?.article ? ' data-target-article="' + esc(target.article) + '" data-target-paragraph="' + esc(target.paragraph || '') + '"' : '';
+}
+let passageObserver;
+function showPassages(result, version) {
+  passageObserver?.disconnect();
+  if (!isLocal || !state.q.trim() || !Object.hasOwn(result, 'target') || !window.IntersectionObserver) return;
+  const phrase = result.target ? result.target.number + '/' + result.target.year : state.q.trim().replace(/\s+/gu, ' ');
+  const observer = new IntersectionObserver(async entries => {
+    const cards = entries.filter(e => e.isIntersecting).map(e => e.target);
+    cards.forEach(card => observer.unobserve(card));
+    while (cards.length && state.loading === version) {
+      const group = cards.splice(0, 6);
+      const params = new URLSearchParams({ q: phrase });
+      group.forEach(card => params.append('id', card.dataset.doc));
+      const excerpts = await api('passages?' + params).catch(() => []);
+      if (state.loading !== version) return;
+      for (const { id, excerpt } of excerpts) {
+        const card = group.find(c => c.dataset.doc === id);
+        const hit = findTextRange(excerpt, foldQuery(phrase));
+        if (hit && card) card.insertAdjacentHTML('beforeend', '<span class="excerpt">…' +
+          esc(excerpt.slice(0, hit.start)) + '<mark>' + esc(excerpt.slice(hit.start, hit.end)) + '</mark>' +
+          esc(excerpt.slice(hit.end)) + '…</span>');
+      }
+    }
+  }, { rootMargin: '220px' });
+  passageObserver = observer;
+  document.querySelectorAll('.doc-card').forEach(card => {
+    if (card.dataset.doc !== result.target?.id) observer.observe(card);
+  });
+}
+
+let suggestTimer;
+const homeInput = $('#home-search');
+const suggestions = $('#home-suggestions');
+homeInput.addEventListener('input', () => {
+  clearTimeout(suggestTimer);
+  const q = homeInput.value.trim();
+  suggestions.hidden = true;
+  if (q.length < 2) return;
+  suggestTimer = setTimeout(async () => {
+    const result = await api('documents?q=' + encodeURIComponent(q)).catch(() => null);
+    if (!result || homeInput.value.trim() !== q) return;
+    suggestions.innerHTML = result.items.slice(0, 4).map(doc =>
+      '<button data-doc="' + esc(doc.canonical_id) + '"' + (result.target?.id === doc.canonical_id ? targetAttributes(result.target) : '') +
+      '><strong>' + esc(citation(doc)) + '</strong> ' + esc(state.guides[doc.canonical_id]?.short_title || doc.title) + '</button>').join('');
+    suggestions.hidden = !result.items.length;
+  }, 230);
+});
+homeInput.addEventListener('keydown', event => {
+  if (event.key === 'Escape') suggestions.hidden = true;
+  if (event.key === 'ArrowDown' && !suggestions.hidden) { event.preventDefault(); suggestions.querySelector('button')?.focus(); }
+});
+$('#search').addEventListener('keydown', async event => {
+  if (event.key !== 'Enter') return;
+  clearTimeout(searchTimer);
+  try {
+    await loadList();
+    const target = state.target;
+    if (target && state.items[0]?.canonical_id === target.id) await openDocument(target.id, false, target);
+  } catch (error) { notice(error.message, true); }
+});
 init().catch(error => notice(error.message, true));

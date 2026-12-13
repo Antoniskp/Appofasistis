@@ -17,6 +17,48 @@ class LocalGazetteExtraction(unittest.TestCase):
  def headings(self,pages,pattern):
   return [(i,match) for i,page in enumerate(pages,1) for match in pattern.finditer(page)]
 
+ def test_quoted_chapter_across_pages_keeps_all_body_text_and_printed_headings(self):
+  stage=self.stage
+  pages=['Άρθρο 1\nΠροστίθεται κεφάλαιο ως εξής:\n«ΚΕΦΑΛΑΙΟ Β΄\nΆρθρο 51\nΠρώτο κείμενο.',
+         'Άρθρο 52\nΔεύτερο κείμενο.»\nΑρθρο 2\nΔιάταξη.']
+  headings=self.headings(pages,stage.recent.GAZETTE_HEADING)
+  nested=stage.quoted_numbered_headings(pages,headings)
+  self.assertEqual([match[0] for page,match in headings if (page,match.start()) not in nested],['Άρθρο 1','Αρθρο 2'])
+  pages[1]=pages[1].replace('»','')
+  self.assertFalse(stage.quoted_numbered_headings(pages,self.headings(pages,stage.recent.GAZETTE_HEADING)))
+
+ def test_quoted_convention_with_its_own_article_one_and_two_returns_to_law_two(self):
+  pages=['Άρθρο 1\nΚυρώνεται ως εξής:\n«Σύμβαση\nΆρθρο 1\nΑ.\nΆρθρο 2\nΒ.',
+         'Άρθρο 3\nΓ.»\nΆρθρο 2\nΔ.']
+  headings=self.headings(pages,self.stage.recent.GAZETTE_HEADING)
+  nested=self.stage.quoted_numbered_headings(pages,headings)
+  self.assertEqual([match[1] for page,match in headings if (page,match.start()) not in nested],['1','2'])
+  self.assertEqual(len(nested),3)
+
+ def test_annex_is_a_separate_unit_with_complete_physical_spans(self):
+  body=self.stage.spanned_text([(1,'Το κείμενο.'),(2,'ΠΑΡΑΡΤΗΜΑ Α\nΑρχή.'),(3,'Τέλος.')])
+  source=dict(sections=[body],closing=dict(source_page=4))
+  self.stage.separate_annex(source)
+  self.assertEqual(body['text'],'Το κείμενο.')
+  self.assertEqual(body['source_pages'],[1])
+  annex=source['annex']
+  self.assertEqual(annex['source_pages'],[2,3])
+  self.assertEqual(annex['text'][annex['page_spans'][1]['start']:],'Τέλος.')
+  with self.assertRaisesRegex(ValueError,'page 3'):
+   self.stage.spanned_text([(2,'ΠΑΡΑΡΤΗΜΑ'),(3,'')])
+
+ def test_ratification_must_account_for_every_page_and_prefix(self):
+  pages=['Άρθρο πρώτο\nΚυρώνεται και έχει την ισχύ νόμου η σύμβαση ως εξής:',
+         'ΣΥΜΒΑΣΗ\nΚείμενο.',
+         'Άρθρο δεύτερο\nΗ ισχύς του παρόντος αρχίζει σήμερα.\nΠαραγγέλλομε τη δημοσίευση του παρόντος στην Εφημερίδα της Κυβερνήσεως και την εκτέλεσή του ως νόμου του Κράτους.']
+  def check():
+   headings=self.headings(pages,self.stage.recent.ORDINAL_HEADING)
+   source=dict(sections=[dict(text=pages[0].split('\n')[1]),dict(text='Η ισχύς του παρόντος αρχίζει σήμερα.')],pdf_only_pages=[2])
+   return self.stage.ratification_range(source,pages,headings)
+  self.assertEqual(check(),[2])
+  pages[2]='Άγνωστη συνέχεια.\n'+pages[2]
+  self.assertIsNone(check())
+
  def test_identifies_a_gazette_when_the_pdf_uses_latin_m_in_the_law_heading(self):
   page = Mock()
   page.get.return_value = None
@@ -86,6 +128,26 @@ class LocalGazetteExtraction(unittest.TestCase):
   for operator in (b'Tj',b'Do',b'INLINE IMAGE',b'f',b'S'):
    page.get_contents.return_value.operations=[([],operator)]
    self.assertFalse(self.stage.blank_page(page))
+
+ def test_a_large_table_image_is_detected_even_with_native_text_and_transforms(self):
+  page = Mock(mediabox=Mock(width=600, height=800))
+  page.get.return_value = None
+  ops = [([], b'BT'), (['Άρθρο 1'], b'Tj'), ([], b'ET'), ([], b'q'),
+         ([40, 0, 0, 40, 0, 0], b'cm'), ({}, b'INLINE IMAGE'), ([], b'Q')]
+  page.get_contents.return_value.operations = ops
+  self.assertFalse(self.stage.large_page_image(page))
+  ops.extend([([0, -300, 240, 0, 10, 10], b'cm'), ({}, b'INLINE IMAGE')])
+  self.assertTrue(self.stage.large_page_image(page))
+  page.get.return_value = Mock()
+  page.get.return_value.get_object.return_value = {'/XObject': Mock()}
+  objects = page.get.return_value.get_object.return_value['/XObject']
+  photo = Mock()
+  photo.get_object.return_value = {'/Subtype': '/Image'}
+  objects.get_object.return_value = {'/Im0': photo}
+  ops[-1] = (['/Im0'], b'Do')
+  self.assertTrue(self.stage.large_page_image(page))
+  photo.get_object.return_value = {'/Subtype': '/Form'}
+  self.assertFalse(self.stage.large_page_image(page))
 
  def test_scan_metadata_requires_a_printed_law_and_series_a_identity(self):
   masthead='ΑΘΗΝΑ ΑΡΙΘΜΟΣ ΦΥΛΛΟΥ\n4 ΟΚΤΩΒΡΙΟΥ 1991 ΤΕΥΧΟΣ ΠΡΩΤΟ 149\n\nΝΟΜΟΣ ΥΠ’ Αριθ. 1967'
@@ -265,6 +327,36 @@ class ScannedLawOcr(unittest.TestCase):
 
  def reading(self, lines):
   return [[self.ocr.Line(text, tuple((word, 99) for word in text.split())) for text in lines]]
+
+ def test_third_ocr_resolves_text_but_never_votes_away_conflicting_amounts(self):
+  a=self.reading(['Δοκιμή 55','Τίτλος'])[0]
+  b=self.reading(['Δοκιμή 58','Τίτλοσ'])[0]
+  left,right=self.ocr.reconcile_readings([a,b,a])
+  self.assertNotEqual(left[0].text,right[0].text)
+  self.assertEqual(left[1].text,right[1].text)
+  self.assertIsNone(self.ocr.consensus([a,b,a]))
+  self.assertIsNone(self.ocr.consensus([a,a[:1],a]))
+
+ def test_cached_readings_resume_on_next_page_and_reject_corruption_or_different_pdf(self):
+  tsv=('level\tblock_num\tpar_num\tline_num\tleft\ttop\twidth\theight\tconf\ttext\n'
+       '5\t1\t1\t1\t12\t40\t100\t40\t98\tΚείμενο\n').encode()
+  with tempfile.TemporaryDirectory() as folder, patch.object(self.ocr.subprocess,'run',return_value=Mock(stdout=tsv)) as run:
+   base=Path(folder)
+   reader=self.ocr.PageReader(base/'law.pdf',self.identity,base,1)
+   reader.renderer='pdftoppm'
+   reader.tesseract='tesseract'
+   reader.read(1)
+   self.assertEqual(run.call_count,4)
+   with self.assertRaisesRegex(ValueError,'Continue from PDF page 2'):
+    reader.read(2)
+   resumed=self.ocr.PageReader(base/'law.pdf',self.identity,base,0)
+   self.assertEqual(resumed.read(1)[0][0].text,'Κείμενο')
+   self.assertEqual(run.call_count,4)
+   with self.assertRaisesRegex(ValueError,'Continue from PDF page 1'):
+    self.ocr.PageReader(base/'law.pdf',dict(self.identity,pdf_sha256='different'),base,0).read(1)
+   (reader.cache/'law-1.json').write_text('{}')
+   with self.assertRaisesRegex(ValueError,'Continue from PDF page 1'):
+    resumed.read(1)
 
  def test_reviewed_scans_require_the_same_printing_and_a_complete_article_sequence(self):
   import json

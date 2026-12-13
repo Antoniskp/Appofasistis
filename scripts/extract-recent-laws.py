@@ -11,6 +11,7 @@ import hashlib,json,re,sys
 from pypdf import PdfReader
 ROOT=Path(__file__).resolve().parent.parent
 HEADING=re.compile(r'(?m)^[ \t]*Άρθρ[οo][ \t]+(\d+)[ \t]*$')
+GAZETTE_HEADING=re.compile(r'(?m)^[ \t]*[ΆΑ]ρθρ[οo][ \t]+(\d+)[ \t]*$')
 ORDINAL_NUMBERS={word:str(i+1) for i,word in enumerate(['πρώτο','δεύτερο','τρίτο','τέταρτο','πέμπτο','έκτο','έβδομο','όγδοο','ένατο','δέκατο','ενδέκατο','δωδέκατο','δέκατο τρίτο','δέκατο τέταρτο','δέκατο πέμπτο','δέκατο έκτο','δέκατο έβδομο','δέκατο όγδοο','δέκατο ένατο','εικοστό','εικοστό πρώτο','εικοστό δεύτερο'])}
 for decade,word in enumerate(('εικοστό','τριακοστό','τεσσαρακοστό','πεντηκοστό','εξηκοστό'),2):
  ORDINAL_NUMBERS[word]=str(decade*10)
@@ -285,7 +286,7 @@ def extract(directory,entry,output=None,*,reader=None,verified_title=None):
  if ordinal_regions:
   import pdfplumber
   geometry_document=pdfplumber.open(pdf)
- heading_pattern=ORDINAL_HEADING if ordinal else HEADING
+ heading_pattern=ORDINAL_HEADING if ordinal else GAZETTE_HEADING if entry.get('native_gazette_layout') else HEADING
  reader=reader if reader is not None else PdfReader(pdf);pages=[];bold_groups=[];bold_parts=[]
  reviewed_pdf_only=set(entry.get('reviewed_pdf_only_pages', ()))
  for page_number,page in enumerate(reader.pages,1):

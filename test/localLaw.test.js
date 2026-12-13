@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const { once } = require('node:events');
 const { LawStore, fold } = require('../src/localLaw/store');
+const { lawTarget } = require('../src/localLaw/reading');
 const { graphSettings } = require('../src/localLaw/runtime');
 const { createLawApp, officialPdfUrl } = require('../src/localLaw/app');
 const { archiveGazettePdf } = require('../src/localLaw/aiGazetteArchive');
@@ -34,6 +35,47 @@ async function withStore(fn) {
 test('Greek search folding handles accents and final sigma', () => {
   assert.equal(fold('Προστασία περιβάλλοντος'), fold('ΠΡΟΣΤΑΣΙΑ ΠΕΡΙΒΑΛΛΟΝΤΟΣ'));
 });
+
+test('direct lookup recognizes full Greek citations and leaves free text alone', () => {
+  for (const q of ['παρ. 1 του άρθρου 27 του ν. 4727/2020', 'Ν. 4727/2020 άρθρο 27 παρ. 1']) {
+    assert.deepEqual(lawTarget(q), { id: 'law:4727:2020', number: '4727', year: '2020', article: '27', paragraph: '1' });
+  }
+  assert.equal(lawTarget('Άρθρο 27 4727/2020').article, '27');
+  assert.equal(lawTarget('4727/2020').id, 'law:4727:2020');
+  assert.equal(lawTarget('δαπάνες 4727/2020'), null);
+});
+
+graphTest('exact lookup wins over citations while snapshots, passages and marks stay scoped', async () => withStore(async store => {
+  const first = graph('200', 'Άρθρο 1\n1. Αρχική διάταξη.');
+  const second = graph('300', 'Άρθρο 1\n1. Σύμφωνα με το άρθρο 1 του ν. 200/2020.');
+  assert.ok(second.references.length);
+  second.references[0].relation_type = 'amends';
+  await store.saveGraphs([first, second, graph('301', 'Άρθρο 1\n1. Αριθμός 200 και ημερομηνία 2020.')], 'source_text');
+  const id = first.document.canonical_id;
+  const listing = await store.list({ q: 'Άρθρο 1 ν. 200/2020' });
+  assert.deepEqual(listing.items.map(x => x.canonical_id), [id, 'law:300:2020']);
+  assert.match((await store.passages([id], 'αρχικη'))[0].excerpt, /Αρχική/);
+  const unit = first.units[0].id;
+  const marks = [{ unit, kind: 'highlight', label: 'Άρθρο 1', quote: 'Αρχική', start: 0, note: 'ιδιωτικοσχολιο' }];
+  const note = { summary: '', notes: '', tags: [], revision: 0 };
+  await assert.rejects(store.saveAnnotation(id, { ...note, marks: [{ ...marks[0], unit: 'other' }] }), { statusCode: 400 });
+  const before = await store.cachedStats();
+  await store.saveAnnotation(id, { ...note, marks });
+  await store.saveAnnotation(id, { ...note, revision: 1 });
+  assert.deepEqual((await store.get(id)).annotation.marks, marks);
+  assert.equal((await store.bookmarks())[0].unit, unit);
+  assert.equal((await store.list({ q: 'ιδιωτικοσχολιο' })).total, 1);
+  assert.equal((await store.list({ q: 'ιδιωτικοσχολιο', sourceOnly: true })).total, 0);
+  assert.deepEqual((await store.get(id, { sourceOnly: true })).annotation.marks, []);
+  await store.saveGraphs([graph('200','Άρθρο 1\n1. Νέα διάταξη.'), graph('400')], 'source_text');
+  assert.equal((await store.cachedStats()).documents, before.documents + 1);
+  const { events, versions } = await store.history(id);
+  assert.equal(versions.length, 2);
+  assert.equal(events[0].status, 'unreviewed');
+  assert.equal(events[0].id, 'law:300:2020');
+  assert.match((await store.savedText(id, versions[1].id, unit)).text, /Αρχική/);
+  await assert.rejects(store.savedText('law:300:2020', versions[1].id), { statusCode: 404 });
+}));
 
 graphTest('verified insertion rejects a missing paragraph link and rolls back the law', async () => withStore(async store => {
   const invalid = graph();
@@ -233,6 +275,11 @@ graphTest('local HTTP app uses Neo4j and rejects cross-origin writes', async () 
     const status = await (await fetch(base + '/api/laws/status')).json();
     assert.equal(status.worker.enabled, false);
     assert.equal(status.storageEngine, 'Neo4j');
+    assert.equal(status.readerTools, true);
+    assert.equal((await fetch(base + '/laws/study.js')).status, 200);
+    for (const resource of ['bookmarks', 'history']) {
+      assert.equal((await fetch(base + '/api/laws/' + resource + '?scope=source')).status, 404);
+    }
     const releases = await (await fetch(base + '/api/laws/releases')).json();
     assert.equal(releases.peerSharing, false);
     assert.deepEqual(releases.collections, []);

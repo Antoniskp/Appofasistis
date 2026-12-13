@@ -110,15 +110,15 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
         const script = fs.readFileSync(path.join(assets, 'citationText.js'), 'utf8') + '\n' + fs.readFileSync(path.join(assets, 'app.js'), 'utf8');
         res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
         res.end(script);
-      } else if (req.method === 'GET' && ['/laws/citationText.js', '/laws/topicGuides.js', '/laws/style.css'].includes(pathname)) {
+      } else if (req.method === 'GET' && ['/laws/citationText.js', '/laws/topicGuides.js', '/laws/study.js', '/laws/style.css'].includes(pathname)) {
         sendFile(res, path.join(assets, path.basename(pathname)), pathname.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8');
       } else if (req.method === 'GET' && /^\/laws\/logos\/(parliament\.gif|national-printing\.png|diavgeia\.png|eurlex\.svg|european-union\.svg)$/.test(pathname)) {
         const type = pathname.endsWith('.svg') ? 'image/svg+xml' : pathname.endsWith('.gif') ? 'image/gif' : 'image/png';
         sendFile(res, path.join(assets, 'logos', path.basename(pathname)), type, { 'cache-control': 'public, max-age=86400' });
       } else if (req.method === 'GET' && pathname === '/api/laws/status') {
-        const status = { stats: await store.stats(), sourceSearch: true, storageEngine: 'Neo4j' };
+        const status = { stats: await store.cachedStats(), sourceSearch: true, storageEngine: 'Neo4j' };
         if (url.searchParams.get('scope') !== 'source') {
-          Object.assign(status, { databasePath: store.filename, dataDirectory: dataDir, worker: getWorkerStatus(), importing });
+          Object.assign(status, { databasePath: store.filename, dataDirectory: dataDir, worker: getWorkerStatus(), importing, readerTools: true });
         }
         json(res, 200, status);
       } else if (req.method === 'GET' && pathname === '/api/laws/guides') {
@@ -142,6 +142,14 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
           sort: url.searchParams.get('sort'), type: url.searchParams.get('type') || '',
           sourceOnly: url.searchParams.get('scope') === 'source',
         }));
+      } else if (req.method === 'GET' && pathname === '/api/laws/passages') {
+        json(res, 200, await store.passages(url.searchParams.getAll('id'), url.searchParams.get('q')));
+      } else if (req.method === 'GET' && pathname === '/api/laws/history' && url.searchParams.get('scope') !== 'source') {
+        const id = url.searchParams.get('id');
+        const version = url.searchParams.get('version');
+        json(res, 200, version ? await store.savedText(id, version, url.searchParams.get('unit')) : await store.history(id));
+      } else if (req.method === 'GET' && pathname === '/api/laws/bookmarks' && url.searchParams.get('scope') !== 'source') {
+        json(res, 200, await store.bookmarks());
       } else if (req.method === 'GET' && pathname === '/api/laws/document') {
         const result = await store.get(url.searchParams.get('id'), { sourceOnly: url.searchParams.get('scope') === 'source' });
         json(res, result ? 200 : 404, result || { error: 'Law not found.' });

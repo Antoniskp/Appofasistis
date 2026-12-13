@@ -308,7 +308,123 @@ def reviewed_scan(identity, review):
                 extraction_profile=PROFILE, sections=sections, coverage='articles')
 
 
-def transcribe(pdf, identity, draft_path, progress=lambda page, total: None):
+def consensus(readings):
+    """Keep the original layout. Never vote away a conflicting number or a missing line."""
+    if len(readings) != 3 or not readings[0] or len({len(lines) for lines in readings}) != 1:
+        return None
+    result = []
+    for lines in zip(*readings):
+        if len({len(line.confidence) for line in lines}) != 1:
+            return None
+        words = []
+        for alternatives in zip(*(line.confidence for line in lines)):
+            variants = [unicodedata.normalize('NFC', word) for word, _ in alternatives]
+            word = next((value for value in variants if variants.count(value) >= 2), None)
+            if word is None or (len(set(variants)) > 1 and any(re.search('[0-9]', value) for value in variants)):
+                return None
+            scores = sorted(score for value, (_, score) in zip(variants, alternatives) if value == word)
+            if scores[-2] < (88 if re.search('[0-9]', word) else 80):
+                return None
+            words.append((word, scores[-2]))
+        result.append(Line(' '.join(word for word, _ in words), tuple(words), lines[0].word_boxes))
+    return result
+
+
+def reconcile_readings(candidates):
+    """Keep disagreements in the two readings for the section verifier."""
+    first, second = candidates[:2]
+    if len(candidates) != 3 or len({len(lines) for lines in candidates}) != 1:
+        return first, second
+    left, right = [], []
+    for lines in zip(*candidates):
+        agreed = consensus([[line] for line in lines])
+        left.append(agreed[0] if agreed else lines[0])
+        right.append(agreed[0] if agreed else lines[1])
+    return left, right
+
+
+class PageReader:
+    """Cache completed readings by printing and recognition settings, even across interrupted builds."""
+
+    def __init__(self, pdf, identity, cache=None, limit=None):
+        self.pdf, self.identity = pdf, identity
+        self.cache = cache / 'ocr-v4' / identity['pdf_sha256'] if cache else None
+        self.remaining = limit
+        local = ROOT / '.runtime' / 'law-ai'
+        bundled = local / 'poppler' / 'pdftoppm.exe'
+        self.renderer = str(bundled) if bundled.is_file() else shutil.which('pdftoppm')
+        self.tesseract = shutil.which('tesseract')
+        self.best = local / 'tessdata-best'
+
+    def read(self, page, annex=False):
+        mode = 'annex' if annex else 'law'
+        filename = self.cache / f'{mode}-{page}.json' if self.cache else None
+        if filename and filename.is_file():
+            try:
+                payload = json.loads(filename.read_text(encoding='utf8'))
+                if payload['hash'] == sha256(payload['data'].encode()).hexdigest():
+                    return [[Line(*line) for line in lines] for lines in json.loads(payload['data'])]
+            except (KeyError, ValueError, TypeError):
+                pass
+        if self.remaining is not None:
+            if self.remaining <= 0:
+                raise ValueError(f'OCR checkpoint saved. Continue from PDF page {page}.')
+            self.remaining -= 1
+        if not self.renderer or not self.tesseract:
+            raise ValueError('Scan transcription requires Poppler and Tesseract with the Greek (ell) language pack.')
+        options = dict(check=True, capture_output=True, timeout=60,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        readings = []
+        with TemporaryDirectory() as temporary:
+            image = Path(temporary) / 'page'
+            for dpi in ('300', '385', '340'):
+                if len(readings) == 2 and readings[0] and all(trusted_body(lines) for lines in readings) and (
+                        [line.text for line in readings[0]] == [line.text for line in readings[1]]):
+                    break
+                render = [self.renderer, '-f', str(page), '-l', str(page), '-r', dpi, '-gray', '-png', '-singlefile']
+                subprocess.run([*render, str(self.pdf), str(image)], **options)
+                language = 'ell'
+                if annex:
+                    language = 'ell+eng'
+                    if readings:
+                        sample = article_text(readings[0])
+                        greek = len(re.findall('[Α-Ωα-ω]', sample))
+                        latin = len(re.findall('[A-Za-z]', sample))
+                        if greek > 3 * latin:
+                            language = 'ell'
+                        elif latin > 3 * greek:
+                            language = 'eng'
+                model = (['--tessdata-dir', str(self.best)] if language == 'ell' and (annex or dpi != '340')
+                         and (self.best / 'ell.traineddata').is_file() else [])
+                result = subprocess.run([self.tesseract, str(image.with_suffix('.png')), 'stdout', '-l', language,
+                                         '--oem', '1', '--psm', '3', *model, '-c', 'tessedit_create_tsv=1'], **options)
+                lines = read_lines(result.stdout.decode('utf8'))
+                if annex:
+                    # Strip only a recognizable Gazette header in the top margin.
+                    margin = [line for line in lines if all(y + h < int(dpi) * 1.12 for x, y, w, h in line.word_boxes)]
+                    header = heading_key(article_text(margin))
+                    if (('ΕΦΗΜΕΡΙΔΑ' in header and 'ΤΕΥΧΟΣ' in header and
+                         all(re.fullmatch(r"(?:[0-9./]+|ΕΦΗΜΕΡΙΔΑ|ΤΗΣ|ΚΥ[ΒΡ]ΕΡΝΗΣΕΩΣ|ΤΕΥΧΟΣ|[ΑA][’΄']?[0-9./]*)",
+                                          word) for word in header.split())) or
+                            (language == 'eng' and margin and readings[0] and
+                             all(y > 1.12 * 300 for x, y, w, h in readings[0][0].word_boxes) and
+                             re.search(r'\d+/\d\d\.\d\d\.\d{4}', header) and 'KY' in header)):
+                        lines = [line for line in lines if line not in margin]
+                if not annex:
+                    lines = confirm_heading_numbers(lines, self.identity['number'], render, self.pdf, image,
+                                                    self.tesseract, options)
+                readings.append(lines)
+        if filename:
+            filename.parent.mkdir(parents=True, exist_ok=True)
+            data = json.dumps(readings, ensure_ascii=False, separators=(',', ':'))
+            temporary = filename.with_suffix('.tmp')
+            temporary.write_text(json.dumps(dict(data=data, hash=sha256(data.encode()).hexdigest()),
+                                            ensure_ascii=False), encoding='utf8')
+            temporary.replace(filename)
+        return readings
+
+
+def transcribe(pdf, identity, draft_path, progress=lambda page, total: None, cache=None, limit=None):
     original = pdf.read_bytes()
     if (sha256(original).hexdigest() != identity['pdf_sha256'] or
             len(PdfReader(pdf).pages) != identity['page_count']):
@@ -317,32 +433,16 @@ def transcribe(pdf, identity, draft_path, progress=lambda page, total: None):
     for review in reviews:
         if (review['number'], review['year']) == (identity['number'], identity['year']):
             return reviewed_scan(identity, review)
-    local = ROOT / '.runtime' / 'law-ai'
-    bundled = local / 'poppler' / 'pdftoppm.exe'
-    renderer = str(bundled) if bundled.is_file() else shutil.which('pdftoppm')
-    tesseract = shutil.which('tesseract')
-    if not renderer or not tesseract:
-        raise ValueError('Scan transcription requires Poppler and Tesseract with the Greek (ell) language pack.')
-    best = local / 'tessdata-best'
-    language_options = ['--tessdata-dir', str(best)] if (best / 'ell.traineddata').is_file() else []
-    options = dict(check=True, capture_output=True, timeout=30,
-                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    reader = PageReader(pdf, identity, cache, limit)
     readings = [[], []]
     try:
-        with TemporaryDirectory() as temporary:
-            image = Path(temporary) / 'page'
-            for page in range(1, identity['page_count'] + 1):
-                for dpi, reading in zip(('300', '385'), readings):
-                    render = [renderer, '-f', str(page), '-l', str(page), '-r', dpi, '-gray', '-png', '-singlefile']
-                    subprocess.run([*render, str(pdf), str(image)], **options)
-                    result = subprocess.run([tesseract, str(image.with_suffix('.png')), 'stdout', '-l', 'ell',
-                                             '--oem', '1', '--psm', '3', *language_options,
-                                             '-c', 'tessedit_create_tsv=1'], **options)
-                    lines = read_lines(result.stdout.decode('utf8'))
-                    reading.append(confirm_heading_numbers(lines, identity['number'], render, pdf, image, tesseract, options))
-                progress(page, identity['page_count'])
-                if all(scope and scope[1] is not None for scope in (law_scope(reading, identity['number']) for reading in readings)):
-                    break
+        for page in range(1, identity['page_count'] + 1):
+            candidates = reader.read(page)
+            for reading, lines in zip(readings, reconcile_readings(candidates)):
+                reading.append(lines)
+            progress(page, identity['page_count'])
+            if all(scope and scope[1] is not None for scope in (law_scope(reading, identity['number']) for reading in readings)):
+                break
     except (subprocess.SubprocessError, OSError) as error:
         raise ValueError('Greek OCR could not finish reading the Gazette. Check Poppler and the Greek language pack.') from error
     if sha256(pdf.read_bytes()).hexdigest() != identity['pdf_sha256']:

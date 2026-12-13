@@ -11,6 +11,7 @@ const { draftByPage, makeDraft, model, ollama, reviewKey } = require('../../scri
 const { atomicWrite, sha256 } = require('./releases');
 const { fetchOfficialGazette } = require('./officialGazette');
 const { scanTextProfile } = require('../../scripts/prepare-law-gazette');
+const { applyEdits, pageParts } = require('./reviewEdits');
 
 const lawId = (number, year) => `law:${number}:${year}`;
 const hasSource = kind => kind === 'source_text' || kind === 'archival_scan';
@@ -153,7 +154,8 @@ function verifiedFinding(finding, text, publicationOrder, articleText) {
   return containsQuote(passage, evidence);
 }
 
-function* pageIssues(pages, pdfOnlyPages, readPage, { contentsPages = [], publisherPages = [], blankPages = [], publicationOrders = {}, sections } = {}) {
+function* pageIssues(pages, pdfOnlyPages, readPage, { contentsPages = [], publisherPages = [], blankPages = [],
+  publicationOrders = {}, sections, ocrReviewPages = [], closingPages = [], imagePages = [] } = {}) {
   const outsideArticles = new Set([...pdfOnlyPages, ...contentsPages, ...publisherPages, ...blankPages]);
   for (const [index, text] of pages.entries()) {
     const page = index + 1;
@@ -168,6 +170,12 @@ function* pageIssues(pages, pdfOnlyPages, readPage, { contentsPages = [], publis
       return section ? draftByPage([section], pages.length)[index] : '';
     });
     const unresolved = findings.filter(finding => !verifiedFinding(finding, text, publicationOrders[page], articleText));
+    if (!text.trim() && !closingPages.includes(page) && !unresolved.length) unresolved.push({ kind: 'coverage',
+      detail: 'No draft text covers this page. Check for omitted articles, tables or annexes.' });
+    if (imagePages.includes(page)) unresolved.unshift({ kind: 'coverage',
+      detail: 'A large image may contain text or tables missing from the draft. Check all rows and amounts against the Gazette.' });
+    if (ocrReviewPages.includes(page)) unresolved.unshift({ kind: 'unreadable',
+      detail: 'OCR could not confirm the entire page. Check all words, amounts and table rows against the image.' });
     if (unresolved.length) yield { page, findings: unresolved, reason: `Page ${page} needs source review. ${unresolved[0].detail}` };
   }
 }
@@ -177,15 +185,28 @@ function automaticFinding(...args) {
 }
 
 function assertCompleteSource(source, sourceProof) {
-  if ((source.coverage ?? 'articles') !== 'articles' || source.coverage_note || source.annex) {
+  const annex = source.annex;
+  if ((source.coverage ?? 'articles') !== 'articles' || source.coverage_note ||
+      (annex && (!annex.text?.trim() || !annex.label?.trim() || !annex.source_pages?.length ||
+        !isDeepStrictEqual(annex.source_pages, sourceProof?.annexPages) ||
+        annex.source_page !== annex.source_pages[0] || !annex.page_spans?.length))) {
     throw problem('The full law text could not be verified. Review the official Gazette for missing articles or annexes.', 422);
   }
   const outsideLaw = new Set([...(sourceProof?.contentsPages || []), ...(sourceProof?.publisherPages || []), ...(sourceProof?.blankPages || [])]);
   const unverified = (source.pdf_only_pages || []).find(page => !outsideLaw.has(page));
   if (unverified) throw problem(`Gazette page ${unverified} has no verified law text. Review it before adding this law.`, 422);
+  if (annex || source.ocr_pages) {
+    const pages = draftByPage(source.sections, source.page_count, annex);
+    if (!isDeepStrictEqual(source.ocr_review_pages || [], sourceProof?.ocrReviewPages || []) ||
+        (source.ocr_pages || []).some(page => !pages[page - 1] || outsideLaw.has(page)) ||
+        pages.some((text, index) => !text && !outsideLaw.has(index + 1) &&
+          !source.closing?.source_pages?.includes(index + 1))) {
+      throw problem('Missing page evidence for the annex or OCR text.', 422);
+    }
+  }
 }
 
-function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly = false, inspect = false, confirmation } = {}) {
+function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly = false, inspect = false, confirmation, changes } = {}) {
   const name = `law-${number}-${batch.year}`;
   const base = path.join(output, `laws-${batch.year}`, name);
   const directory = path.join(batch.directory, number);
@@ -193,12 +214,17 @@ function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, {
   const extractionHash = sha256(bytes);
   if (sourceProof && extractionHash !== sourceProof.hash) throw problem(`${name} changed after its source was verified.`);
   const decisions = path.join(directory, 'human-review.json');
-  if (!inspect && fs.existsSync(decisions)) {
+  if (!inspect && !confirmation && fs.existsSync(decisions)) {
     const saved = JSON.parse(fs.readFileSync(decisions, 'utf8'));
-    const blocked = Object.keys(saved.decisions).find(page => saved.decisions[page] === 'correction');
-    if (blocked && saved.extraction === extractionHash) throw problem(`Page ${blocked} needs source review. Marked for correction by a reviewer.`, 422);
+    const blocked = Object.keys(saved.changes || {})[0] || Object.keys(saved.decisions).find(page => saved.decisions[page] === 'correction');
+    if (blocked && (saved.extraction === extractionHash || saved.pdfHash === sha256(fs.readFileSync(base + '.pdf')))) {
+      throw problem(`Page ${blocked} needs source review. Marked for correction by a reviewer.`, 422);
+    }
   }
   const source = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
+  if ((source.annex || source.ocr_pages) && (!sourceProof || !completeOnly)) {
+    throw problem('Use automatic review to verify the complete annex or OCR source.', 422);
+  }
   if (completeOnly) assertCompleteSource(source, sourceProof);
   const pdf = fs.readFileSync(base + '.pdf');
   const expected = makeDraft(source);
@@ -210,26 +236,46 @@ function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, {
   }
   const { summary } = prepareContribution(draft, pdf);
   if (source.sha256 !== summary.pdfSha256) throw problem(`${name} no longer matches the original Gazette checksum.`);
-  const pages = draftByPage(source.sections, source.page_count);
+  const pages = draftByPage(source.sections, source.page_count, source.annex);
   if ((inspect || confirmation) && (ocr || !sourceProof || !completeOnly)) throw problem('Only complete page reviews can be confirmed.');
   if (!ocr) {
     const evidence = verifyPageReviews({ directory, pages, digest, pdfHash: summary.pdfSha256, extractionHash, source, sourceProof, name });
-    if (inspect) return { ...evidence, pages, title: source.title };
+    if (inspect) return { ...evidence, pages, parts: pageParts(source), title: source.title, pdfHash: summary.pdfSha256 };
     if (confirmation && evidence.key !== confirmation) throw problem('The reviewed pages changed. Reopen this law.', 409);
     if (!confirmation && evidence?.issues.length) throw problem(evidence.issues[0].reason, 422);
   }
+  if (changes && Object.keys(changes).length) {
+    if (!confirmation) throw problem('Human edits require explicit page review.');
+    return reviewedGraph(applyEdits(source, changes), known, pdf);
+  }
+  return sourceGraph(source, known, draft, completeOnly, ocr);
+}
+
+function reviewedGraph(source, known, pdf) {
+  try {
+    prepareContribution(makeDraft(source), pdf);
+    draftByPage(source.sections, source.page_count, source.annex);
+  } catch (issue) { throw problem(issue.message, 422); }
+  if (sha256(pdf) !== source.sha256) throw problem('The original Gazette changed. Reopen this review.', 409);
+  return sourceGraph(source, known, { coverage: 'articles' }, true, true);
+}
+
+function sourceGraph(source, known, draft, completeOnly, transcription) {
   const sections = source.sections.map(nativeSection);
-  const graph = buildRecentGraph({ ...source, sections, text: sections.map(section => `${section.original_label || section.label}\n${section.text}`).join('\n\n'),
+  const annex = source.annex && nativeSection(source.annex);
+  const text = sections.map(section => [section.original_label || section.label, section.text].join('\n'));
+  if (annex) text.splice(sections.filter(item => item.source_page <= annex.source_page).length, 0, annex.text);
+  const graph = buildRecentGraph({ ...source, sections, annex, text: text.join('\n\n'),
     pdf_only_pages: completeOnly ? [] : source.pdf_only_pages,
     coverage_note: completeOnly ? undefined : draft.coverage_note,
     text_coverage: draft.coverage === 'excerpt' ? 'excerpt' : 'numbered_articles' },
   { short_title: source.title, article_count: sections.length }, known);
-  if (ocr) graph.document.text_provenance = 'official_gazette_transcription';
+  if (transcription || source.ocr_pages?.length) graph.document.text_provenance = 'official_gazette_transcription';
   return graph;
 }
 
 function verifyPageReviews({ directory, pages, digest, pdfHash, extractionHash, source, sourceProof, name }) {
-  const allowedReviews = sourceProof ? [true] : [false, true];
+  const allowedReviews = sourceProof && !sourceProof.manualBatch ? [true] : [false, true];
   const review = allowedReviews.map(automatic => path.join(directory, 'pages',
     reviewKey(extractionHash, pdfHash, pages, digest, automatic)))
     .find(folder => pages.every((_, index) => fs.existsSync(path.join(folder, `${index + 1}.json`))));
@@ -244,14 +290,15 @@ function verifyPageReviews({ directory, pages, digest, pdfHash, extractionHash, 
       return [...pdfOnly].some(page => page >= first && page <= last && !section.source_pages.includes(page));
     })) throw problem('An article crosses a PDF-only page. Its text coverage needs source review.', 422);
     const checks = pages.map((_, i) => JSON.parse(fs.readFileSync(path.join(review, `${i + 1}.json`), 'utf8')));
-    const issues = [...pageIssues(pages, source.pdf_only_pages || [], page => checks[page - 1], { ...sourceProof, sections: source.sections })];
+    const issues = [...pageIssues(pages, source.pdf_only_pages || [], page => checks[page - 1],
+      { ...sourceProof, sections: source.sections, closingPages: source.closing?.source_pages })];
     const invalid = issues.find(issue => issue.invalid);
     if (invalid) throw problem(invalid.reason, 422);
     return { key: sha256(JSON.stringify([path.basename(review), checks, issues])), issues };
   }
 }
 
-async function importReviewedBatch({ output, batch, store, numbers, sourceProof, signal, completeOnly = false, confirmation }) {
+async function importReviewedBatch({ output, batch, store, numbers, sourceProof, signal, completeOnly = false, confirmation, changes, transcription }) {
   const kinds = await store.sourceKinds(numbers.map(number => lawId(number, batch.year)), { completeOnly });
   const allowScanUpgrade = Boolean(sourceProof?.ocrPdfHash || completeOnly && sourceProof);
   const missing = numbers.filter(number => {
@@ -264,13 +311,21 @@ async function importReviewedBatch({ output, batch, store, numbers, sourceProof,
     throw problem('LawDB already has the selected source texts.', 409);
   }
   let digest;
-  if (!sourceProof?.ocrPdfHash) {
+  if (!sourceProof?.ocrPdfHash && !transcription) {
     const tags = await ollama('/api/tags').catch(() => null);
     digest = tags?.models?.find(item => item.name === model)?.digest;
     if (!digest) throw problem('Start the local Qwen model so the completed review can be identified.', 503);
   }
   const known = await store.knownDocuments();
-  const graphs = missing.map(number => prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly, confirmation }));
+  const graphs = missing.map(number => {
+    if (transcription) {
+      if (!confirmation || !completeOnly || transcription.number !== number || transcription.year !== batch.year ||
+          transcription.sha256 !== confirmation) throw problem('Invalid transcription identity.');
+      const pdf = fs.readFileSync(path.join(output, 'laws-' + batch.year, `law-${number}-${batch.year}.pdf`));
+      return reviewedGraph(applyEdits(transcription, changes), known, pdf);
+    }
+    return prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly, confirmation, changes });
+  });
   const id = 'ai-review-' + randomUUID();
   const before = await store.stats();
   signal?.throwIfAborted();

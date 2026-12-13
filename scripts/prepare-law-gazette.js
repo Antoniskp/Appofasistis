@@ -49,6 +49,17 @@ function identifyGazette(directory, year, number, signal) {
   return runStage(directory, year, number, '--identify', signal);
 }
 
+async function reviewGazette(directory, year, number) {
+  await fs.mkdir(directory, { recursive: true });
+  const pdf = path.join(directory, `law-${number}-${year}.pdf`);
+  await downloadOfficialGazette(year, number, pdf);
+  return runStage(directory, year, number, '--review-info');
+}
+
+function reviewPageText(directory, year, number, page) {
+  return runStage(directory, year, number, ['--page-text', String(page)]);
+}
+
 function identifyGazettes(directory, year, numbers) {
   return runStage(directory, year, numbers.join(','), '--identify-many');
 }
@@ -95,7 +106,8 @@ async function verifyOfficialScan(scan, reference, downloaded, signal) {
   return { ...scan, fek_number: issue, published_at: `${year}-${date[1]}-${date[2]}` };
 }
 
-async function prepareGazette({ output, year, number, verify = false, allowScan = false, log = console.log, signal, onPdfReady }) {
+async function prepareGazette({ output, year, number, verify = false, allowScan = false, log = console.log, signal, onPdfReady,
+  ocrCache, pageBudget = 0 }) {
   const name = `law-${number}-${year}`;
   const directory = path.join(output, `laws-${year}`);
   const base = path.join(directory, name);
@@ -127,7 +139,10 @@ async function prepareGazette({ output, year, number, verify = false, allowScan 
   try {
     let evidence;
     try {
-      evidence = await runStage(directory, year, number, temporary, signal);
+      evidence = ocrCache
+        ? await runStage(directory, year, number, [temporary, '--ocr-cache', ocrCache, String(pageBudget)],
+          signal, 900_000, line => log(name + ': ' + line + '.'))
+        : await runStage(directory, year, number, temporary, signal);
     } catch (error) {
       if (!allowScan || (prior && prior.extraction_profile !== scanTextProfile) || error.code !== 'GAZETTE_SCAN') throw error;
       log(`${name}: identifying scanned Gazette.`);
@@ -170,7 +185,7 @@ async function prepareGazette({ output, year, number, verify = false, allowScan 
   }
 }
 
-async function prepareScanText({ output, scan, reviewDraft, signal, log = console.log }) {
+async function prepareScanText({ output, scan, reviewDraft, signal, log = console.log, pageBudget = 0 }) {
   const { year, number } = scan;
   const name = `law-${number}-${year}`;
   const directory = path.join(output, `laws-${year}`);
@@ -179,8 +194,10 @@ async function prepareScanText({ output, scan, reviewDraft, signal, log = consol
   const draft = temporary + '.ocr';
   log(`${name}: transcribing scanned Gazette.`);
   try {
-    const result = await runStage(directory, year, number, ['--transcribe-scan', JSON.stringify(scan), temporary, draft],
-      signal, 600_000, line => log(`${name}: ${line}.`));
+    const args = ['--transcribe-scan', JSON.stringify(scan), temporary, draft];
+    if (reviewDraft) args.push('--ocr-cache', path.dirname(reviewDraft), String(pageBudget));
+    const result = await runStage(directory, year, number, args,
+      signal, 900_000, line => log(name + ': ' + line + '.'));
     const bytes = await fs.readFile(temporary);
     signal?.throwIfAborted();
     atomicWrite(filename, bytes);
@@ -200,4 +217,5 @@ async function prepareScanText({ output, scan, reviewDraft, signal, log = consol
   }
 }
 
-module.exports = { identifyGazette, identifyGazettes, prepareGazette, prepareScanText, scanTextProfile, verifyGazetteText };
+module.exports = { identifyGazette, identifyGazettes, prepareGazette, prepareScanText, scanTextProfile, verifyGazetteText,
+  reviewGazette, reviewPageText };

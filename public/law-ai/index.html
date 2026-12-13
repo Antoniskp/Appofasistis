@@ -91,7 +91,7 @@
 
         <section class="surface queue" aria-labelledby="queue-title">
           <div class="section-heading queue-heading">
-            <div><h2 id="queue-title">Review queue</h2><p>Find the source PDFs, saved laws, and flagged drafts in each batch.</p></div>
+            <div><h2 id="queue-title">Review queue</h2><p>Review drafts against the Gazette and add text the AI missed.</p></div>
             <label class="batch-picker" id="batch-picker" hidden>Batch <select id="batch-select"></select></label>
           </div>
           <div class="table-scroll">
@@ -152,7 +152,7 @@
   </dialog>
 
   <dialog id="compare-dialog" aria-labelledby="compare-title">
-    <div class="dialog-heading"><h2 id="compare-title">Compare pages</h2><form method="dialog"><button class="button">Close</button></form></div>
+    <div class="dialog-heading"><h2 id="compare-title">Review changes</h2><form method="dialog"><button class="button">Close</button></form></div>
     <p id="compare-status" role="status"></p>
     <div id="compare-content" hidden>
       <div class="review-actions">
@@ -160,12 +160,32 @@
         <select id="compare-page" aria-label="Gazette page"></select>
         <button class="button" type="button" id="compare-next">Next</button>
         <button class="button" type="button" id="compare-pending">Next unresolved</button>
+        <button class="button" type="button" id="compare-changes" hidden>Review changes</button>
+        <button class="button" type="button" id="compare-export" hidden>Download edits</button>
         <span id="compare-original"></span>
       </div>
       <ul id="compare-findings"></ul>
       <div class="compare-columns">
         <div><button id="compare-zoom" type="button" aria-label="Toggle full size Gazette page"><img id="compare-image" alt="Original Gazette page"></button></div>
-        <pre lang="el" id="compare-text"></pre>
+        <div id="review-pane">
+          <div class="review-actions edit-bar">
+            <strong id="draft-label">Draft text</strong>
+            <button type="button" class="button" id="edit-page">Edit text</button>
+            <button type="button" class="button primary" id="save-edits" hidden>Save changes</button>
+            <button type="button" class="button" id="cancel-edits" hidden>Cancel</button>
+            <button type="button" class="link-button" id="reset-edits" hidden>Restore original</button>
+          </div>
+          <details id="page-reference"><summary>Show raw PDF or OCR text</summary><pre lang="el"></pre></details>
+          <div id="compare-text" lang="el"></div>
+          <div id="page-editor" hidden>
+            <p>Copy the printed text exactly. For a continuation, repeat the article number and leave its heading and title empty.</p>
+            <div id="edit-parts"></div>
+            <div class="review-actions">
+              <button type="button" class="button" id="add-article">+ Add article</button>
+              <button type="button" class="button" id="add-annex">+ Add annex</button>
+            </div>
+          </div>
+        </div>
       </div>
       <div id="compare-decisions" class="review-actions">
         <button class="button primary" type="button" data-choice="matches">Page matches</button>

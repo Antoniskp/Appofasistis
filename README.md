@@ -36,6 +36,33 @@ Neo4j HTTP endpoint (7474), and Bolt connection (7687) bind to loopback. A gener
 database password is stored in ignored `.runtime/credentials.json`, never sent to the browser.
 The browser app is intended for the person using this PC and does not require a browser login.
 
+### Reading and personal research
+
+Search for `4727/2020` to see the law first, followed by references. Submit
+`παρ. 1 του άρθρου 27 του ν. 4727/2020` to go straight to a passage. Search
+previews use source text. Personal notes are searchable only on this computer.
+
+In **Κείμενο & άρθρα**, select text within one paragraph and choose
+**Επισήμανση επιλογής** to highlight it and optionally add a note.
+**Σελιδοδείκτης** saves an entire article or paragraph. These records are
+versioned with the law’s personal notes in Neo4j and included in graph backups.
+The last six opened documents are stored separately in the local browser.
+Use **Καθαρισμός ιστορικού** on the homepage to clear that list.
+
+**Συγκέντρωση** hides navigation while reading. Escape exits this mode.
+**Σύγκριση** opens a second text with its own article selector. An available
+inline citation to another document opens this comparison directly.
+
+**Ιστορικό** shows potential changes linked to the selected article or the
+whole document. The date filter applies to publication dates. The separate
+snapshot comparison uses local save dates and can show transcription fixes.
+Neither establishes which text was legally in force on a given day.
+
+**Ρώτησε το AI** uses local Qwen for explanations and questions. It sends a
+bounded passage and potential change references to the local model. The
+related-provision and change lists come directly from the graph. Check the
+linked sources, especially when the reader indicates that coverage is partial.
+
 ### Graph and search
 
 - Documents, article/paragraph units, sources, annotations, revisions, and jobs are graph nodes.
@@ -51,9 +78,9 @@ The browser app is intended for the person using this PC and does not require a 
   are rejected instead of silently overwriting another window's edits.
 
 Parliament imports initially contain **metadata and descriptive text**, not extracted full legal text.
-Paste source text with a URL to identify articles and paragraphs. PDFs can be saved locally
-(up to 30 MB per file). OCR, automatic PDF text extraction, consolidated versions, and AI analysis
-remain future work.
+Paste source text with a URL to identify articles and paragraphs. The Local AI
+workflow supports extraction and review of Gazette pages. The original source
+and subsequent amendments are kept separate.
 
 The local collection includes ten original Gazette publications, covering criminal law and
 procedure, domestic violence, personal data, digital government, climate, consumer contracts,

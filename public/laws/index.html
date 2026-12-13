@@ -29,7 +29,7 @@
   <main>
     <header class="topbar"><span>Ο προσωπικός σου χώρος νομοθεσίας</span><span class="local-badge"><span class="online-dot"></span> ΤΟΠΙΚΗ ΕΦΑΡΜΟΓΗ</span></header>
     <div class="content">
-      <section class="page-heading"><div><p class="eyebrow">APPOFASISTIS / ΝΟΜΟΘΕΣΙΑ</p><h1 id="page-title">Η νομοθεσία, βήμα βήμα.</h1><p id="page-description">Μάθε πώς διαβάζεται ένας νόμος και βρες το κείμενο που σε ενδιαφέρει.</p></div><button id="open-import" class="button primary"><span aria-hidden="true">＋</span> Εισαγωγή από τη Βουλή</button></section>
+      <section class="page-heading"><div><p class="eyebrow">APPOFASISTIS / ΝΟΜΟΘΕΣΙΑ</p><h1 id="page-title">Η νομοθεσία, βήμα βήμα.</h1><p id="page-description">Μάθε πώς διαβάζεται ένας νόμος και βρες το κείμενο που σε ενδιαφέρει.</p></div><button id="open-import" class="button secondary"><span aria-hidden="true">＋</span> Εισαγωγή από τη Βουλή</button></section>
       <div id="notice" role="status" class="notice" hidden></div>
       <section id="picks-view" class="picks-page" aria-label="Επιλογές για διάβασμα" hidden>
         <div class="picks-intro"><p class="eyebrow">ΕΠΙΛΕΓΜΕΝΑ ΑΠΟ ΤΟ CODEX</p><h2>Νόμοι που αξίζουν μια δεύτερη ματιά.</h2><p>Τρεις διαδρομές: όσα φαίνονται παράλογα σήμερα, όσα δίνουν χώρο στην κατάχρηση εξουσίας και όσα βοηθούν στην καθημερινότητα.</p><p class="picks-scope">Προσωπική εκδοτική επιλογή από τη διαθέσιμη συλλογή, όχι κατάταξη όλων των ελληνικών νόμων. Οι χαρακτηρισμοί εκφράζουν κρίση· κάθε επιλογή εξηγεί το σκεπτικό της και παραπέμπει στο κείμενο.</p></div>
@@ -39,21 +39,19 @@
         <div id="picks-collections"></div>
       </section>
       <section id="sources-view" aria-label="Οδηγός και αναζήτηση νομοθεσίας">
-        <section class="gazette-home local-ai-home" aria-labelledby="local-ai-home-title" data-local-ai hidden>
-          <div><h2 id="local-ai-home-title">Local AI</h2><p>Δες την πρόοδο ελέγχου των ΦΕΚ ή συνομιλήσε με το Qwen.</p></div>
-          <a class="button primary" href="/laws/ai/">Άνοιξε το Local AI →</a>
-        </section>
         <section class="law-finder" aria-labelledby="finder-title">
           <p class="eyebrow">ΞΕΚΙΝΑ ΑΠΟ ΑΥΤΟ ΠΟΥ ΨΑΧΝΕΙΣ</p>
           <h2 id="finder-title">Ποιον νόμο θέλεις να βρεις;</h2>
           <form id="home-search-form" class="home-search" role="search" aria-label="Αναζήτηση αποθηκευμένων νόμων">
             <label class="visually-hidden" for="home-search">Αναζήτηση στο κείμενο, στον τίτλο ή στον αριθμό νόμου</label>
-            <div class="search-box"><span aria-hidden="true">⌕</span><input id="home-search" name="q" type="search" placeholder="Λέξη στο κείμενο, τίτλος ή αριθμός νόμου" aria-describedby="home-search-help" autocomplete="off"></div>
+            <div class="search-box"><span aria-hidden="true">⌕</span><input id="home-search" name="q" type="search" placeholder="Λέξη, τίτλος ή άρθρο 27 ν. 4727/2020" aria-describedby="home-search-help" autocomplete="off"></div>
             <button class="button primary" type="submit">Αναζήτηση <span aria-hidden="true">→</span></button>
           </form>
           <p id="home-search-help" class="finder-help">Αναζήτηση στη δική σου βιβλιοθήκη, στο αποθηκευμένο κείμενο και στις σημειώσεις σου.</p>
           <div class="search-examples"><span>Δοκίμασε:</span><button type="button" data-home-query="κλοπή">κλοπή</button><button type="button" data-home-query="4727/2020">4727/2020</button><button type="button" data-home-query="προσωπικά δεδομένα">προσωπικά δεδομένα</button><button class="text-link" type="button" data-home-query="">Όλοι οι νόμοι →</button></div>
         </section>
+        <div id="home-suggestions" class="suggestions" aria-live="polite" hidden></div>
+        <section class="shelf" id="reading-shelf" hidden aria-label="Η ανάγνωσή μου"></section>
         <section class="home-topics" aria-labelledby="home-topics-title">
           <div class="home-section-heading"><div><h2 id="home-topics-title">Βρες νόμους ανά θέμα</h2><p class="topic-intro">Σύντομοι οδηγοί για χόμπι, επαγγέλματα και καθημερινές δραστηριότητες στην Ελλάδα.</p></div></div>
           <div id="topic-guide-cards" class="topic-guide-cards"></div>
@@ -84,10 +82,11 @@
           <div class="history-footer"><a class="button secondary" href="#history" data-view="library">Διάβασε από τα παλαιότερα →</a><a href="https://www.hellenicparliament.gr/Vouli-ton-Ellinon/To-Politevma/Syntagmatiki-Istoria/" target="_blank" rel="noopener noreferrer">Ιστορική τεκμηρίωση · Βουλή ↗</a></div>
           <p class="history-coverage">Επιλεγμένα τεκμήρια μιας συλλογής που επεκτείνεται. Κάθε εγγραφή δείχνει αν διαθέτει ελεγμένη μεταγραφή, απόσπασμα ή μόνο πρωτότυπο PDF.</p>
         </section>
-        <section class="home-topics" aria-labelledby="home-library-topics-title">
+        <details class="filter-drawer"><summary>Όλες οι θεματικές ενότητες</summary><section class="home-topics" aria-labelledby="home-library-topics-title">
           <div class="home-section-heading"><h2 id="home-library-topics-title">Θεματικές ενότητες της βιβλιοθήκης</h2></div>
           <div id="home-topic-filters" class="topic-filters" role="group" aria-label="Θεματικές ενότητες της βιβλιοθήκης"></div>
         </section>
+        </details>
         <section class="law-guide" aria-labelledby="law-guide-title">
           <div class="home-section-heading"><div><p class="eyebrow">ΕΝΑΣ ΜΙΚΡΟΣ ΟΔΗΓΟΣ ΑΝΑΓΝΩΣΗΣ</p><h2 id="law-guide-title">Πώς είναι δομημένος ένας νόμος;</h2></div><span class="guide-symbol" aria-hidden="true">§</span></div>
           <p class="guide-intro">Από το γενικό στο συγκεκριμένο: ο νόμος χωρίζεται σε άρθρα, που μπορεί να περιέχουν παραγράφους και περιπτώσεις. Σε μεγαλύτερα κείμενα, τα άρθρα οργανώνονται σε μέρη, τμήματα ή κεφάλαια.</p>
@@ -97,7 +96,7 @@
             <li><span class="structure-example">παρ. 1</span><h3>Παράγραφος</h3><p>Υποδιαίρεση του άρθρου. Οι αριθμημένες παράγραφοι σημειώνονται ως 1, 2, 3…</p></li>
             <li><span class="structure-example">περ. α΄, β΄…</span><h3>Περίπτωση</h3><p>Πιο επιμέρους ρύθμιση μέσα σε μια παράγραφο, με μικρά ελληνικά γράμματα.</p></li>
           </ol>
-          <div class="citation-example"><div><span class="eyebrow">ΔΙΑΒΑΖΟΝΤΑΣ ΜΙΑ ΠΑΡΑΠΟΜΠΗ</span><p>«παρ. 1 του άρθρου 27 του ν. 4727/2020»</p></div><p>Βρες τον <strong>νόμο 4727 του 2020</strong>, άνοιξε το <strong>άρθρο 27</strong> και διάβασε την <strong>παράγραφο 1</strong>.</p><button class="button secondary" type="button" data-home-query="4727/2020">Βρες τον νόμο →</button></div>
+          <div class="citation-example"><div><span class="eyebrow">ΔΙΑΒΑΖΟΝΤΑΣ ΜΙΑ ΠΑΡΑΠΟΜΠΗ</span><p>«παρ. 1 του άρθρου 27 του ν. 4727/2020»</p></div><p>Βρες τον <strong>νόμο 4727 του 2020</strong>, άνοιξε το <strong>άρθρο 27</strong> και διάβασε την <strong>παράγραφο 1</strong>.</p><button class="button secondary" type="button" data-doc="law:4727:2020" data-target-article="27" data-target-paragraph="1">Άνοιξε την παράγραφο →</button></div>
           <div class="reading-tips"><div><h3>Πού βρίσκεται το πρωτότυπο;</h3><p>Στο ΦΕΚ, το Φύλλο Εφημερίδας της Κυβερνήσεως. Ο αριθμός του νόμου διαφέρει από τον αριθμό του φύλλου. Για αναζήτηση ΦΕΚ χρησιμοποίησε τεύχος, αριθμό και έτος.</p><a href="https://search.et.gr/el/simple-search/" target="_blank" rel="noopener noreferrer">Βρες το ΦΕΚ στο Εθνικό Τυπογραφείο ↗</a></div><div><h3>Πώς διαβάζονται οι αλλαγές;</h3><p>Ένας μεταγενέστερος νόμος μπορεί να τροποποιεί, να αντικαθιστά ή να καταργεί διατάξεις. Διάβασε μαζί το αρχικό άρθρο και τις αλλαγές του. Τα αποθηκευμένα πρωτότυπα εδώ δεν ενσωματώνουν αυτόματα τις μεταγενέστερες αλλαγές.</p></div></div>
           <p class="guide-attribution">Για τη δομή και τις συντομογραφίες: <a href="https://eclass.ekdd.gr/esdda/modules/document/index.php?course=L_EPIT_NOMO102&amp;download=%2F693c596bwEuf.pdf" target="_blank" rel="noopener noreferrer">Εγχειρίδιο Νομοπαρασκευαστικής Μεθοδολογίας ↗</a></p>
         </section>
@@ -125,20 +124,25 @@
       </section>
       <section id="stats" class="stats" aria-label="Στοιχεία βιβλιοθήκης" hidden></section>
       <section id="library-view" hidden>
-        <div class="library-intro"><div><p class="eyebrow">ΒΡΕΣ ΑΥΤΟ ΠΟΥ ΣΕ ΑΦΟΡΑ</p><h2>Ποιο θέμα σε ενδιαφέρει;</h2><p>Διάλεξε θέμα ή αναζήτησε έναν νόμο. Άνοιξε την εισαγωγή του για μια σύντομη εξήγηση και συντομεύσεις στα άρθρα.</p></div><span class="intro-symbol" aria-hidden="true">§</span></div>
+        <div class="library-toolbar"><div class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="Αναζήτηση στη βιβλιοθήκη" placeholder="Λέξη στο κείμενο, τίτλος ή αριθμός νόμου" autocomplete="off"><kbd>/</kbd></div><button id="open-text" class="button secondary">Προσθήκη κειμένου</button></div>
+        <details id="library-filters" class="filter-drawer"><summary id="filter-title">Φίλτρα και ταξινόμηση</summary>
+        <div class="mobile-import">
+          <button type="button" class="button secondary" data-open-import>Εισαγωγή από τη Βουλή</button>
+          <button type="button" class="button secondary" data-new-text>Προσθήκη κειμένου</button>
+        </div>
         <div id="topic-filters" class="topic-filters" role="group" aria-label="Φίλτρο θεματικής ενότητας"></div>
         <section id="category-summary" class="category-summary" aria-labelledby="category-summary-title" hidden>
           <h3 id="category-summary-title"></h3>
           <p id="category-summary-text"></p>
         </section>
-        <div class="library-toolbar"><div class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="Αναζήτηση στη βιβλιοθήκη" placeholder="Λέξη στο κείμενο, τίτλος ή αριθμός νόμου" autocomplete="off"><kbd>/</kbd></div><button id="open-text" class="button secondary">Προσθήκη κειμένου</button></div>
         <div class="library-sort-row"><label for="library-document-type">Είδος τεκμηρίου</label><select id="library-document-type"><option value="">Όλα τα τεκμήρια</option><option value="law">Μόνο νόμοι (Ν.)</option></select><label for="library-sort">Σειρά εμφάνισης</label><select id="library-sort"><option value="recent">Πρόσφατες προσθήκες</option><option value="oldest">Παλαιότερα πρώτα</option></select></div>
+        </details>
         <p id="search-context" class="search-context">Αναζήτηση στους τίτλους, στο αποθηκευμένο κείμενο και στις σημειώσεις. Δοκίμασε «κλοπή» ή «4727/2020».</p>
         <section id="topic-guide-matches" class="topic-guide-matches" aria-labelledby="topic-guide-matches-title" hidden>
           <h3 id="topic-guide-matches-title">Σχετικοί οδηγοί με απλά λόγια</h3>
           <ul id="topic-guide-match-list"></ul>
         </section>
-        <div class="library-layout"><section class="list-panel" aria-label="Κατάλογος νομοθεσίας"><div class="panel-heading"><h2 id="library-list-title">Τα έγγραφά σου</h2><span id="result-count">0 έγγραφα</span></div><div id="document-list" aria-live="polite"></div><div id="pagination" class="pagination"></div></section><article id="reader" class="reader" aria-label="Ανάγνωση εγγράφου"><div class="reader-empty"><div class="legal-symbol" aria-hidden="true">§</div><p class="eyebrow">Η ΔΙΚΗ ΣΟΥ ΝΟΜΙΚΗ ΒΙΒΛΙΟΘΗΚΗ</p><h2>Κάθε νόμος, στο πλαίσιό του.</h2><p>Επίλεξε ένα έγγραφο για το κείμενο, τις πηγές, τις συνδέσεις και τις σημειώσεις του.</p><div class="reader-empty-footer">Επίσημες πηγές <span>·</span> Τοπική αναζήτηση <span>·</span> Προσωπική τεκμηρίωση</div></div></article></div>
+        <div class="library-layout" id="library-layout"><section class="list-panel" aria-label="Κατάλογος νομοθεσίας"><div class="panel-heading"><h2 id="library-list-title">Τα έγγραφά σου</h2><span id="result-count">0 έγγραφα</span></div><div id="document-list" aria-live="polite"></div><div id="pagination" class="pagination"></div></section><article id="reader" class="reader" aria-label="Ανάγνωση εγγράφου"><div class="reader-empty"><div class="legal-symbol" aria-hidden="true">§</div><p class="eyebrow">Η ΔΙΚΗ ΣΟΥ ΝΟΜΙΚΗ ΒΙΒΛΙΟΘΗΚΗ</p><h2>Κάθε νόμος, στο πλαίσιό του.</h2><p>Επίλεξε ένα έγγραφο για το κείμενο, τις πηγές, τις συνδέσεις και τις σημειώσεις του.</p><div class="reader-empty-footer">Επίσημες πηγές <span>·</span> Τοπική αναζήτηση <span>·</span> Προσωπική τεκμηρίωση</div></div></article></div>
       </section>
       <section id="gazettes-view" class="gazette-page" aria-label="Ευρετήριο και πρόοδος ΦΕΚ" hidden>
         <section id="gazette-ai-review" class="gazette-section gazette-year-progress" aria-labelledby="gazette-ai-review-title" hidden>
@@ -259,6 +263,10 @@
     <p id="feedback-report-pending" hidden>Έχεις ήδη αναφορά για αυτό το κείμενο σε αναμονή εξέτασης.</p>
     <p id="feedback-status" role="status"></p>
     <p id="feedback-error" class="form-error" role="alert"></p>
+  </dialog>
+  <dialog id="study-dialog" aria-labelledby="study-title">
+    <div class="dialog-heading"><h2 id="study-title"></h2><button class="text-link" data-close="study-dialog" aria-label="Κλείσιμο">Κλείσιμο ×</button></div>
+    <div id="study-content"></div>
   </dialog>
 </body>
 </html>

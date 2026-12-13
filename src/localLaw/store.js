@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const neo4j = require('neo4j-driver');
 const { parseGreekLegalCitations, scopeNumberedCodeCitation } = require('../legal/citations');
 const { parseCodeReferences } = require('../legal/codeReferences');
+const { lawTarget, checkMarks, historyFor, savedText } = require('./reading');
 
 const fold = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ');
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -154,7 +155,8 @@ class LawStore {
     const guide = require('../../config/law-collection.json')[id];
     const sourceContent = [id, doc.title, metadata.short_title, metadata.category, guide?.short_title, guide?.category, guide?.summary, metadata.law_number, metadata.law_year, metadata.ministry, metadata.source_text,
       ...row.get('units').map(item => parse(item).text)].join('\n');
-    const annotatedContent = [sourceContent, annotation.summary, annotation.notes, ...(annotation.tags || [])].join('\n');
+    const annotatedContent = [sourceContent, annotation.summary, annotation.notes, ...(annotation.tags || []),
+      ...(parse(annotation.marks) || []).map(mark => mark.note)].join('\n');
     await tx.run(`MATCH (d:LegalDocument {namespace:$ns,id:$id})
       SET d.search_text=$content,d.source_search_text=$sourceContent,d.catalogue_metadata=$catalogue,d.chronology_key=$chronology`,
     { id, content: fold(annotatedContent), sourceContent: fold(sourceContent), catalogue: catalogueMetadata(doc.metadata),
@@ -354,19 +356,26 @@ class LawStore {
 
   async list({ q = '', page = 1, category = '', sort = 'recent', type = '', sourceOnly = false } = {}) {
     if (!['', 'law'].includes(type)) throw fail('Unknown document type.', 400);
-    const tokens = fold(q).match(/[\p{L}\p{N}]+/gu)?.slice(0, 20) || [];
+    const target = lawTarget(q);
+    const tokens = target ? [target.number, target.year] : fold(q).match(/[\p{L}\p{N}]+/gu)?.slice(0, 20) || [];
     const match = tokens.map(token => token + '*').join(' AND ');
     const offset = (Math.max(1, parseInt(page, 10) || 1) - 1) * 30;
     const index = sourceOnly ? 'law_source_search' : 'law_search';
     let start = match ? 'CALL db.index.fulltext.queryNodes($index,$match) YIELD node AS d, score WHERE d.namespace=$ns AND d.imported=true' : 'MATCH (d:LegalDocument {namespace:$ns,imported:true})';
+    if (target) start += ' AND (d.id=$exact OR EXISTS { MATCH (d)-[:HAS_REFERENCE]->(:LegalReference)-[:TARGETS]->(:LegalEntity {namespace:$ns,id:$exact}) } OR d.source_search_text =~ $citation)';
     const categoryIds = Object.entries(require('../../config/law-collection.json')).filter(([, guide]) => guide.category === category).map(([id]) => id);
     if (category) start += (match ? ' AND' : ' WHERE') + ' d.id IN $categoryIds';
     if (type === 'law') start += (match || category ? ' AND' : ' WHERE') + " d.id STARTS WITH 'law:'";
     return this.read(async tx => {
-      const total = (await tx.run(start + ' RETURN count(d) AS n', { index, match, categoryIds })).records[0].get('n');
-      const ordering = sort === 'oldest' ? 'd.chronology_key ASC,d.id' : (match ? 'score DESC,' : '') + 'd.updated_at DESC,d.id';
-      const result = await tx.run(start + ' RETURN d { .id,.title,.text_kind,.imported_at,.updated_at,metadata:d.catalogue_metadata } AS document ORDER BY ' + ordering + ' SKIP $offset LIMIT 30', { index, match, categoryIds, offset: neo4j.int(offset) });
-      return { items: result.records.map(r => this.summary(r.get('document'))), total, page: offset / 30 + 1, pageSize: 30 };
+      const params = { index, match, categoryIds, exact: target?.id || '', offset: neo4j.int(offset),
+        citation: target ? '(?s).*?(?<![0-9])' + target.number + '\\s*/\\s*' + target.year + '(?![0-9]).*' : '' };
+      const total = (await tx.run(start + ' RETURN count(d) AS n', params)).records[0].get('n');
+      const ordering = (target ? 'CASE WHEN d.id=$exact THEN 0 ELSE 1 END,' : '') +
+        (sort === 'oldest' ? 'd.chronology_key ASC,d.id' : (match ? 'score DESC,' : '') + 'd.updated_at DESC,d.id');
+      const result = await tx.run(start + ' WITH d' + (match ? ',score' : '') + ' ORDER BY ' + ordering +
+        ' SKIP $offset LIMIT 30 RETURN d { .id,.title,.text_kind,.imported_at,.updated_at,metadata:d.catalogue_metadata } AS document', params);
+      const items = result.records.map(r => this.summary(r.get('document')));
+      return { items, total, target, page: offset / 30 + 1, pageSize: 30 };
     });
   }
 
@@ -395,12 +404,47 @@ class LawStore {
         references: await supplementIndexedCitations(tx, units, references, document),
         incoming: incoming.records.map(r => r.toObject()),
         attachments: sources.records.map(r => { const p = r.get('s').properties; return { ...parse(p.payload), id: p.id, local_file: sourceOnly ? Boolean(p.local_file) : p.local_file || null }; }),
-        annotation: annotations?.records.length ? this.annotationValue(annotations.records[0].get('a').properties) : { summary: '', notes: '', tags: [], revision: 0 },
+        annotation: annotations?.records.length ? this.annotationValue(annotations.records[0].get('a').properties) : { summary: '', notes: '', tags: [], revision: 0, marks: [] },
         revisions: (revisions?.records || []).map(r => { const p = r.get('r').properties; return { ...parse(p.payload), revision: p.revision, created_at: p.created_at }; }) };
     });
   }
 
-  annotationValue(p) { return { summary: p.summary, notes: p.notes, tags: p.tags || [], revision: p.revision }; }
+  history(id) { return this.read(tx => historyFor(tx, id)); }
+  savedText(id, version, unit) { return this.read(tx => savedText(tx, id, version, unit)); }
+  async passages(ids, query) {
+    const phrase = fold(query).trim().replace(/\s+/gu, ' ').slice(0, 180);
+    if (!phrase || !ids.length) return [];
+    return this.read(async tx => {
+      const rows = await tx.run(`UNWIND $ids AS id
+        MATCH (d:LegalEntity {namespace:$ns,id:id,imported:true})
+        RETURN d.id AS id,d.metadata AS metadata`, { ids: ids.slice(0, 6) });
+      return rows.records.flatMap(row => {
+        const doc = parse(row.get('metadata'));
+        const text = (doc.source_text || doc.title || '').replace(/\s+/gu, ' ');
+        const folded = fold(text);
+        const index = folded.indexOf(phrase);
+        if (index < 0) return [];
+        return [{ id: row.get('id'), excerpt: text.slice(Math.max(0, index - 60), index + phrase.length + 100) }];
+      });
+    });
+  }
+  async cachedStats() {
+    const revision = await this.read(async tx => (await tx.run('MATCH (c:LawCollection {namespace:$ns}) RETURN c.write_lock AS revision')).records[0]?.get('revision'));
+    if (this.counts?.revision === revision && this.counts?.until > Date.now()) return this.counts.pending;
+    const pending = this.stats();
+    this.counts = { revision, until: Date.now() + 60000, pending };
+    try { return await pending; }
+    catch (error) { if (this.counts?.pending === pending) this.counts = null; throw error; }
+  }
+  async bookmarks() {
+    return this.read(async tx => {
+      const rows = await tx.run(`MATCH (d:LegalDocument {namespace:$ns,imported:true})-[:HAS_ANNOTATION]->(a:Annotation)
+        WHERE a.marks IS NOT NULL RETURN d.id AS id,d.title AS title,a.marks AS marks ORDER BY d.id`);
+      return rows.records.flatMap(row => (parse(row.get('marks')) || []).map(({ unit, label, kind }) =>
+        ({ id: row.get('id'), title: row.get('title'), unit, label, kind })));
+    });
+  }
+  annotationValue(p) { return { summary: p.summary, notes: p.notes, tags: p.tags || [], revision: p.revision, marks: parse(p.marks) || [] }; }
   async saveAnnotation(id, input) {
     if (typeof input.summary !== 'string' || typeof input.notes !== 'string' || !Array.isArray(input.tags) || input.tags.some(tag => typeof tag !== 'string')) throw fail('Summary, notes, and tags are required.', 400);
     return this.write(async tx => {
@@ -412,14 +456,15 @@ class LawStore {
       const current = result.records[0].get('a')?.properties.revision || 0;
       if (input.revision !== current) throw fail('These notes changed in another window. Reload before saving.', 409);
       const tags = [...new Set(input.tags.map(t => t.trim()).filter(Boolean))].slice(0, 30);
-      const value = { summary: input.summary, notes: input.notes, tags, revision: current + 1 };
+      const marks = input.marks === undefined ? parse(result.records[0].get('a')?.properties.marks) || [] : checkMarks(input.marks, id);
+      const value = { summary: input.summary, notes: input.notes, tags, marks, revision: current + 1 };
       await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id})
         MERGE (a:LegalEntity {namespace:$ns,id:$annotationId}) SET a:Annotation,
-        a.summary=$summary,a.notes=$notes,a.tags=$tags,a.revision=$revision
+        a.summary=$summary,a.notes=$notes,a.tags=$tags,a.marks=$marks,a.revision=$revision
         MERGE (d)-[:HAS_ANNOTATION]->(a)
         CREATE (r:LegalEntity:Revision {namespace:$ns,id:$revisionId,revision:$revision,payload:$payload,created_at:$now})
         MERGE (d)-[:HAS_REVISION]->(r)`, { id, annotationId: 'annotation:' + id, revisionId: 'revision:' + id + ':' + value.revision,
-        ...value, revision: neo4j.int(value.revision), payload: JSON.stringify(value), now: new Date().toISOString() });
+        ...value, marks: JSON.stringify(marks), revision: neo4j.int(value.revision), payload: JSON.stringify(value), now: new Date().toISOString() });
       await this.indexDocument(tx, id);
       return value;
     });

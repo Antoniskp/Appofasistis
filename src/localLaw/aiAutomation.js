@@ -12,28 +12,43 @@ const { makeDraft } = require('../../scripts/review-laws-local');
 const { discoverBuildLaw } = require('./aiCoverage');
 const reviewedScans = require('../../config/law-ai-reviewed-scans.json');
 
-// Old runs skipped failed IDs forever, even after the masthead parser and
-// native page verifier changed. Give affected drafts one fresh attempt.
-const reviewVersion = 3;
+// Retry failures affected by each extractor upgrade once.
+const reviewVersion = 4;
+const extractionFailure = /^(?:The Gazette is a scan|OCR |No complete articles passed|The printed article sequence|The primary ratification|The (?:sole article|ratified text|full law text)|An article crosses a PDF-only page|Gazette page \d+ has no verified law text)/;
 const scans = new Set(reviewedScans.map(scan => lawId(scan.number, scan.year)));
 function needsRecheck(id, flag) {
   if (flag.reviewVersion >= reviewVersion) return false;
-  if (scans.has(id) || /^Page \d+ (?:has findings|needs source review)/.test(flag.reason)) return true;
+  if (scans.has(id) || extractionFailure.test(flag.reason)) return true;
+  if ((flag.reviewVersion ?? 0) < 3 && /^Page \d+ (?:has findings|needs source review)/.test(flag.reason)) return true;
   if (flag.reviewVersion >= 1) return false;
   return /^(The printed law number, date, title, or Gazette issue could not be verified\.|fetch failed)/.test(flag.reason) ||
     flag.reason.includes('law-ai-reviewed-scans.json');
 }
 
-function pageRechecks(output, flags, queue) {
+function upgradeQueue(output, flags, queue) {
   const pending = new Set(queue.map(law => lawId(law.number, law.year)));
-  return Object.entries(flags)
-    .filter(([id, flag]) => !pending.has(id) && flag.reviewVersion === 2 && needsRecheck(id, flag))
+  const eligible = Object.entries(flags).filter(([id, flag]) => !pending.has(id) && needsRecheck(id, flag));
+  const pages = eligible.filter(([, flag]) => !extractionFailure.test(flag.reason))
     .map(([, { year, number, batchKey }]) => {
       const file = path.join(output, 'law-ai', year, number, `law-${number}-${year}.draft.json`);
       return { year, number, key: batchKey, size: fs.statSync(file, { throwIfNoEntry: false })?.size ?? Infinity };
     })
     .sort((a, b) => a.size - b.size)
     .map(({ size, ...law }) => law);
+  // Alternate expensive scans and supplements with the existing pass.
+  const groups = [[], [], []];
+  for (const [, flag] of eligible) {
+    if (!extractionFailure.test(flag.reason)) continue;
+    const group = /article sequence/.test(flag.reason) ? 0 : /scan|OCR/.test(flag.reason) ? 2 : 1;
+    groups[group].push({ year: flag.year, number: flag.number, key: flag.batchKey });
+  }
+  const combined = [...pages];
+  const rounds = Math.max(...groups.map(group => group.length), Math.ceil(queue.length / 4));
+  for (let i = 0; i < rounds; i++) {
+    for (const group of groups) if (group[i]) combined.push(group[i]);
+    combined.push(...queue.slice(i * 4, i * 4 + 4));
+  }
+  return combined;
 }
 
 function pendingRechecks(output, flags) {
@@ -80,7 +95,7 @@ async function reviewLaw({ output, input, batch, number, signal }) {
   }
 }
 
-async function processLaw({ output, batch, number, signal, store }) {
+async function processLaw({ output, batch, number, signal, store, pageBudget }) {
   const id = lawId(number, batch.year);
   const sources = await store.sourceKinds([id], { completeOnly: true });
   if (sources.get(id) === 'source_text') return false;
@@ -93,11 +108,13 @@ async function processLaw({ output, batch, number, signal, store }) {
   try {
     const name = `law-${number}-${batch.year}`;
     const input = path.join(scratch, `laws-${batch.year}`);
-    let proof = await prepareGazette({ output: scratch, year: batch.year, number, verify: true, allowScan: true, log, signal });
+    const ocrCache = path.join(batch.directory, number);
+    let proof = await prepareGazette({ output: scratch, year: batch.year, number, verify: true, allowScan: true,
+      log, signal, ocrCache, pageBudget });
     const scan = proof.scan;
     if (scan) {
       const reviewDraft = path.join(batch.directory, number, 'ocr.txt');
-      proof = await prepareScanText({ output: scratch, scan, reviewDraft, signal, log });
+      proof = await prepareScanText({ output: scratch, scan, reviewDraft, signal, log, pageBudget });
     }
     const extraction = JSON.parse(await files.readFile(path.join(input, name + '.json'), 'utf8'));
     assertCompleteSource(extraction, proof);
@@ -156,12 +173,23 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
     let added = false;
     let failure;
     try {
-      added = await process({ output, batch, number, signal });
+      added = await process({ output, batch, number, signal, pageBudget: progress.build ? 6 : 0 });
     } catch (issue) {
       signal.throwIfAborted();
       if (issue.pauseAutomation || issue.status === 503 || issue.code === 'ENOSPC' ||
           /^(fetch failed|Official Gazette download returned HTTP (403|429|5\d\d))/.test(issue.message)) throw issue;
       const reason = issue.message.slice(0, 400);
+      if (progress.build && /^OCR checkpoint saved\. Continue from PDF page \d+\.$/.test(reason)) {
+        const build = progress.build;
+        const work = { year: batch.year, number, key: batch.key, checkpoint: reason };
+        const previous = state.build.found || state.build.queue[0];
+        if (previous?.checkpoint !== reason) {
+          build.queue = [...build.queue, work];
+          build.checked--;
+          save({ current: null, ...progress });
+          return;
+        }
+      }
       failure = { batchKey: batch.key, number, year: batch.year, reason, reviewVersion };
     }
     // A reviewer can finish a different law while this one is running.
@@ -175,8 +203,8 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
   async function runBuild(signal) {
     // Keep the user's interrupted range and explicit retry list intact.
     if (state.build.reviewVersion !== reviewVersion) {
-      const extra = pageRechecks(output, state.flags, state.build.queue);
-      save({ build: { ...state.build, reviewVersion, queue: [...extra, ...state.build.queue] } });
+      const queue = upgradeQueue(output, state.flags, state.build.queue);
+      save({ build: { ...state.build, reviewVersion, queue } });
     }
     while (!signal.aborted) {
       const build = state.build;
@@ -287,7 +315,8 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
       const flagged = Object.entries(flags).map(([id, flag]) => queued.has(id) ? { ...flag, queued: true } : flag);
       return { ...status, batchKey: build?.activeKey || status.batchKey,
         remaining: build ? 0 : remaining.length, retriesRemaining: build ? 0 : retries?.length || 0, retryOnly: !build && Boolean(retryOnly),
-        ...(build && { build: { checked: build.checked, pending: build.queue.length, unconfirmed: build.unconfirmed || 0 } }),
+        ...(build && { build: { checked: build.checked, pending: build.queue.length, unconfirmed: build.unconfirmed || 0,
+          ocrPaused: build.queue.filter(item => item.checkpoint).length } }),
         resumable: canResume(), flagged: flagged.length, flags: flagged.reverse() };
     },
     build(plan) {

@@ -130,6 +130,61 @@ def quoted_numbered_headings(pages, headings):
         first_line = re.match(r'\n[^\n]+', after_heading)
         if first_line:
             nested[page, heading.start()] = dict(page=page, anchor=heading[0] + first_line[0])
+    # A quoted amendment can insert an entire chapter, including headings
+    # on subsequent pages. Require the enclosing sequence to resume and
+    # prove that all the intervening headings are inside the quotation.
+    for i, (page, parent) in enumerate(headings[:-2]):
+        expected = int(parent[1]) + 1
+        if int(headings[i + 1][1][1]) == expected:
+            continue
+        j = i + 1
+        # A quoted convention may itself run from Article 1 past the
+        # expected number. Only consider the complete run, never a prefix.
+        if headings[j][1][1] == '1':
+            while j + 1 < len(headings) and int(headings[j+1][1][1]) == int(headings[j][1][1]) + 1:
+                j += 1
+            j += 1
+        while j < len(headings) and int(headings[j][1][1]) != expected:
+            if j > i + 1 and int(headings[j][1][1]) != int(headings[j - 1][1][1]) + 1:
+                break
+            j += 1
+        if j == len(headings) or int(headings[j][1][1]) != expected:
+            continue
+        last_page, following = headings[j]
+        if any(not body for body in pages[page-1:last_page]):
+            continue
+        pieces = pages[page-1:last_page]
+        pieces[-1] = pieces[-1][:following.start()]
+        pieces[0] = pieces[0][parent.end():]
+        body = '\n'.join(pieces)
+        matches = list(recent.GAZETTE_HEADING.finditer(body))
+        if len(matches) != j-i-1:
+            continue
+        intro = list(re.finditer(r'ως\s+εξής\s*:\s*«', body[:matches[0].start()]))
+        if not intro:
+            continue
+        depth = 1
+        for token in re.finditer('[«»]', body[intro[-1].end():]):
+            depth += 1 if token[0] == '«' else -1
+            if not depth:
+                break
+        if depth or intro[-1].end() + token.start() <= matches[-1].end():
+            # Some chapter insertions omit a closing guillemet. Require the
+            # printed insertion number, repeated chapter name and a return
+            # to the next chapter of the enacting law.
+            insertion = re.search(
+                r'Μετά\s+από\s+το\s+άρθρο\s+(\d+)\s+του\s+ν\.\s+\d+/\d{4}\s+\([^)]+\)\s+'
+                r'προστίθεται\s+Κεφάλαιο\s+([Α-ΩA-Z]+)[’΄]\s+ως\s+εξής\s*:\s*«ΚΕΦΑΛΑΙΟ\s+\2[’΄]',
+                body[:matches[0].start()])
+            if (not insertion or int(insertion[1]) + 1 != int(matches[0][1]) or
+                    not re.search(r'(?m)^ΚΕΦΑΛΑΙΟ [Α-ΩA-Z]+[’΄]\s*\n', body[matches[-1].end():])):
+                continue
+        for p, heading in headings[i+1:j]:
+            text = pages[p-1]
+            anchor = text[heading.start():].split('\n', 2)
+            anchor = '\n'.join(anchor[:2])
+            if text.count(anchor) == 1:
+                nested[p, heading.start()] = dict(page=p, anchor=anchor)
     return nested
 
 
@@ -614,7 +669,8 @@ def native_text_page(page, expected, first_heading, last, entry, joined_word=Fal
         return False
     start, stop = 0, len(raw)
     if first_heading:
-        heading = recent.HEADING.search(raw)
+        heading = (recent.ORDINAL_HEADING if recent.ORDINAL_HEADING.fullmatch(first_heading)
+                   else recent.GAZETTE_HEADING).search(raw)
         if not heading or heading[0].strip() != first_heading:
             return False
         start = heading.start()
@@ -662,9 +718,9 @@ def verify_native_text(directory, year, number):
     source_bytes = (directory / (name + '.json')).read_bytes()
     source = json.loads(source_bytes.decode('utf-8-sig'))
     pages = []
-    if (source.get('extraction_profile') != 'recent_gazette_v1' or
+    if (source.get('extraction_profile') not in ('recent_gazette_v1', 'ratification_with_annex_v1') or
             source.get('coverage', 'articles') != 'articles' or source.get('coverage_note') or
-            source.get('annex') or not source.get('closing')):
+            not source.get('closing')):
         return {'pages': pages}
     reader, entry, _ = read_gazette(directory, year, number)
     if source['sha256'] != entry['pdf_sha256'] or source['page_count'] != len(reader.pages):
@@ -674,17 +730,19 @@ def verify_native_text(directory, year, number):
     last = source['closing']['source_page']
     expected = [[] for _ in reader.pages]
     joins = set()
-    for section in sections:
+    for section in sections + ([source['annex']] if source.get('annex') else []):
         for left, right in zip(section['page_spans'], section['page_spans'][1:]):
             if (right['page'] == left['page'] + 1 and left['end'] == right['start'] and
                     re.match(r'[α-ωάέήίόύώϊϋΐΰ]', section['text'][right['start']:])):
                 joins.add(left['page'])
         for span in section['page_spans']:
             parts = expected[span['page'] - 1]
-            if span['start'] == 0:
+            if span['start'] == 0 and section is not source.get('annex'):
                 parts.append(section['original_label'])
             parts.append(section['text'][span['start']:span['end']])
     for i in range(last, first - 1, -1):
+        if i in source.get('ocr_pages', []) or not expected[i-1]:
+            continue
         if native_text_page(reader.pages[i - 1], '\n'.join(expected[i - 1]),
                             sections[0]['original_label'] if i == first else None, i == last, entry,
                             joined_word=i in joins and bool(pages) and pages[-1] == i + 1):
@@ -748,7 +806,177 @@ def blank_page(page):
         operator in (b'q', b'Q', b'cm') for _, operator in contents.operations))
 
 
-def prepare(directory, year, number, output=None):
+def large_page_image(page):
+    """Detect substantial scanned material even on pages with selectable text."""
+    resources = page.get('/Resources')
+    objects = resources.get_object().get('/XObject') if resources else None
+    objects = objects.get_object() if objects else {}
+    contents = page.get_contents()
+    if contents is None:
+        return False
+    area = float(page.mediabox.width) * float(page.mediabox.height)
+    if area <= 0:
+        return False
+    painted = 0
+    scale = 1
+    stack = []
+    for args, op in contents.operations:
+        if op == b'q':
+            stack.append(scale)
+        elif op == b'Q':
+            scale = stack.pop() if stack else 1
+        elif op == b'cm':
+            a, b, c, d = map(float, args[:4])
+            scale *= abs(a * d - b * c)
+        elif op == b'INLINE IMAGE' or (op == b'Do' and args[0] in objects and
+                                       objects[args[0]].get_object().get('/Subtype') == '/Image'):
+            painted += scale
+            if painted >= area * 0.1:
+                return True
+    return False
+
+
+def spanned_text(parts):
+    spans, text = [], ''
+    for page, part in parts:
+        if not part.strip() or '\ufffd' in part:
+            raise ValueError(f'Gazette page {page} has no verified law text. Check the original annex.')
+        if spans:
+            text += '\n\n'
+        start = len(text)
+        text += part
+        spans.append(dict(page=page, start=start, end=len(text)))
+    return dict(text=text, source_page=spans[0]['page'], source_pages=[span['page'] for span in spans], page_spans=spans)
+
+
+ANNEX_TITLE = re.compile(r'ΠΑΡΑΡΤΗΜΑ(?:[ \t]+[Α-ΩA-Z0-9]+[΄’]?)?', re.I)
+
+
+def separate_annex(source):
+    """Split an explicitly labelled full-page annex out of the last numbered article."""
+    last = source['sections'][-1]
+    spans = last['page_spans']
+    for i, span in enumerate(spans[1:], 1):
+        label = last['text'][span['start']:span['end']].splitlines()[0].strip()
+        if not ANNEX_TITLE.fullmatch(label):
+            continue
+        before = last['text'][:span['start']].rstrip()
+        if not before.endswith(('.', ':')) or before.count('«') != before.count('»'):
+            continue
+        annex = spanned_text((s['page'], last['text'][s['start']:s['end']]) for s in spans[i:])
+        if annex['source_pages'][-1] < source['closing']['source_page'] - 1:
+            return
+        last.update(text=before, page_spans=spans[:i], source_pages=last['source_pages'][:i])
+        source['annex'] = dict(label=label, **annex)
+        return
+
+
+def ratification_range(source, pages, headings):
+    # Only promote a single complete run of supplement pages bounded by
+    # an introduction and the next enactment heading or publication order.
+    if not headings or headings[0][0] != 1 or len(headings) != len(source['sections']):
+        return
+    first = source['sections'][0]
+    intro = pages[0][headings[0][1].end():].strip()
+    if (intro != first['text'] or not intro.endswith(':') or
+            not re.search(r'(?m)^(?:\d+\.\s+)?(?:Κυρώνεται|Κυρώνονται|Εγκρίνεται|Εγκρίνονται)\b', intro)):
+        return
+    orders = [(i, m) for i, text in enumerate(pages, 1) for m in CLOSING.finditer(text)]
+    if len(orders) != 1:
+        return
+    closing_page, order = orders[0]
+    closing_text = pages[closing_page-1][order.start():]
+    if not PUBLICATION_ORDER.match(review_text(closing_text)):
+        return
+    if len(headings) == 1:
+        if not publication_order_only(pages[closing_page-1]):
+            return
+        end = closing_page
+    else:
+        end, resume = headings[1]
+        if pages[end-1][:resume.start()].strip():
+            return
+        # The ratification parser can otherwise overlook a second embedded
+        # agreement or a prefix before a later article.
+        for index, (page, heading) in enumerate(headings[1:], 1):
+            stop, marker = headings[index+1] if index+1 < len(headings) else orders[0]
+            if stop < page:
+                return
+            body = pages[page-1:stop]
+            body[-1] = body[-1][:marker.start()]
+            body[0] = body[0][heading.end():]
+            actual = PUBLISHER_ADDRESS.sub('', '\n'.join(body)) if index == len(headings)-1 else '\n'.join(body)
+            if review_text(actual) != review_text(source['sections'][index]['text']):
+                return
+    if end <= 2 or any(text.strip() for text in pages[closing_page:]):
+        return
+    if set(range(2, end)) != {i for i in source['pdf_only_pages'] if i <= closing_page}:
+        return
+    source['closing'] = dict(source_page=closing_page, source_pages=[closing_page], text=closing_text)
+    return list(range(2, end))
+
+
+def recover_supplements(source, pages, headings, directory, cache, limit, progress):
+    from scan_law_ocr import PageReader, article_text, consensus, trusted_body
+    pending = set(source.get('pdf_only_pages', []))
+    ratified = ratification_range(source, pages, headings) if headings else None
+    if headings and not ratified:
+        return
+    if not headings:
+        separate_annex(source)
+    pdf = directory / f"law-{source['number']}-{source['year']}.pdf"
+    ocr = PageReader(pdf, dict(pdf_sha256=source['sha256']), cache, limit)
+    scanned, uncertain = [], []
+
+    def get_page(i):
+        text = pages[i-1]
+        if text and not re.search(r'[\ufffd\u0250-\u02af\ue000-\uf8ff]', text):
+            return text
+        candidates = ocr.read(i, annex=True)
+        progress(i, len(pages))
+        scanned.append(i)
+        agreed = consensus(candidates)
+        if not agreed and all(trusted_body(lines) for lines in candidates) and len({
+                article_text(lines) for lines in candidates}) == 1:
+            agreed = candidates[0]
+        if not agreed:
+            uncertain.append(i)
+        # Disputed OCR is only a comparison draft. It cannot clear a page.
+        return article_text(agreed or max(candidates, key=lambda lines: sum(
+            score for line in lines for _, score in line.confidence)))
+
+    if ratified:
+        source['annex'] = dict(label='Κυρούμενο κείμενο', **spanned_text((i, get_page(i)) for i in ratified))
+        pending.difference_update(ratified)
+        source.pop('coverage_note', None)
+        source['coverage'] = 'articles'
+        source['extraction_profile'] = 'ratification_with_annex_v1'
+    elif pending:
+        # A page inside a continuous article can be a scanned schedule.
+        # Do not infer the parent across a gap between separate articles.
+        for section in source['sections'] + ([source['annex']] if source.get('annex') else []):
+            spans = section['page_spans']
+            missing = pending.intersection(range(spans[0]['page'] + 1, spans[-1]['page']))
+            if not missing:
+                continue
+            parts = {s['page']: section['text'][s['start']:s['end']] for s in spans}
+            for i in sorted(missing):
+                recovered = get_page(i)
+                if section is not source.get('annex') and re.search(r'(?im)^\s*[ΑΆA]ρθρο\b', recovered):
+                    raise ValueError(f'An article boundary on OCR page {i} needs source review.')
+                parts[i] = recovered
+            section.update(spanned_text(sorted(parts.items())))
+            pending.difference_update(missing)
+    if scanned:
+        source['ocr_pages'] = scanned
+        source['ocr_review_pages'] = uncertain
+    if ratified or scanned:
+        source['pdf_only_pages'] = sorted(pending)
+        if pdf_digest(pdf) != source['sha256']:
+            raise ValueError('The Gazette changed during annex extraction.')
+
+
+def prepare(directory, year, number, output=None, cache=None, limit=None, progress=None):
     reader, entry, law_title = read_gazette(directory, year, number)
     output = output or directory / f'law-{number}-{year}.json'
     profile = reviewed_profile(entry)
@@ -764,10 +992,10 @@ def prepare(directory, year, number, output=None):
         pdf_only.update(publisher_pages)
     pages = ['' if i in pdf_only else recent.reviewed_page_order(native_page(page, entry), page_order.get(str(i)))
              for i, page in enumerate(reader.pages, 1)]
-    if 'ratification' in profile:
+    if 'ratification' in profile or (cache and not profile):
         pages[0] = recent.without_masthead(pages[0], entry['fek_number'])
     ordinals = [(page, match) for page, text in enumerate(pages, 1) for match in recent.ORDINAL_HEADING.finditer(text)]
-    numbers = [(page, match) for page, text in enumerate(pages, 1) for match in recent.HEADING.finditer(text)]
+    numbers = [(page, match) for page, text in enumerate(pages, 1) for match in recent.GAZETTE_HEADING.finditer(text)]
     contents_pages = []
     drafted = None
     if 'ratification' in profile:
@@ -812,6 +1040,10 @@ def prepare(directory, year, number, output=None):
             raise ValueError('An article contains undecodable Gazette text and needs source review.')
         output.write_text(json.dumps(drafted, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
     source = drafted if drafted else json.loads(output.read_text(encoding='utf8'))
+    if cache and not profile and (drafted or source.get('extraction_profile') == 'recent_gazette_v1'):
+        recover_supplements(source, pages, ordinals if drafted else [], directory, cache, limit, progress)
+        if source.get('annex') or source.get('ocr_pages'):
+            output.write_text(json.dumps(source, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
     closing = source.get('closing')
     after_closing = closing.get('source_pages', [closing['source_page']])[-1] if closing else len(pages)
     blank_pages = [i for i in range(after_closing + 1, len(pages) + 1) if blank_page(reader.pages[i - 1])]
@@ -823,6 +1055,11 @@ def prepare(directory, year, number, output=None):
             if sentence:
                 publication_orders[i] = sentence[0]
     return {
+        'imagePages': [i for i, page in enumerate(reader.pages, 1)
+                       if i not in source.get('reviewed_table_pages', []) and
+                       i not in source.get('ocr_pages', []) and large_page_image(page)],
+        'annexPages': source['annex']['source_pages'] if source.get('annex') and cache else [],
+        'ocrReviewPages': source.get('ocr_review_pages', []),
         'contentsPages': contents_pages,
         'publisherPages': publisher_pages,
         'blankPages': blank_pages,
@@ -834,6 +1071,12 @@ if __name__ == '__main__':
     logging.getLogger('pypdf').setLevel(logging.ERROR)
     try:
         directory, year, number = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+        cache, limit = None, None
+        if len(sys.argv) >= 8 and sys.argv[-3] == '--ocr-cache':
+            cache, limit = Path(sys.argv[-2]), int(sys.argv[-1]) or None
+            del sys.argv[-3:]
+        def progress(page, total):
+            print(f'OCR page {page}/{total}', flush=True)
         if sys.argv[4:] == ['--identify']:
             print(json.dumps(identify_gazette(directory, year, number)))
         elif sys.argv[4:] == ['--identify-many']:
@@ -842,6 +1085,19 @@ if __name__ == '__main__':
             print(json.dumps(identify_scan(directory, year, number)))
         elif sys.argv[4:] == ['--scan-info']:
             print(json.dumps(scan_info(directory, year, number)))
+        elif sys.argv[4:] == ['--review-info']:
+            info = scan_info(directory, year, number)
+            try:
+                _, entry, title = read_gazette(directory, year, number)
+                info.update(entry, title=title)
+            except ValueError:
+                pass  # The reviewer can still save work against this PDF.
+            print(json.dumps(info))
+        elif len(sys.argv) == 6 and sys.argv[4] == '--page-text':
+            reader = PdfReader(directory / f'law-{number}-{year}.pdf')
+            page = reader.pages[int(sys.argv[5]) - 1]
+            decode_legacy_fonts(page)
+            print(json.dumps({'text': recent.clean(page.extract_text() or '')}))
         elif sys.argv[4:] == ['--verify-text']:
             print(json.dumps(verify_native_text(directory, year, number)))
         elif len(sys.argv) == 8 and sys.argv[4] == '--transcribe-scan':
@@ -850,11 +1106,12 @@ if __name__ == '__main__':
             if (identity['year'], identity['number']) != (year, number):
                 raise ValueError('The OCR request does not match the law identity.')
             source = transcribe(directory / f'law-{number}-{year}.pdf', identity, Path(sys.argv[7]),
-                                progress=lambda page, total: print(f'OCR page {page}/{total}', flush=True))
+                                progress=progress, cache=cache, limit=limit)
             Path(sys.argv[6]).write_text(json.dumps(source, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
             print(json.dumps({'coverage': source['coverage'], 'articles': len(source['sections'])}))
         else:
-            evidence = prepare(directory, year, number, Path(sys.argv[4]) if len(sys.argv) > 4 else None)
+            evidence = prepare(directory, year, number, Path(sys.argv[4]) if len(sys.argv) > 4 else None,
+                               cache=cache, limit=limit, progress=progress)
             if len(sys.argv) > 4:
                 print(json.dumps(evidence))
     except GazetteScan as error:

@@ -13,7 +13,7 @@ let queueUnavailable = false;
 let batchStarting = false;
 let automaticAction = false;
 const readyToAdd = law => law.pdf && law.total && law.checked === law.total && law.report &&
-  !law.added && !law.archivalScan && !law.incompleteText && !law.automationFlag;
+  !law.added && !law.archivalScan && !law.incompleteText && !law.automationFlag && !law.humanReview;
 const hasPageTotal = law => law.total > 0 && law.checked <= law.total && !(law.added && !law.checked);
 
 async function request(path, data, signal) {
@@ -36,6 +36,12 @@ function pdfLink(law, page, text = 'Official Gazette') {
 
 function findingsButton(law, text = 'Findings') {
   return `<button type="button" class="link-button" data-law="${html(law.number)}" data-year="${html(law.year)}">${html(text)}</button>`;
+}
+
+function reviewButton(law) {
+  const caption = law.humanReview ? 'Resume review' : 'Review';
+  return `<button type="button" class="button review-law" data-compare="law:${html(law.number)}:${html(law.year)}"
+    aria-label="${caption} law ${html(label(law))}">${caption}${law.pageCount ? ' (' + number(law.pageCount) + ')' : ''}</button>`;
 }
 
 function findingItem(item) {
@@ -111,7 +117,8 @@ function renderBatch(batch) {
       <th scope="row">${html(label(law))}${law.title ? `<span class="law-title" lang="el" title="${html(law.title)}">${html(law.title)}</span>` : ''}<span>${number(law.articles)} ${law.articles === 1 ? 'article' : 'articles'}</span></th>
       <td><span class="law-state ${lawStatus}">${text}</span></td>
       <td>${pages}</td>
-      <td><div class="file-links">${pdfLink(law)}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
+      <td><div class="file-links">${state.canWrite && state.reviewEditor && !isActive && !law.added && !law.incompleteText ? reviewButton(law) : ''}
+        ${pdfLink(law)}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
         ${law.ocrDraft ? `<a href="${html(artifact(law, 'ocr'))}" download>OCR review draft</a>` : ''}
         ${law.checked ? findingsButton(law) : ''}${law.report ? `<a href="${html(artifact(law, 'report'))}" download>Report</a>` : ''}
         ${law.added || law.archivalScan || law.incompleteText ? `<a href="/laws/#${html(library)}">Open in LawDB</a>` : ''}</div>
@@ -172,7 +179,7 @@ function renderCoverage(coverage) {
     `<tr><th scope="row">${html(row.year)}</th>${Object.keys(fields).map(field => `<td>${number(row[field])}</td>`).join('')}</tr>`).join('');
   const search = coverage.unconfirmed ? `new publications and ${number(coverage.unconfirmed)} numbering gaps` : 'new publications';
   $('#build-description').textContent = state.automation?.build
-    ? 'The library pass checks new publications, gaps and earlier laws. Existing text is preserved. Unresolved drafts stay flagged.'
+    ? 'The worker checks article numbering, extracts annexes and runs OCR on scans. Long scans resume in groups of six pages. Existing text is preserved.'
     : `Build LawDB checks ${search}, reviews ${number(coverage.pending)} candidates and looks for older laws. Existing text is preserved.`;
 }
 
@@ -188,6 +195,7 @@ function renderAutomation(automatic, previous) {
     paused: 'Automatic review paused.', complete: 'Automatic review finished.' };
   const counts = [];
   if (automatic.build) counts.push(`${number(automatic.build.checked)} checked this pass`, `${number(automatic.build.pending)} in queue`);
+  if (automatic.build?.ocrPaused) counts.push(number(automatic.build.ocrPaused) + ' queued with saved OCR progress');
   if (automatic.retriesRemaining) counts.push(`${number(automatic.retriesRemaining)} flagged to retry`);
   if (automatic.remaining && !automatic.retryOnly && !automatic.retriesRemaining) counts.push(`${number(automatic.remaining)} left in batch`);
   if (automatic.status !== 'idle') {
@@ -206,11 +214,11 @@ function renderAutomation(automatic, previous) {
 
 let flagLimit = 40;
 const types = {
-  all: ['All flags', 'Start with Compare pages. The library pass handles laws marked for automatic recheck.'],
-  pages: ['Compare pages', 'Check the original beside the draft. Confirm only exact matches. Mark an omission or incorrect text for correction.'],
-  queued: ['Automatic recheck', 'Already in the library queue. Let the worker check these before reviewing them yourself.'],
-  scans: ['Scans and OCR', 'Open the batch to download any OCR draft. Transcriptions need to be checked against the scan.'],
-  coverage: ['Missing material', 'These laws need complete articles, tables or annexes. Page confirmation cannot fill the gaps.'],
+  all: ['All flags', 'Use Review to correct a draft or transcribe a missing article. Start with Compare pages for completed drafts.'],
+  pages: ['Compare pages', 'Review the original beside the draft. Edit any page, including pages with no AI findings.'],
+  queued: ['Automatic recheck', 'The worker retries scans, annexes and article numbering automatically. The reasons below are from earlier checks.'],
+  scans: ['Scans and OCR', 'Review the scan and save transcriptions. Unverified Gazette identities stay in draft.'],
+  coverage: ['Missing material', 'Transcribe the complete law from the PDF, including all articles, tables and annexes.'],
   extraction: ['Other extraction issues', 'Check the Gazette identity, headings and article boundaries before retrying.'],
 };
 function flagType(flag) {
@@ -236,10 +244,10 @@ function renderFlags() {
   $('#automatic-flag-list').innerHTML = matches.slice(0, flagLimit).map(flag => {
     const retrying = flag.number === automatic.current?.number && flag.year === automatic.current?.year;
     const id = html(`law:${flag.number}:${flag.year}`);
-    const compare = flagType(flag) === 'pages' && !retrying;
+    const compare = (state.reviewEditor || flagType(flag) === 'pages') && !retrying && !flag.reason.startsWith('The saved text has coverage limits');
     const page = /^(?:Gazette page|Page) (\d+) /.exec(flag.reason)?.[1];
     return `<li><a href="?${html(new URLSearchParams({ batch: flag.batchKey }))}">Law ${html(label(flag))}</a> ·
-      ${compare ? `<button type="button" class="link-button" data-compare="${id}">Compare pages${flag.pageCount ? ' (' + number(flag.pageCount) + ')' : ''}</button> · ` : ''}
+      ${compare ? reviewButton(flag) + ' · ' : ''}
       ${pdfLink(flag, page, page ? 'Gazette page ' + page : 'Official PDF')} ·
       ${flag.queued ? 'Automatic recheck · ' : ''}${html(retrying ? 'Checking again…' : flag.reason)}
       <button type="button" class="link-button" data-retry-law="${id}" aria-label="Retry law ${html(label(flag))}">Retry</button></li>`;
@@ -336,31 +344,194 @@ $('#automatic-flag-list').addEventListener('click', event => {
   if (button && !button.disabled) setAutomatic('retry', { ids: [button.dataset.retryLaw] });
 });
 
+$('#queue-rows').addEventListener('click', event => {
+  const button = event.target.closest('[data-compare]');
+  if (!button) return;
+  const law = state.batch.laws.find(item => `law:${item.number}:${item.year}` === button.dataset.compare);
+  if (law) openComparison({ ...law, batchKey: state.batch.key, reason: law.automationFlag || law.preparationError });
+});
+
 const comparison = $('#compare-dialog');
 let review;
 let currentPage;
 let opening = 0;
-const pendingPages = () => review.issues.map(issue => issue.page).filter(page => review.decisions[page] !== 'matches');
+const changedPages = () => Object.keys(review.changes || {}).map(Number);
+const pendingPages = () => review.pages.map((_, i) => i + 1).filter(page =>
+  review.decisions[page] === 'correction' || (review.manual || review.changes?.[page] || review.issues.some(issue => issue.page === page)) &&
+    !['matches', 'outside'].includes(review.decisions[page]));
 const nextPending = () => pendingPages().find(page => page > currentPage) || pendingPages()[0];
 
 function showDecision() {
   const pending = pendingPages();
-  const corrections = Object.keys(review.decisions).filter(key => review.decisions[key] === 'correction');
-  $('#compare-status').textContent = `${pending.length} of ${review.issues.length} flagged pages unresolved. ` +
-    (corrections.length ? `Correction needed on page ${corrections.join(', ')}. The law stays flagged.` : 'Click the original to zoom. Check adjacent pages for split words.');
+  const changed = changedPages();
+  $('#compare-status').textContent = `${pending.length} unresolved · ${changed.length} edited · ` +
+    (review.canImport === false ? 'Local draft only. The printed Gazette identity could not be verified.' :
+      review.manual ? 'Transcribe the entire law and check every page before import.' : 'Check all pages for omissions. Click the original to zoom.');
+  $('#compare-changes').hidden = $('#compare-export').hidden = !changed.length;
+  $('#compare-changes').textContent = `Review changes (${changed.length})`;
   $('#compare-pending').disabled = !pending.length;
   $('#compare-page').innerHTML = review.pages.map((_, index) => {
     const page = index + 1;
     const state = review.decisions[page];
-    const note = state === 'matches' ? ' · Matched' : state === 'correction' ? ' · Correction' : pending.includes(page) ? ' · Flagged' : '';
+    const note = (review.changes?.[page] ? ' · Edited' : '') +
+      (state === 'matches' ? ' · Matched' : state === 'outside' ? ' · No provisions' : state === 'correction' ? ' · Correction' : pending.includes(page) ? ' · Unchecked' : '');
     return `<option value="${page}">Page ${page} / ${review.pages.length}${note}</option>`;
   }).join('');
   $('#compare-page').value = String(currentPage);
-  $('#compare-saved').textContent = { matches: 'Saved as matching', correction: 'Saved for correction' }[review.decisions[currentPage]] || '';
-  $('#compare-finish').hidden = Boolean(pending.length || corrections.length);
+  $('[data-choice="matches"]').textContent = review.manual && !review.changes[currentPage] ? 'No provisions on this page' :
+    review.changes?.[currentPage] ? 'Confirm corrected page' : 'Page matches';
+  $('#compare-saved').textContent = { matches: 'Saved as matching', outside: 'Saved as outside the law', correction: 'Saved for correction' }[review.decisions[currentPage]] ||
+    (review.changes?.[currentPage] ? 'Saved locally. Check the highlighted changes.' : '');
+  $('#compare-finish').hidden = Boolean(pending.length || review.canImport === false || review.manual && !changed.length);
   $('#compare-confirm').checked = false;
   $('#compare-import').disabled = true;
 }
+
+const editing = () => !$('#page-editor').hidden;
+const originalParts = () => review.parts[currentPage - 1];
+const savedParts = () => review.changes[currentPage] || originalParts();
+function setEditing(value) {
+  $('#page-editor').hidden = $('#save-edits').hidden = $('#cancel-edits').hidden = !value;
+  $('#edit-page').hidden = value || !review.parts;
+  $('#compare-text').hidden = value;
+  $('#compare-decisions').inert = $('#compare-finish').inert = value;
+  $('#compare-content > .review-actions').inert = value;
+  $('#reset-edits').hidden = !value || !review.changes?.[currentPage];
+  $('#review-pane').scrollTop = 0;
+  $('#compare-error').textContent = '';
+}
+
+function highlightChange(before, after) {
+  if (before === after) return html(before);
+  const left = Array.from(before);
+  const right = Array.from(after);
+  let start = 0, end = 0;
+  while (start < left.length && left[start] === right[start]) start++;
+  while (end < Math.min(left.length, right.length) - start && left.at(-end - 1) === right.at(-end - 1)) end++;
+  const slice = (chars, from, to) => html(chars.slice(from, to).join(''));
+  return slice(left, 0, start) + '<del>' + slice(left, start, left.length - end) + '</del>' +
+    '<ins>' + slice(right, start, right.length - end) + '</ins>' + slice(right, right.length - end);
+}
+
+function showDraft() {
+  setEditing(false);
+  const target = $('#compare-text');
+  const changes = review.changes?.[currentPage];
+  $('#draft-label').textContent = changes ? 'Draft → Your changes' : review.manual ? 'Your transcription' : 'Draft text';
+  $('#edit-page').textContent = review.manual && !changes ? 'Add text' : 'Edit text';
+  $('#page-reference').hidden = !review.parts;
+  if (!changes) {
+    target.textContent = review.pages[currentPage - 1] || 'No article text on this page. Check for omitted provisions.';
+    return;
+  }
+  const removed = originalParts().filter(prior => !changes.some(part => part.number === prior.number));
+  target.innerHTML = [...removed.map(part => `<del>[Continuation · ${html(part.number)}]\n${html(part.text)}</del>`), ...changes.map(part => {
+    const prior = originalParts().find(item => item.number === part.number);
+    const heading = part.label ? '' : `[Continuation · ${html(part.number)}]\n`;
+    return heading + ['label', 'title', 'text'].filter(key => prior?.[key] || part[key])
+      .map(key => highlightChange(prior?.[key] || '', part[key])).join('\n');
+  })].join('\n\n');
+}
+
+function appendPart(part) {
+  const fieldset = document.createElement('fieldset');
+  const existing = originalParts().some(item => item.number === part.number);
+  const annex = part.number === 'annex';
+  fieldset.dataset.join = part.join;
+  fieldset.innerHTML = `<legend>${annex ? 'Annex' : existing ? 'Article ' + html(part.number) : 'Additional article'}</legend>
+    <label ${annex || existing ? 'hidden' : ''}>Article number<input name="number" value="${html(part.number)}"></label>
+    <label ${existing && !part.label ? 'hidden' : ''}>Printed heading<input lang="el" name="label" placeholder="${annex ? 'Παράρτημα' : 'Άρθρο 1'}"></label>
+    <label ${annex || existing && !part.label ? 'hidden' : ''}>Title (if printed)<textarea rows="2" lang="el" name="title"></textarea></label>
+    <label>Text on this page<textarea lang="el" name="text" rows="9" spellcheck="false"></textarea></label>
+    <div class="review-actions">
+      <button type="button" class="link-button" data-insert>Insert article above</button>
+      ${existing && part.label ? '' : `<button type="button" class="link-button" data-remove>${existing ? 'Remove incorrect continuation' : 'Remove addition'}</button>`}
+    </div>`;
+  for (const key of ['label', 'title', 'text']) fieldset.elements[key].value = part[key];
+  $('#edit-parts').append(fieldset);
+  return fieldset;
+}
+
+function editPage(parts) {
+  setEditing(true);
+  $('#draft-label').textContent = 'Edit transcription';
+  $('#edit-parts').replaceChildren();
+  parts.forEach(appendPart);
+}
+
+function addPart(annex, before) {
+  const fieldset = appendPart({ number: annex ? 'annex' : '', label: '', title: '', text: '', join: '\n\n' });
+  if (before) before.before(fieldset);
+  fieldset.elements[annex ? 'label' : 'number'].focus();
+}
+
+$('#edit-page').addEventListener('click', () => {
+  editPage(savedParts());
+  if (!savedParts().length) addPart(false);
+});
+$('#cancel-edits').addEventListener('click', showDraft);
+$('#reset-edits').addEventListener('click', () => editPage(originalParts()));
+$('#add-article').addEventListener('click', () => addPart(false));
+$('#add-annex').addEventListener('click', () => addPart(true));
+$('#edit-parts').addEventListener('click', event => {
+  if (event.target.matches('[data-remove]')) event.target.closest('fieldset').remove();
+  if (event.target.matches('[data-insert]')) addPart(false, event.target.closest('fieldset'));
+});
+$('#compare-changes').addEventListener('click', () => {
+  const pages = changedPages();
+  showPage(pages.find(page => page > currentPage) || pages[0]);
+});
+$('#compare-export').addEventListener('click', () => {
+  const { number, year, pdfHash, decisions, changes, parts } = review;
+  const pages = changedPages().map(page => ({ page, before: parts[page - 1], after: changes[page], decision: decisions[page] }));
+  const link = document.createElement('a');
+  link.download = `law-${number}-${year}.changes.json`;
+  link.href = URL.createObjectURL(new Blob([JSON.stringify({ number, year, pdfHash, pages }, null, 2)], { type: 'application/json' }));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+$('#page-reference').addEventListener('toggle', async event => {
+  const target = $('#page-reference pre');
+  if (!event.target.open || target.textContent) return;
+  const page = currentPage;
+  const { token } = review;
+  target.textContent = 'Reading the page…';
+  try {
+    const result = await request('api/review/reference', { token, page });
+    if (review.token === token && currentPage === page) target.textContent = result.text || 'No readable text layer. Use the image.';
+  } catch (issue) {
+    if (review.token === token && currentPage === page) target.textContent = issue.message;
+  }
+});
+$('#save-edits').addEventListener('click', async () => {
+  const parts = Array.from(document.querySelectorAll('#edit-parts fieldset'), field => {
+    const { number, label, title, text } = field.elements;
+    const id = number.value.trim();
+    return { number: id, label: label.value.trim(), title: title.value.trim(), text: text.value,
+      join: label.value.trim() ? '' : field.dataset.join };
+  });
+  const { token } = review;
+  const page = currentPage;
+  $('#compare-content').inert = true;
+  try {
+    const result = await request('api/review/edit', { token, page, parts });
+    if (review.token !== token) return;
+    if (result.parts) review.changes[page] = result.parts;
+    else delete review.changes[page];
+    review.decisions = result.decisions;
+    showDraft();
+    showDecision();
+  } catch (issue) { $('#compare-error').textContent = issue.message; }
+  finally { $('#compare-content').inert = false; }
+});
+function guardClose(event) {
+  if (editing() && !confirm('Discard unsaved edits on this page?')) event.preventDefault();
+}
+comparison.addEventListener('cancel', guardClose);
+comparison.querySelector('form').addEventListener('submit', guardClose);
+window.addEventListener('beforeunload', event => {
+  if (comparison.open && editing()) event.preventDefault();
+});
 
 function showPage(page) {
   currentPage = page;
@@ -369,10 +540,14 @@ function showPage(page) {
   $('#compare-next').disabled = page === review.pages.length;
   $('#compare-original').innerHTML = pdfLink(review, page, 'Open official PDF');
   const issue = review.issues.find(item => item.page === page);
-  $('#compare-findings').innerHTML = issue ? issue.findings.map(findingItem).join('') : '<li>No unresolved automatic finding on this page.</li>';
+  $('#compare-findings').innerHTML = issue ? issue.findings.map(findingItem).join('') :
+    review.manual ? `<li>${html(review.reason || 'No verified draft available.')} Use the original as the source for every edit.</li>` :
+      '<li>No unresolved automatic finding on this page.</li>';
   $('#compare-findings').scrollTop = 0;
-  $('#compare-text').textContent = review.pages[page - 1] || 'No article text on this page. Check for omitted provisions.';
-  $('#compare-text').scrollTop = 0;
+  $('#page-reference').open = false;
+  $('#page-reference pre').textContent = '';
+  $('#edit-page').disabled = true;
+  showDraft();
   $('#compare-zoom').classList.remove('zoomed');
   $('#compare-zoom').parentElement.scrollTo(0, 0);
   const image = new Image();
@@ -381,7 +556,7 @@ function showPage(page) {
   const match = $('[data-choice="matches"]');
   match.disabled = true;
   image.onload = () => {
-    if (image.isConnected) match.disabled = false;
+    if (image.isConnected) match.disabled = $('#edit-page').disabled = false;
     image.alt = `Gazette page ${page}`;
   };
   image.onerror = () => {
@@ -403,7 +578,7 @@ async function openComparison(flag) {
   try {
     const data = await request('api/review/open', { key: flag.batchKey, number: flag.number });
     if (opening !== version || !comparison.open) return;
-    review = data;
+    review = { ...data, reason: flag.reason };
     $('#compare-content').hidden = false;
     showPage(pendingPages()[0] || review.issues[0]?.page || 1);
   } catch (issue) {
@@ -419,8 +594,9 @@ $('#compare-next').addEventListener('click', () => showPage(currentPage + 1));
 $('#compare-page').addEventListener('change', event => showPage(Number(event.target.value)));
 $('#compare-pending').addEventListener('click', () => showPage(nextPending()));
 $('#compare-decisions').addEventListener('click', async event => {
-  const decision = event.target.dataset.choice;
+  let decision = event.target.dataset.choice;
   if (!decision) return;
+  if (decision === 'matches' && review.manual && !review.changes[currentPage]) decision = 'outside';
   const { token } = review;
   const page = currentPage;
   $('#compare-content').inert = true;
@@ -428,7 +604,7 @@ $('#compare-decisions').addEventListener('click', async event => {
     const result = await request('api/review/decide', { token, page, decision });
     if (review.token !== token) return;
     review.decisions = result.decisions;
-    if (decision === 'matches' && nextPending()) showPage(nextPending());
+    if (['matches', 'outside'].includes(decision) && nextPending()) showPage(nextPending());
     else showDecision();
   } catch (issue) { $('#compare-error').textContent = issue.message; }
   finally { $('#compare-content').inert = false; }

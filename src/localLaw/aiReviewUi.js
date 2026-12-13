@@ -186,6 +186,7 @@ function reviewState(output, batch) {
     return { number, year: batch.year, articles: Number(staged?.[1] || 0), total: Number(staged?.[2] || 0),
       checked: pages.size, title: details?.title ?? null, coverageNote: details?.coverageNote,
       preparationError, draft: details !== null, ocrDraft: fs.existsSync(path.join(directory, 'ocr.txt')),
+      humanReview: fs.existsSync(path.join(directory, 'human-review.json')),
       report: fs.existsSync(path.join(directory, 'review.md')),
       pdf: fs.existsSync(path.join(output, `laws-${batch.year}`, `law-${number}-${batch.year}.pdf`)) };
   });
@@ -440,7 +441,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
           }
         }
         const coverage = store?.reviewSources && (await planFor(catalog, automation)).coverage;
-        json(res, 200, { model, online: Boolean(tags?.models?.some(item => item.name === model)), coverage,
+        json(res, 200, { model, online: Boolean(tags?.models?.some(item => item.name === model)), coverage, reviewEditor: true,
           canWrite: Boolean(store), automation, importing, continuing, busy: importing || continuing || Boolean(auto?.active) || legacyBusy,
           catalog: catalog.map(({ key, year, first, last }) => ({ key, year, first, last })), batch, recentlyAdded });
       } else if (req.method === 'GET' && ['/api/findings', '/api/file'].includes(pathname)) {
@@ -470,14 +471,23 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
       } else if (req.method === 'POST' && pathname === '/api/review/open') {
         const input = await body(req);
         const batch = getBatch(input?.key);
-        const flag = batch && auto?.flagsFor(batch.key).find(item => item.number === input.number);
-        if (!flag || !batch.numbers.includes(input.number) || !/^Page \d+ (?:has findings|needs source review)/.test(flag.reason)) {
-          throw error(400, 'Choose a flagged page review. Missing articles, scans and extraction errors need separate source work.');
-        }
+        if (!auto || !batch?.numbers.includes(input?.number)) throw error(400, 'Choose a law from the review queue.');
         if (batch.active || (auto.current?.year === batch.year && auto.current.number === input.number)) {
           throw error(409, 'Wait for automatic checks on this law to finish.');
         }
-        json(res, 200, await human.open(batch, input.number));
+        const id = lawId(input.number, batch.year);
+        const kind = (await store.sourceKinds([id], { completeOnly: true })).get(id);
+        if (kind === 'source_text' || kind === 'source_excerpt') throw error(409, 'This law already has saved text. Use the library correction workflow.');
+        const flag = auto.snapshot().flags.find(item => item.year === batch.year && item.number === input.number);
+        const law = reviewState(output, batch).laws.find(item => item.number === input.number);
+        const manual = flag ? !/^Page \d+ (?:has findings|needs source review)/.test(flag.reason) :
+          !law.report || !law.draft || Boolean(law.preparationError);
+        json(res, 200, await human.open(batch, input.number, { manual }));
+      } else if (req.method === 'POST' && pathname === '/api/review/reference') {
+        const input = await body(req);
+        json(res, 200, await human.reference(input?.token, input?.page));
+      } else if (req.method === 'POST' && pathname === '/api/review/edit') {
+        json(res, 200, human.edit(await body(req) || {}));
       } else if (req.method === 'POST' && pathname === '/api/review/decide') {
         const input = await body(req);
         json(res, 200, { decisions: human.decide(input || {}) });

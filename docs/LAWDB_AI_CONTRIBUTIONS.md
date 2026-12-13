@@ -125,6 +125,35 @@ official inventory of all laws. These are original publications, without
 consolidation of later amendments. Automatic checks use temporary PDF files
 and keep official links and checksums with the imported text.
 
+### Automatic extraction
+
+**Build LawDB** revisits earlier scan, annex and numbering failures once
+after this upgrade. The queue grows when those retries are added. The worker
+interleaves them with unfinished laws and keeps existing source texts intact.
+
+* **Article boundaries.** The parser checks consecutive printed headings.
+  It recognizes unaccented Αρθρο and can keep a quoted chapter or convention
+  inside its enacting article across page breaks. It checks where the law's
+  numbering resumes. Unexplained gaps stay flagged.
+* **Annexes.** A separate annex can follow the final numbered article or
+  occupy the pages between a ratification clause and the next provision or
+  publication order. The worker checks these boundaries, keeps the physical
+  page numbers and saves the text as a separate unit in LawDB. It can also
+  read image pages inside one continuous article. Ambiguous boundaries and
+  unreadable pages still block automatic import.
+* **OCR.** Install Tesseract with both Greek and English data. The worker
+  compares readings at different resolutions and tries a third reading
+  when necessary. It checks words and numeric evidence before accepting
+  text. The library pass saves page readings under
+  `output/law-ai/<year>/<law>/ocr-v4/<PDF checksum>/` and processes up to six
+  new OCR pages per turn. Long scans return to the queue automatically.
+  A changed PDF starts a new set of readings. Keep the local app running.
+
+Disputed OCR in an otherwise complete annex or article draft appears under
+**Compare pages**. Check it against the image. An unresolved reading blocks
+automatic import even when the image model has no additional findings.
+Use Local AI for these drafts so the annex and page checks are preserved.
+
 ### Review flags while the build runs
 
 Open **Flagged laws** and set **Review type** to **Compare pages**. The
@@ -132,22 +161,34 @@ shortest drafts appear first. Leave **Automatic recheck** to the worker.
 After a verifier update the queue can grow when the worker revisits earlier
 page findings. Avoid starting **Retry all flagged laws** during a library pass.
 
-1. Select **Compare pages** beside a law. The viewer downloads the official
-   PDF again and reconstructs the draft. Click the page to zoom or use
-   **Open official PDF**. Read the finding and check the whole page, including
-   headings, numbers, footnotes and words continued on adjacent pages.
-2. Select **Page matches** for an exact transcription. **Needs correction**
-   keeps the law flagged and blocks import of that extraction. Use **Undo
-   decision** to clear a mistaken choice. Decisions save locally. Reopening
-   the same review restores them when the source, draft and checks still match.
-3. Check the entire law, including tables and annexes. Once all flagged pages
-   match, confirm completeness and select **Import verified law**. The importer
-   rechecks the source and page findings before saving the text and graph links.
+1. Select **Review** beside a law in **Flagged laws** or **Review queue**.
+   Click the Gazette page to zoom. Check every page, even when the AI reported
+   no findings. The app also flags unexplained empty pages and large images
+   that may contain missing tables.
+2. Select **Edit text** to correct headings, fix the transcription or add
+   articles and annex text. Use **Show raw PDF or OCR text** as a reference.
+   Compare every word, amount, table row and footnote with the printed page.
+3. **Save changes** stores edits locally, separately from the original draft.
+   **Review changes** cycles through edited pages. Red strikethrough shows
+   removed text and green shows additions. Use **Download edits** for a JSON
+   copy. To discard a saved edit, choose **Edit text**, **Restore original**
+   and **Save changes**.
+4. Choose **Page matches** or **Confirm corrected page** after checking the
+   page. **Needs correction** blocks import. **Undo decision** clears the
+   decision. Every edit requires a fresh check. Once the law is complete,
+   confirm completeness and choose **Import verified law**.
+
+When extraction failed, start with **Add text**. Transcribe the entire law.
+Number articles in order from 1 and copy the printed headings. For a continuation,
+repeat the article number and leave its heading and title empty. Use **No
+provisions on this page** only for pages outside the law. Each page needs a
+decision. Unverified Gazette identities allow local edits and downloads only.
+Existing LawDB texts and excerpts still require the correction workflow.
 
 The viewer opens one law at a time and expires after 30 minutes of inactivity.
-It cannot edit a draft or approve missing material. For scans, open the law's
-batch to download an OCR draft if available. For missing text or extraction
-errors, use the official PDF and the contribution or correction workflow above.
+Saved edits reopen against the same PDF and extraction. If findings change,
+check those edits again. The importer verifies the PDF and rebuilds the source
+page ranges and graph links from the reviewed text.
 
 ### Other automatic review options
 

@@ -153,23 +153,27 @@ function verifiedFinding(finding, text, publicationOrder, articleText) {
   return containsQuote(passage, evidence);
 }
 
-function automaticFinding(pages, pdfOnlyPages, readPage, { contentsPages = [], publisherPages = [], blankPages = [], publicationOrders = {}, sections } = {}) {
+function* pageIssues(pages, pdfOnlyPages, readPage, { contentsPages = [], publisherPages = [], blankPages = [], publicationOrders = {}, sections } = {}) {
   const outsideArticles = new Set([...pdfOnlyPages, ...contentsPages, ...publisherPages, ...blankPages]);
   for (const [index, text] of pages.entries()) {
     const page = index + 1;
     const findings = readPage(page);
-    if (!Array.isArray(findings)) return `Page ${page} has invalid verification results.`;
+    if (!Array.isArray(findings) || findings.some(item => typeof item?.detail !== 'string' || !item.detail.trim())) {
+      yield { page, invalid: true, reason: `Page ${page} has invalid verification results.` };
+      continue;
+    }
     if (!text && outsideArticles.has(page)) continue;
     const articleText = sections && (article => {
       const section = sections.find(item => item.number === article && item.source_pages.includes(page));
       return section ? draftByPage([section], pages.length)[index] : '';
     });
-    const unresolved = findings.findIndex(finding => !verifiedFinding(finding, text, publicationOrders[page], articleText));
-    if (unresolved !== -1) {
-      const detail = findings[unresolved]?.detail;
-      return `Page ${page} needs source review.${typeof detail === 'string' ? ' ' + detail : ''}`;
-    }
+    const unresolved = findings.filter(finding => !verifiedFinding(finding, text, publicationOrders[page], articleText));
+    if (unresolved.length) yield { page, findings: unresolved, reason: `Page ${page} needs source review. ${unresolved[0].detail}` };
   }
+}
+
+function automaticFinding(...args) {
+  return pageIssues(...args).next().value?.reason;
 }
 
 function assertCompleteSource(source, sourceProof) {
@@ -181,13 +185,19 @@ function assertCompleteSource(source, sourceProof) {
   if (unverified) throw problem(`Gazette page ${unverified} has no verified law text. Review it before adding this law.`, 422);
 }
 
-function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly = false } = {}) {
+function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly = false, inspect = false, confirmation } = {}) {
   const name = `law-${number}-${batch.year}`;
   const base = path.join(output, `laws-${batch.year}`, name);
   const directory = path.join(batch.directory, number);
   const bytes = fs.readFileSync(base + '.json');
   const extractionHash = sha256(bytes);
   if (sourceProof && extractionHash !== sourceProof.hash) throw problem(`${name} changed after its source was verified.`);
+  const decisions = path.join(directory, 'human-review.json');
+  if (!inspect && fs.existsSync(decisions)) {
+    const saved = JSON.parse(fs.readFileSync(decisions, 'utf8'));
+    const blocked = Object.keys(saved.decisions).find(page => saved.decisions[page] === 'correction');
+    if (blocked && saved.extraction === extractionHash) throw problem(`Page ${blocked} needs source review. Marked for correction by a reviewer.`, 422);
+  }
   const source = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
   if (completeOnly) assertCompleteSource(source, sourceProof);
   const pdf = fs.readFileSync(base + '.pdf');
@@ -201,7 +211,13 @@ function prepareReviewedLaw(output, batch, number, digest, known, sourceProof, {
   const { summary } = prepareContribution(draft, pdf);
   if (source.sha256 !== summary.pdfSha256) throw problem(`${name} no longer matches the original Gazette checksum.`);
   const pages = draftByPage(source.sections, source.page_count);
-  if (!ocr) verifyPageReviews({ directory, pages, digest, pdfHash: summary.pdfSha256, extractionHash, source, sourceProof, name });
+  if ((inspect || confirmation) && (ocr || !sourceProof || !completeOnly)) throw problem('Only complete page reviews can be confirmed.');
+  if (!ocr) {
+    const evidence = verifyPageReviews({ directory, pages, digest, pdfHash: summary.pdfSha256, extractionHash, source, sourceProof, name });
+    if (inspect) return { ...evidence, pages, title: source.title };
+    if (confirmation && evidence.key !== confirmation) throw problem('The reviewed pages changed. Reopen this law.', 409);
+    if (!confirmation && evidence?.issues.length) throw problem(evidence.issues[0].reason, 422);
+  }
   const sections = source.sections.map(nativeSection);
   const graph = buildRecentGraph({ ...source, sections, text: sections.map(section => `${section.original_label || section.label}\n${section.text}`).join('\n\n'),
     pdf_only_pages: completeOnly ? [] : source.pdf_only_pages,
@@ -227,13 +243,15 @@ function verifyPageReviews({ directory, pages, digest, pdfHash, extractionHash, 
       const last = section.source_pages.at(-1);
       return [...pdfOnly].some(page => page >= first && page <= last && !section.source_pages.includes(page));
     })) throw problem('An article crosses a PDF-only page. Its text coverage needs source review.', 422);
-    const finding = automaticFinding(pages, source.pdf_only_pages || [], page =>
-      JSON.parse(fs.readFileSync(path.join(review, `${page}.json`), 'utf8')), { ...sourceProof, sections: source.sections });
-    if (finding) throw problem(finding, 422);
+    const checks = pages.map((_, i) => JSON.parse(fs.readFileSync(path.join(review, `${i + 1}.json`), 'utf8')));
+    const issues = [...pageIssues(pages, source.pdf_only_pages || [], page => checks[page - 1], { ...sourceProof, sections: source.sections })];
+    const invalid = issues.find(issue => issue.invalid);
+    if (invalid) throw problem(invalid.reason, 422);
+    return { key: sha256(JSON.stringify([path.basename(review), checks, issues])), issues };
   }
 }
 
-async function importReviewedBatch({ output, batch, store, numbers, sourceProof, signal, completeOnly = false }) {
+async function importReviewedBatch({ output, batch, store, numbers, sourceProof, signal, completeOnly = false, confirmation }) {
   const kinds = await store.sourceKinds(numbers.map(number => lawId(number, batch.year)), { completeOnly });
   const allowScanUpgrade = Boolean(sourceProof?.ocrPdfHash || completeOnly && sourceProof);
   const missing = numbers.filter(number => {
@@ -252,12 +270,12 @@ async function importReviewedBatch({ output, batch, store, numbers, sourceProof,
     if (!digest) throw problem('Start the local Qwen model so the completed review can be identified.', 503);
   }
   const known = await store.knownDocuments();
-  const graphs = missing.map(number => prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly }));
+  const graphs = missing.map(number => prepareReviewedLaw(output, batch, number, digest, known, sourceProof, { completeOnly, confirmation }));
   const id = 'ai-review-' + randomUUID();
   const before = await store.stats();
   signal?.throwIfAborted();
   await store.startJob(id, { source: 'national_printing_office',
-    collection: sourceProof?.ocrPdfHash ? 'local_ocr_review' : 'local_ai_review', pageSize: graphs.length });
+    collection: confirmation ? 'local_human_page_review' : sourceProof?.ocrPdfHash ? 'local_ocr_review' : 'local_ai_review', pageSize: graphs.length });
   let saved;
   try {
     signal?.throwIfAborted();

@@ -14,14 +14,26 @@ const reviewedScans = require('../../config/law-ai-reviewed-scans.json');
 
 // Old runs skipped failed IDs forever, even after the masthead parser and
 // native page verifier changed. Give affected drafts one fresh attempt.
-const reviewVersion = 2;
+const reviewVersion = 3;
 const scans = new Set(reviewedScans.map(scan => lawId(scan.number, scan.year)));
 function needsRecheck(id, flag) {
   if (flag.reviewVersion >= reviewVersion) return false;
   if (scans.has(id) || /^Page \d+ (?:has findings|needs source review)/.test(flag.reason)) return true;
-  if (flag.reviewVersion === 1) return false;
+  if (flag.reviewVersion >= 1) return false;
   return /^(The printed law number, date, title, or Gazette issue could not be verified\.|fetch failed)/.test(flag.reason) ||
     flag.reason.includes('law-ai-reviewed-scans.json');
+}
+
+function pageRechecks(output, flags, queue) {
+  const pending = new Set(queue.map(law => lawId(law.number, law.year)));
+  return Object.entries(flags)
+    .filter(([id, flag]) => !pending.has(id) && flag.reviewVersion === 2 && needsRecheck(id, flag))
+    .map(([, { year, number, batchKey }]) => {
+      const file = path.join(output, 'law-ai', year, number, `law-${number}-${year}.draft.json`);
+      return { year, number, key: batchKey, size: fs.statSync(file, { throwIfNoEntry: false })?.size ?? Infinity };
+    })
+    .sort((a, b) => a.size - b.size)
+    .map(({ size, ...law }) => law);
 }
 
 function pendingRechecks(output, flags) {
@@ -142,23 +154,30 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
     save({ current: { number, year: batch.year, batchKey: batch.key }, message: '',
       ...(state.build && { build: { ...state.build, activeKey: batch.key } }) });
     let added = false;
-    const flags = { ...state.flags };
+    let failure;
     try {
       added = await process({ output, batch, number, signal });
-      delete flags[id];
     } catch (issue) {
       signal.throwIfAborted();
       if (issue.pauseAutomation || issue.status === 503 || issue.code === 'ENOSPC' ||
           /^(fetch failed|Official Gazette download returned HTTP (403|429|5\d\d))/.test(issue.message)) throw issue;
       const reason = issue.message.slice(0, 400);
-      flags[id] = { batchKey: batch.key, number, year: batch.year, reason, reviewVersion };
+      failure = { batchKey: batch.key, number, year: batch.year, reason, reviewVersion };
     }
+    // A reviewer can finish a different law while this one is running.
+    const flags = { ...state.flags };
+    if (failure) flags[id] = failure;
+    else delete flags[id];
     if (progress.build) progress.build.activeKey = batch.key;
     save({ flags, added: state.added + Number(added === true), current: null, ...progress });
   }
 
   async function runBuild(signal) {
     // Keep the user's interrupted range and explicit retry list intact.
+    if (state.build.reviewVersion !== reviewVersion) {
+      const extra = pageRechecks(output, state.flags, state.build.queue);
+      save({ build: { ...state.build, reviewVersion, queue: [...extra, ...state.build.queue] } });
+    }
     while (!signal.aborted) {
       const build = state.build;
       if (build.found || (!build.latest && !build.gaps.length && build.queue.length)) {
@@ -264,7 +283,8 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
     },
     snapshot() {
       const { flags, remaining, retries, retryOnly, singleBatch, build, ...status } = state;
-      const flagged = Object.values(flags);
+      const queued = new Set(build?.queue.map(item => lawId(item.number, item.year)));
+      const flagged = Object.entries(flags).map(([id, flag]) => queued.has(id) ? { ...flag, queued: true } : flag);
       return { ...status, batchKey: build?.activeKey || status.batchKey,
         remaining: build ? 0 : remaining.length, retriesRemaining: build ? 0 : retries?.length || 0, retryOnly: !build && Boolean(retryOnly),
         ...(build && { build: { checked: build.checked, pending: build.queue.length, unconfirmed: build.unconfirmed || 0 } }),

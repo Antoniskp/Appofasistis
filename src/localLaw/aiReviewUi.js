@@ -9,6 +9,7 @@ const { model, ollama, startOllama } = require('../../scripts/review-laws-local'
 const { importReviewedBatch, lawId, nextLaws } = require('./aiImport');
 const { createAutomation, processLaw, needsRecheck } = require('./aiAutomation');
 const { coveragePlan } = require('./aiCoverage');
+const { createPageReview } = require('./aiPageReview');
 
 const root = path.join(__dirname, '..', '..');
 const assets = path.join(root, 'public', 'law-ai');
@@ -51,6 +52,7 @@ function readDraftDetails(filename) {
   try {
     const data = JSON.parse(read(filename, '{}'));
     if (typeof data?.title === 'string') details.title = data.title;
+    if (Number.isSafeInteger(data?.page_count)) details.pageCount = data.page_count;
     if (typeof data?.coverage_note === 'string') details.coverageNote = data.coverage_note;
   } catch (issue) {
     if (!(issue instanceof SyntaxError)) throw issue;
@@ -322,6 +324,7 @@ async function chat(input) {
 function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store } = {}) {
   let importing = false;
   let continuing = false;
+  const human = createPageReview({ store });
   const getBatch = key => batches(output).find(batch => batch.key === key);
   const flaggedLaws = () => auto.snapshot().flags.map(({ year, number }) => ({ year, numbers: [number] }));
   const hasLocalPdf = (year, number) => Boolean(fs.statSync(path.join(output, `laws-${year}`, `law-${number}-${year}.pdf`),
@@ -391,6 +394,11 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         const catalog = batches(output);
         const legacyBusy = catalog.some(batch => batch.active);
         const automation = auto && { ...auto.snapshot(), legacyBusy };
+        if (automation) automation.flags = automation.flags.map(flag => {
+          if (flag.queued || !/^Page \d+ /.test(flag.reason)) return flag;
+          const draft = path.join(output, 'law-ai', flag.year, flag.number, `law-${flag.number}-${flag.year}.draft.json`);
+          return { ...flag, pageCount: readDraftDetails(draft)?.pageCount };
+        });
         const automaticKey = automation?.current?.batchKey || automation?.batchKey;
         const automaticBatch = catalog.find(batch => batch.key === automaticKey);
         const selected = catalog.find(batch => batch.key === searchParams.get('batch')) ||
@@ -455,6 +463,34 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
           else if (kind === 'report') sendFile(res, path.join(directory, 'review.md'), 'text/plain; charset=utf-8', `attachment; filename="${name}-review.md"`);
           else throw error(400, 'Choose a law PDF, draft, or report.');
         }
+      } else if (req.method === 'GET' && pathname === '/api/review/image') {
+        const bytes = await human.image(searchParams.get('token'), Number(searchParams.get('page')));
+        res.writeHead(200, { ...localHeaders, 'content-type': 'image/png', 'content-length': bytes.length });
+        res.end(bytes);
+      } else if (req.method === 'POST' && pathname === '/api/review/open') {
+        const input = await body(req);
+        const batch = getBatch(input?.key);
+        const flag = batch && auto?.flagsFor(batch.key).find(item => item.number === input.number);
+        if (!flag || !batch.numbers.includes(input.number) || !/^Page \d+ (?:has findings|needs source review)/.test(flag.reason)) {
+          throw error(400, 'Choose a flagged page review. Missing articles, scans and extraction errors need separate source work.');
+        }
+        if (batch.active || (auto.current?.year === batch.year && auto.current.number === input.number)) {
+          throw error(409, 'Wait for automatic checks on this law to finish.');
+        }
+        json(res, 200, await human.open(batch, input.number));
+      } else if (req.method === 'POST' && pathname === '/api/review/decide') {
+        const input = await body(req);
+        json(res, 200, { decisions: human.decide(input || {}) });
+      } else if (req.method === 'POST' && pathname === '/api/review/finish') {
+        const input = await body(req);
+        if (!auto || importing || continuing) throw error(409, 'Wait for the current import or search to finish.');
+        importing = true;
+        try {
+          const verified = await human.finish(input || {});
+          auto.clearFlags(verified.map(item => item.id));
+          cached = undefined;
+          json(res, 200, { verified });
+        } finally { importing = false; }
       } else if (req.method === 'POST' && pathname === '/api/automation/build') {
         await body(req);
         if (!store?.reviewSources) throw error(403, 'Use Local AI inside Appofasistis to build LawDB.');
@@ -550,7 +586,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
       json(res, status || 503, { error: status ? issue.message : 'Local AI could not finish this request. Check the local app log.' });
     }
   };
-  handle.close = async () => { await auto?.stop(); };
+  handle.close = async () => { await auto?.stop(); await human.close(); };
   return handle;
 }
 

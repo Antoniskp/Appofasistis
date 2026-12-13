@@ -590,7 +590,7 @@ def outside_body_graphics(operations, body):
             (bottom > max(chunk[3] for chunk in body) + 20 or bottom + height < min(chunk[3] for chunk in body) - 20))
 
 
-def native_text_page(page, expected, first_heading, last, entry):
+def native_text_page(page, expected, first_heading, last, entry, joined_word=False):
     # Compare against the uncropped stream and confirm that the text is painted
     # in column order. Unverified graphics go to image review.
     operations = page.get_contents().operations
@@ -631,10 +631,6 @@ def native_text_page(page, expected, first_heading, last, entry):
         end_header = list(RUNNING_MASTHEAD.finditer(raw))
         if end_header and not raw[end_header[-1].end():].strip() and end_header[-1].start() > start:
             stop = end_header[-1].start()
-        if first_heading:
-            masthead = TRAILING_MASTHEAD.search(raw[:stop].rstrip())
-            if masthead and masthead[3] == entry['year'] and masthead[4] == entry['fek_number']:
-                stop = masthead.start()
     # Older issues can paint the page number between the last article and
     # the publication order. Only discard a standalone number in the margin.
     folio = re.search(r'\n[ \t]*[0-9]{1,6}\s*$', raw[:stop])
@@ -642,11 +638,19 @@ def native_text_page(page, expected, first_heading, last, entry):
             not raw[max(begin, folio.start()):min(end, stop)].strip() or y >= 760 or y < 55
             for begin, end, _, y, _ in chunks if end > folio.start() and begin < stop):
         stop = folio.start()
+    if first_heading and not last:
+        masthead = TRAILING_MASTHEAD.search(raw[:stop].rstrip())
+        if masthead and masthead[3] == entry['year'] and masthead[4] == entry['fek_number']:
+            stop = masthead.start()
     footer = recent.verified_printer_footer(raw, entry)
     ranges = [(start, stop)]
     if footer and start <= footer.start() < footer.end() <= stop:
         ranges = [(start, footer.start()), (footer.end(), stop)]
     actual = review_text('\n'.join(raw[begin:end] for begin, end in ranges))
+    # The extractor joins a line-broken Greek word only across contiguous
+    # spans of one article. Verify the following page first, in full.
+    if joined_word and re.search(r'[' + recent.GREEK + r'][-\u00ad]$', actual):
+        actual = actual[:-1]
     if not actual or '\ufffd' in actual or actual != review_text(expected):
         return False
     body = [chunk for chunk in chunks if any(raw[max(begin, chunk[0]):min(end, chunk[1])].strip() for begin, end in ranges)]
@@ -669,16 +673,23 @@ def verify_native_text(directory, year, number):
     first = sections[0]['source_pages'][0]
     last = source['closing']['source_page']
     expected = [[] for _ in reader.pages]
+    joins = set()
     for section in sections:
+        for left, right in zip(section['page_spans'], section['page_spans'][1:]):
+            if (right['page'] == left['page'] + 1 and left['end'] == right['start'] and
+                    re.match(r'[α-ωάέήίόύώϊϋΐΰ]', section['text'][right['start']:])):
+                joins.add(left['page'])
         for span in section['page_spans']:
             parts = expected[span['page'] - 1]
             if span['start'] == 0:
                 parts.append(section['original_label'])
             parts.append(section['text'][span['start']:span['end']])
-    for i in range(first, last + 1):
+    for i in range(last, first - 1, -1):
         if native_text_page(reader.pages[i - 1], '\n'.join(expected[i - 1]),
-                            sections[0]['original_label'] if i == first else None, i == last, entry):
+                            sections[0]['original_label'] if i == first else None, i == last, entry,
+                            joined_word=i in joins and bool(pages) and pages[-1] == i + 1):
             pages.append(i)
+    pages.reverse()
     after_closing = source['closing'].get('source_pages', [last])[-1]
     blank_pages = [i for i in range(after_closing + 1, len(reader.pages) + 1) if blank_page(reader.pages[i - 1])]
     publisher_pages = [len(reader.pages)] if after_closing < len(reader.pages) and printer_notice(native_page(reader.pages[-1])) else []

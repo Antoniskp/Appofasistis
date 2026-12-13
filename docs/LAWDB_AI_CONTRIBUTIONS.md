@@ -125,6 +125,32 @@ official inventory of all laws. These are original publications, without
 consolidation of later amendments. Automatic checks use temporary PDF files
 and keep official links and checksums with the imported text.
 
+### Review flags while the build runs
+
+Open **Flagged laws** and set **Review type** to **Compare pages**. The
+shortest drafts appear first. Leave **Automatic recheck** to the worker.
+After a verifier update the queue can grow when the worker revisits earlier
+page findings. Avoid starting **Retry all flagged laws** during a library pass.
+
+1. Select **Compare pages** beside a law. The viewer downloads the official
+   PDF again and reconstructs the draft. Click the page to zoom or use
+   **Open official PDF**. Read the finding and check the whole page, including
+   headings, numbers, footnotes and words continued on adjacent pages.
+2. Select **Page matches** for an exact transcription. **Needs correction**
+   keeps the law flagged and blocks import of that extraction. Use **Undo
+   decision** to clear a mistaken choice. Decisions save locally. Reopening
+   the same review restores them when the source, draft and checks still match.
+3. Check the entire law, including tables and annexes. Once all flagged pages
+   match, confirm completeness and select **Import verified law**. The importer
+   rechecks the source and page findings before saving the text and graph links.
+
+The viewer opens one law at a time and expires after 30 minutes of inactivity.
+It cannot edit a draft or approve missing material. For scans, open the law's
+batch to download an OCR draft if available. For missing text or extraction
+errors, use the official PDF and the contribution or correction workflow above.
+
+### Other automatic review options
+
 **Start automatic review** processes one missing law at a time from the selected batch and then
 looks for earlier Gazettes. It regenerates the source extraction and checks
 whether the article text matches the uncropped PDF text in printed column order.

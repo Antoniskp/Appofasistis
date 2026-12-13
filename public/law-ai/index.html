@@ -57,8 +57,10 @@
         </div>
         <details id="automatic-flags" hidden>
           <summary id="automatic-flag-count"></summary>
+          <label>Review type <select id="flag-type" aria-label="Review type"></select></label>
           <label>Filter by law, year or issue <input id="filter-flags" type="search" placeholder="e.g. 2011 or OCR"></label>
           <button class="button" type="button" id="retry-flagged">Retry all flagged laws</button>
+          <p class="muted" id="flag-help"></p>
           <ul id="automatic-flag-list"></ul>
           <button type="button" class="link-button" id="more-flags" hidden>Show more</button>
         </details>
@@ -147,6 +149,36 @@
   <dialog id="findings-dialog" class="findings-dialog" aria-labelledby="findings-title">
     <div class="dialog-heading"><h2 id="findings-title">Page findings</h2><form method="dialog"><button class="button" aria-label="Close page findings">Close</button></form></div>
     <p id="findings-summary" role="status"></p><div id="findings-list"></div>
+  </dialog>
+
+  <dialog id="compare-dialog" aria-labelledby="compare-title">
+    <div class="dialog-heading"><h2 id="compare-title">Compare pages</h2><form method="dialog"><button class="button">Close</button></form></div>
+    <p id="compare-status" role="status"></p>
+    <div id="compare-content" hidden>
+      <div class="review-actions">
+        <button class="button" type="button" id="compare-prev">Previous</button>
+        <select id="compare-page" aria-label="Gazette page"></select>
+        <button class="button" type="button" id="compare-next">Next</button>
+        <button class="button" type="button" id="compare-pending">Next unresolved</button>
+        <span id="compare-original"></span>
+      </div>
+      <ul id="compare-findings"></ul>
+      <div class="compare-columns">
+        <div><button id="compare-zoom" type="button" aria-label="Toggle full size Gazette page"><img id="compare-image" alt="Original Gazette page"></button></div>
+        <pre lang="el" id="compare-text"></pre>
+      </div>
+      <div id="compare-decisions" class="review-actions">
+        <button class="button primary" type="button" data-choice="matches">Page matches</button>
+        <button class="button" type="button" data-choice="correction">Needs correction</button>
+        <button class="button" type="button" data-choice="pending">Undo decision</button>
+        <span id="compare-saved" role="status"></span>
+      </div>
+      <div id="compare-finish" hidden>
+        <label><input type="checkbox" id="compare-confirm"> I checked the draft against the Gazette, including all articles, tables and annexes. The text is complete.</label>
+        <button class="button primary" id="compare-import" type="button" disabled>Import verified law</button>
+      </div>
+    </div>
+    <p id="compare-error" class="form-error" role="alert"></p>
   </dialog>
 
   <dialog id="import-dialog" aria-labelledby="import-title">

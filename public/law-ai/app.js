@@ -205,15 +205,44 @@ function renderAutomation(automatic, previous) {
 }
 
 let flagLimit = 40;
+const types = {
+  all: ['All flags', 'Start with Compare pages. The library pass handles laws marked for automatic recheck.'],
+  pages: ['Compare pages', 'Check the original beside the draft. Confirm only exact matches. Mark an omission or incorrect text for correction.'],
+  queued: ['Automatic recheck', 'Already in the library queue. Let the worker check these before reviewing them yourself.'],
+  scans: ['Scans and OCR', 'Open the batch to download any OCR draft. Transcriptions need to be checked against the scan.'],
+  coverage: ['Missing material', 'These laws need complete articles, tables or annexes. Page confirmation cannot fill the gaps.'],
+  extraction: ['Other extraction issues', 'Check the Gazette identity, headings and article boundaries before retrying.'],
+};
+function flagType(flag) {
+  if (flag.queued) return 'queued';
+  if (/^Page \d+ (?:has findings|needs source review)/.test(flag.reason)) return 'pages';
+  if (/scan|OCR|Tesseract/i.test(flag.reason)) return 'scans';
+  if (/annex|ratifi|coverage|PDF-only|no verified law text|full law text/i.test(flag.reason)) return 'coverage';
+  return 'extraction';
+}
 function renderFlags() {
   const automatic = state.automation;
   const query = $('#filter-flags').value.trim().toLowerCase();
-  const matches = automatic.flags.filter(flag => !query || (label(flag) + ' ' + flag.reason).toLowerCase().includes(query));
+  const type = $('#flag-type').value || 'all';
+  const groups = { all: automatic.flags };
+  for (const flag of automatic.flags) (groups[flagType(flag)] ??= []).push(flag);
+  $('#flag-type').innerHTML = Object.entries(types).map(([key, [title]]) =>
+    `<option value="${key}">${title} (${number(groups[key]?.length || 0)})</option>`).join('');
+  $('#flag-type').value = type;
+  $('#flag-help').textContent = types[type][1];
+  const matches = (groups[type] || []).filter(flag => !query || (label(flag) + ' ' + flag.reason).toLowerCase().includes(query));
+  if (type === 'pages') matches.sort((a, b) => (a.pageCount || Infinity) - (b.pageCount || Infinity));
   $('#more-flags').hidden = matches.length <= flagLimit;
   $('#automatic-flag-list').innerHTML = matches.slice(0, flagLimit).map(flag => {
     const retrying = flag.number === automatic.current?.number && flag.year === automatic.current?.year;
-    return `<li><a href="?${html(new URLSearchParams({ batch: flag.batchKey }))}">Law ${html(label(flag))}</a> · ${html(retrying ? 'Checking again…' : flag.reason)}
-      <button type="button" class="link-button" data-retry-law="${html(`law:${flag.number}:${flag.year}`)}" aria-label="Retry law ${html(label(flag))}">Retry</button></li>`;
+    const id = html(`law:${flag.number}:${flag.year}`);
+    const compare = flagType(flag) === 'pages' && !retrying;
+    const page = /^(?:Gazette page|Page) (\d+) /.exec(flag.reason)?.[1];
+    return `<li><a href="?${html(new URLSearchParams({ batch: flag.batchKey }))}">Law ${html(label(flag))}</a> ·
+      ${compare ? `<button type="button" class="link-button" data-compare="${id}">Compare pages${flag.pageCount ? ' (' + number(flag.pageCount) + ')' : ''}</button> · ` : ''}
+      ${pdfLink(flag, page, page ? 'Gazette page ' + page : 'Official PDF')} ·
+      ${flag.queued ? 'Automatic recheck · ' : ''}${html(retrying ? 'Checking again…' : flag.reason)}
+      <button type="button" class="link-button" data-retry-law="${id}" aria-label="Retry law ${html(label(flag))}">Retry</button></li>`;
   }).join('') || '<li>No matching flags.</li>';
   updateActions();
 }
@@ -284,6 +313,7 @@ async function setAutomatic(action, input = {}) {
 
 $('#build-library').addEventListener('click', () => setAutomatic('build'));
 $('#filter-flags').addEventListener('input', () => { flagLimit = 40; renderFlags(); });
+$('#flag-type').addEventListener('change', () => { flagLimit = 40; renderFlags(); });
 $('#more-flags').addEventListener('click', () => { flagLimit += 40; renderFlags(); });
 $('#start-automatic').addEventListener('click', () => setAutomatic('start', { key: state.batch.key }));
 $('#resume-automatic').addEventListener('click', () => setAutomatic('resume'));
@@ -296,8 +326,124 @@ $('#refresh-queue').addEventListener('click', async event => {
 });
 $('#retry-flagged').addEventListener('click', () => setAutomatic('retry'));
 $('#automatic-flag-list').addEventListener('click', event => {
+  const compare = event.target.closest('[data-compare]');
+  if (compare) {
+    const flag = state.automation.flags.find(item => `law:${item.number}:${item.year}` === compare.dataset.compare);
+    if (flag) openComparison(flag);
+    return;
+  }
   const button = event.target.closest('[data-retry-law]');
   if (button && !button.disabled) setAutomatic('retry', { ids: [button.dataset.retryLaw] });
+});
+
+const comparison = $('#compare-dialog');
+let review;
+let currentPage;
+let opening = 0;
+const pendingPages = () => review.issues.map(issue => issue.page).filter(page => review.decisions[page] !== 'matches');
+const nextPending = () => pendingPages().find(page => page > currentPage) || pendingPages()[0];
+
+function showDecision() {
+  const pending = pendingPages();
+  const corrections = Object.keys(review.decisions).filter(key => review.decisions[key] === 'correction');
+  $('#compare-status').textContent = `${pending.length} of ${review.issues.length} flagged pages unresolved. ` +
+    (corrections.length ? `Correction needed on page ${corrections.join(', ')}. The law stays flagged.` : 'Click the original to zoom. Check adjacent pages for split words.');
+  $('#compare-pending').disabled = !pending.length;
+  $('#compare-page').innerHTML = review.pages.map((_, index) => {
+    const page = index + 1;
+    const state = review.decisions[page];
+    const note = state === 'matches' ? ' · Matched' : state === 'correction' ? ' · Correction' : pending.includes(page) ? ' · Flagged' : '';
+    return `<option value="${page}">Page ${page} / ${review.pages.length}${note}</option>`;
+  }).join('');
+  $('#compare-page').value = String(currentPage);
+  $('#compare-saved').textContent = { matches: 'Saved as matching', correction: 'Saved for correction' }[review.decisions[currentPage]] || '';
+  $('#compare-finish').hidden = Boolean(pending.length || corrections.length);
+  $('#compare-confirm').checked = false;
+  $('#compare-import').disabled = true;
+}
+
+function showPage(page) {
+  currentPage = page;
+  $('#compare-error').textContent = '';
+  $('#compare-prev').disabled = page === 1;
+  $('#compare-next').disabled = page === review.pages.length;
+  $('#compare-original').innerHTML = pdfLink(review, page, 'Open official PDF');
+  const issue = review.issues.find(item => item.page === page);
+  $('#compare-findings').innerHTML = issue ? issue.findings.map(findingItem).join('') : '<li>No unresolved automatic finding on this page.</li>';
+  $('#compare-findings').scrollTop = 0;
+  $('#compare-text').textContent = review.pages[page - 1] || 'No article text on this page. Check for omitted provisions.';
+  $('#compare-text').scrollTop = 0;
+  $('#compare-zoom').classList.remove('zoomed');
+  $('#compare-zoom').parentElement.scrollTo(0, 0);
+  const image = new Image();
+  image.id = 'compare-image';
+  image.alt = `Loading Gazette page ${page}…`;
+  const match = $('[data-choice="matches"]');
+  match.disabled = true;
+  image.onload = () => {
+    if (image.isConnected) match.disabled = false;
+    image.alt = `Gazette page ${page}`;
+  };
+  image.onerror = () => {
+    image.alt = 'Page unavailable';
+    if (image.isConnected) $('#compare-error').textContent = 'Could not load the original page. Close and reopen this review.';
+  };
+  $('#compare-image').replaceWith(image);
+  image.src = 'api/review/image?' + new URLSearchParams({ token: review.token, page });
+  showDecision();
+}
+
+async function openComparison(flag) {
+  const version = ++opening;
+  $('#compare-title').textContent = `Law ${label(flag)}`;
+  $('#compare-status').textContent = 'Downloading the official Gazette and checking the saved draft against it…';
+  $('#compare-content').hidden = true;
+  $('#compare-error').textContent = '';
+  comparison.showModal();
+  try {
+    const data = await request('api/review/open', { key: flag.batchKey, number: flag.number });
+    if (opening !== version || !comparison.open) return;
+    review = data;
+    $('#compare-content').hidden = false;
+    showPage(pendingPages()[0] || review.issues[0]?.page || 1);
+  } catch (issue) {
+    if (opening !== version) return;
+    $('#compare-status').textContent = 'This law is still flagged.';
+    $('#compare-error').textContent = issue.message;
+  }
+}
+
+$('#compare-zoom').addEventListener('click', event => event.currentTarget.classList.toggle('zoomed'));
+$('#compare-prev').addEventListener('click', () => showPage(currentPage - 1));
+$('#compare-next').addEventListener('click', () => showPage(currentPage + 1));
+$('#compare-page').addEventListener('change', event => showPage(Number(event.target.value)));
+$('#compare-pending').addEventListener('click', () => showPage(nextPending()));
+$('#compare-decisions').addEventListener('click', async event => {
+  const decision = event.target.dataset.choice;
+  if (!decision) return;
+  const { token } = review;
+  const page = currentPage;
+  $('#compare-content').inert = true;
+  try {
+    const result = await request('api/review/decide', { token, page, decision });
+    if (review.token !== token) return;
+    review.decisions = result.decisions;
+    if (decision === 'matches' && nextPending()) showPage(nextPending());
+    else showDecision();
+  } catch (issue) { $('#compare-error').textContent = issue.message; }
+  finally { $('#compare-content').inert = false; }
+});
+$('#compare-confirm').addEventListener('change', event => { $('#compare-import').disabled = !event.target.checked; });
+$('#compare-import').addEventListener('click', async () => {
+  const { token, number, year } = review;
+  $('#compare-content').inert = true;
+  try {
+    await request('api/review/finish', { token, reviewed: $('#compare-confirm').checked });
+    if (review.token === token) comparison.close();
+    progressMessage(`Imported law ${number}/${year} and verified its source and graph links.`);
+    await refresh();
+  } catch (issue) { $('#compare-error').textContent = issue.message; }
+  finally { $('#compare-content').inert = false; }
 });
 
 async function openFindings(law) {

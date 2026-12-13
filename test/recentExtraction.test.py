@@ -150,6 +150,28 @@ class LocalGazetteExtraction(unittest.TestCase):
   lines[:2]=[('84 ΕΦΗΜΕΡΙΣ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ (ΤΕΥΧΟΣ ΠΡΩΤΟ)\n',780),(article,690)]
   self.assertTrue(verify(None))
 
+ def test_trailing_masthead_before_folio_and_verified_split_word(self):
+  page=Mock(rotation=0)
+  page.mediabox.width=595
+  page.get_contents.return_value.operations=[]
+  page.get.return_value=None
+  head='\nΕΦΗΜΕΡΙ∆Α\nΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\nΤΗΣ ΕΛΛΗΝΙΚΗΣ ∆ΗΜΟΚΡΑΤΙΑΣ\nE\n29 Ιανουαρίου 2020 ΤΕΥΧΟΣ ΠΡΩΤΟ Αρ. Φύλλου 15\n'
+  text='Άρθρο 1\nΣε διαφορετική περίπτωση η επιπλέ'
+  lines=[(text+'-',420),(head,600),('95',774)]
+  def extract_text(visitor_text):
+   for value,y in lines:
+    visitor_text(value,[1,0,0,1,0,0],[1,0,0,1,65,y],None,12)
+   return ''.join(value for value,_ in lines)
+  page.extract_text.side_effect=extract_text
+  verify=lambda draft,join,issue='15': self.stage.native_text_page(page,draft,'Άρθρο 1',False,
+      dict(year='2020',fek_number=issue),joined_word=join)
+  self.assertTrue(verify(text,True))
+  self.assertFalse(verify(text,False))
+  self.assertFalse(verify(text,True,'16'))
+  self.assertFalse(verify(text[:-1],True))
+  lines[-1]=('95',680)
+  self.assertFalse(verify(text,True))
+
  def test_legacy_printer_notice_requires_the_subscription_table_bounds(self):
   notice=('ΕΘΝΙΚΟ ΤΥΠΟΓΡΑΦΕΙΟ\nΕΦΗΜΕΡΙΔΑ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\nΚΑΠΟΔΙΣΤΡΙΟΥ 34\n'
           'ΥΠΗΡΕΣΙΕΣ ΕΞΥΠΗΡΕΤΗΣΗΣ ΠΟΛΙΤΩΝ\nΤΙΜΗ ΠΩΛΗΣΗΣ ΦΥΛΛΩΝ ΕΦΗΜΕΡΙΔΟΣ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ\n'

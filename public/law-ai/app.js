@@ -172,14 +172,14 @@ function updateActions() {
 function renderCoverage(coverage) {
   $('#library-coverage').hidden = !coverage;
   if (!coverage) return;
-  const fields = { tracked: 'Tracked laws', text: 'Article text', limited: 'Coverage limits', scans: 'Scan only', missing: 'Missing text' };
+  const fields = { tracked: 'Tracked laws', text: 'Complete text', limited: 'Coverage limits', scans: 'Scan only', missing: 'Missing text' };
   $('#coverage-counts').innerHTML = Object.entries(fields).map(([field, title]) =>
     `<div><dt>${title}</dt><dd>${number(coverage[field])}</dd></div>`).join('');
   $('#coverage-years').innerHTML = coverage.years.map(row =>
     `<tr><th scope="row">${html(row.year)}</th>${Object.keys(fields).map(field => `<td>${number(row[field])}</td>`).join('')}</tr>`).join('');
   const search = coverage.unconfirmed ? `new publications and ${number(coverage.unconfirmed)} numbering gaps` : 'new publications';
   $('#build-description').textContent = state.automation?.build
-    ? 'The worker checks article numbering, extracts annexes and runs OCR on scans. Long scans resume in groups of six pages. Existing text is preserved.'
+    ? 'The worker alternates between earlier laws, other missing texts, eligible retries and unfinished scans. Each scan resumes from saved pages.'
     : `Build LawDB checks ${search}, reviews ${number(coverage.pending)} candidates and looks for older laws. Existing text is preserved.`;
 }
 
@@ -194,8 +194,14 @@ function renderAutomation(automatic, previous) {
     stopped: 'Automatic review stopped.',
     paused: 'Automatic review paused.', complete: 'Automatic review finished.' };
   const counts = [];
-  if (automatic.build) counts.push(`${number(automatic.build.checked)} checked this pass`, `${number(automatic.build.pending)} in queue`);
-  if (automatic.build?.ocrPaused) counts.push(number(automatic.build.ocrPaused) + ' queued with saved OCR progress');
+  if (automatic.build) {
+    const build = automatic.build;
+    counts.push(`${number(build.checked)} checked this pass`, `${number(build.pending)} in queue`);
+    if (build.newLaws !== undefined) counts.push(`${number(build.newLaws)} first checks`, `${number(build.rechecks)} retries`);
+    if (build.ocrPaused) counts.push(number(build.ocrPaused) + ' scans in progress');
+    if (build.oldest) counts.push('Oldest tracked law ' + label(build.oldest));
+    if (build.unconfirmed) counts.push(number(build.unconfirmed) + ' unconfirmed gaps');
+  }
   if (automatic.retriesRemaining) counts.push(`${number(automatic.retriesRemaining)} flagged to retry`);
   if (automatic.remaining && !automatic.retryOnly && !automatic.retriesRemaining) counts.push(`${number(automatic.remaining)} left in batch`);
   if (automatic.status !== 'idle') {

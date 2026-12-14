@@ -358,6 +358,41 @@ class ScannedLawOcr(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'Continue from PDF page 1'):
     resumed.read(1)
 
+ def test_shared_gazette_reuses_raw_ocr_but_checks_the_requested_law_number_again(self):
+  tsv=('level\tblock_num\tpar_num\tline_num\tleft\ttop\twidth\theight\tconf\ttext\n'
+       '5\t1\t1\t1\t12\t40\t100\t40\t98\tΝΟΜΟΣ ΥΠ’ ΑΡΙΘ. 1850\n').encode()
+  with tempfile.TemporaryDirectory() as folder, patch.object(self.ocr.subprocess,'run',return_value=Mock(stdout=tsv)) as run, \
+       patch.object(self.ocr,'digit_crop',return_value=('1851',99)):
+   base=Path(folder)
+   def reader(number,limit):
+    result=self.ocr.PageReader(base/'law.pdf',dict(self.identity,number=number),base/number,limit,shared=base)
+    result.renderer='pdftoppm'
+    result.tesseract='tesseract'
+    return result
+   first=reader('1851',1)
+   self.assertEqual(first.read(1)[0][0].text,'ΝΟΜΟΣ ΥΠ’ ΑΡΙΘ. 1851')
+   self.assertEqual(run.call_count,4)
+   second=reader('1852',0)
+   self.assertEqual(second.read(1)[0][0].text,'ΝΟΜΟΣ ΥΠ’ ΑΡΙΘ. 1850')
+   self.assertEqual(run.call_count,4)
+   with self.assertRaisesRegex(ValueError,'Continue from PDF page 1'):
+    second.read(1,annex=True)
+   (first.shared/'1.json').write_text('{}')
+   with self.assertRaisesRegex(ValueError,'Continue from PDF page 1'):
+    second.read(1)
+
+ def test_next_law_stops_reading_but_cannot_replace_the_publication_order(self):
+  scope=self.ocr.LawScope(self.identity['number'])
+  scope.feed(1,self.reading(self.lines[:-1]+['«Παράθεση'])[0])
+  scope.feed(2,self.reading(['ΝΟΜΟΣ ΥΠ’ ΑΡΙΘ. 1852','Τέλος παράθεσης»'])[0])
+  self.assertFalse(scope.finished)
+  scope.feed(3,self.reading(['ΝΟΜΟΣ ΥΠ’ ΑΡΙΘ. 1852'])[0])
+  self.assertTrue(scope.finished)
+  scope.feed(4,self.reading([self.lines[-1]])[0])
+  self.assertIsNone(scope.result()[1])
+  source=self.ocr.verify_scopes(scope.result(),scope.result(),self.identity)
+  self.assertEqual(source['coverage'],'excerpt')
+
  def test_reviewed_scans_require_the_same_printing_and_a_complete_article_sequence(self):
   import json
   for review in json.loads((ROOT/'config/law-ai-reviewed-scans.json').read_text(encoding='utf8')):

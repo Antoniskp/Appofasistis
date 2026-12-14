@@ -133,6 +133,19 @@ function batchFromKey(output, key, selection) {
     receipt: stem + '.imports.json', numbers: selection || Array.from({ length: size }, (_, i) => String(Number(first) + i)) };
 }
 
+function savedBatch(output, key) {
+  const match = batchPattern.exec(key);
+  if (!match) return;
+  const [, year, first, last] = match;
+  const stem = path.join(output, 'law-ai', year, `batch-${first}-${last}`);
+  const log = fs.statSync(stem + '.log', { throwIfNoEntry: false });
+  if (!log?.isFile()) return;
+  const run = JSON.parse(read(stem + '.run.json', '{}'));
+  const batch = batchFromKey(output, key, run.numbers);
+  return { ...batch, automatic: run.automatic === true, active: workerAlive(run.pid, batch.run),
+    logStart: run.logStart, updated: log.mtimeMs };
+}
+
 function batches(output) {
   const catalog = [];
   const reviewRoot = path.join(output, 'law-ai');
@@ -140,10 +153,8 @@ function batches(output) {
     for (const { name } of files(path.join(reviewRoot, year)).filter(item => item.isFile())) {
       const match = /^batch-([1-9]\d{0,5})-([1-9]\d{0,5})\.log$/.exec(name);
       if (!match) continue;
-      const run = JSON.parse(read(path.join(reviewRoot, year, name.replace(/\.log$/, '.run.json')), '{}'));
-      const batch = batchFromKey(output, `${year}-${match[1]}-${match[2]}`, run.numbers);
-      catalog.push({ ...batch, automatic: run.automatic === true, active: workerAlive(run.pid, batch.run),
-        logStart: run.logStart, updated: fs.statSync(batch.log).mtimeMs });
+      const batch = savedBatch(output, `${year}-${match[1]}-${match[2]}`);
+      if (batch) catalog.push(batch);
     }
   }
   return catalog.sort((a, b) => Number(b.active) - Number(a.active) || b.updated - a.updated);
@@ -328,11 +339,12 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
   // Avoid probing thousands of flag directories on every dashboard poll.
   const savedReviews = new Map();
   const human = createPageReview({ store, onSave: directory => savedReviews.set(directory, true) });
-  const getBatch = key => batches(output).find(batch => batch.key === key);
+  const getBatch = key => savedBatch(output, key);
   const flaggedLaws = () => auto.snapshot().flags.map(({ year, number }) => ({ year, numbers: [number] }));
   const hasLocalPdf = (year, number) => Boolean(fs.statSync(path.join(output, `laws-${year}`, `law-${number}-${year}.pdf`),
     { throwIfNoEntry: false })?.isFile());
   const auto = store && createAutomation({ output, getBatch, openBatch: openAutomaticBatch,
+    reviewSources: store.reviewSources?.bind(store),
     process: input => processLaw({ ...input, store }),
     batchForLaw({ year, number, key }) {
       const batch = key && getBatch(key);

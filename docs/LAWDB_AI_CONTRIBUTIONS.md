@@ -108,12 +108,15 @@ law lists, all saved batches and the flags. It checks consecutive new
 publications after the newest saved source until the first number it cannot
 confirm. It also checks internal numbering gaps against the National Printing
 House. A catalogue hit must link the requested law number and year to its PDF.
-The worker revisits missing texts, eligible older failures and unreviewed
-scans, then searches backward from the oldest tracked law. The local app
+After those checks, the worker takes turns searching backward from the
+oldest tracked law, checking other missing texts, retrying eligible failures
+and continuing saved OCR. Empty groups are skipped. The oldest tracked law
+shows how far discovery has reached. The local app
 must remain running. You can close the browser. After Stop or a restart,
 choose **Resume building LawDB** to continue the saved pass. Starting a
-different batch or retry operation replaces that pass. The original interrupted
-retry list remains available when a library pass finishes.
+different batch or retry operation replaces that pass. When a library pass
+finishes, any interrupted retry list retains only outstanding work. A law
+checked during the pass is removed from that list even if it stays flagged.
 
 **Coverage by year** counts unique tracked law numbers and publication years.
 Article text excludes records with coverage notes, PDF-only pages or an
@@ -144,9 +147,12 @@ interleaves them with unfinished laws and keeps existing source texts intact.
 * **OCR.** Install Tesseract with both Greek and English data. The worker
   compares readings at different resolutions and tries a third reading
   when necessary. It checks words and numeric evidence before accepting
-  text. The library pass saves page readings under
-  `output/law-ai/<year>/<law>/ocr-v4/<PDF checksum>/` and processes up to six
-  new OCR pages per turn. Long scans return to the queue automatically.
+  text. The library pass shares raw scan readings across laws printed in the
+  same Gazette under `output/law-ai/<year>/ocr-raw-v1/<PDF checksum>/`.
+  Heading corrections, earlier checkpoints and annex readings remain under
+  `output/law-ai/<year>/<law>/ocr-v4/<PDF checksum>/`. The worker checks each
+  law's identity and boundaries separately and processes up to six new OCR
+  pages per turn. Long scans return to the queue automatically.
   A changed PDF starts a new set of readings. Keep the local app running.
 
 Disputed OCR in an otherwise complete annex or article draft appears under

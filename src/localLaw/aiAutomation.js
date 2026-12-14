@@ -16,6 +16,28 @@ const reviewedScans = require('../../config/law-ai-reviewed-scans.json');
 const reviewVersion = 4;
 const extractionFailure = /^(?:The Gazette is a scan|OCR |No complete articles passed|The printed article sequence|The primary ratification|The (?:sole article|ratified text|full law text)|An article crosses a PDF-only page|Gazette page \d+ has no verified law text)/;
 const scans = new Set(reviewedScans.map(scan => lawId(scan.number, scan.year)));
+const idOf = law => lawId(law.number, law.year);
+const turns = ['earlier', 'fresh', 'retry', 'ocr'];
+function workType(law, flags) {
+  if (law.checkpoint) return 'ocr';
+  if (flags[idOf(law)]) return 'retry';
+  return law.earlier ? 'earlier' : 'fresh';
+}
+
+// Keep one persisted queue so old passes can resume. Rotate between kinds of
+// work, preserving FIFO order within each, including unfinished OCR slices.
+function nextWork(build, flags) {
+  for (let offset = 0; offset < turns.length; offset++) {
+    const turn = ((build.turn || 0) + offset) % turns.length;
+    const type = turns[turn];
+    const index = build.queue.findIndex(law => workType(law, flags) === type &&
+      (build.queue.length === 1 || idOf(law) !== build.lastCheckpoint));
+    if (index >= 0) return { index, turn: (turn + 1) % turns.length };
+    if (type === 'earlier' && !build.earlierDone && Number(build.oldest?.number) > 1) return { discoverEarlier: true };
+  }
+  return null;
+}
+
 function needsRecheck(id, flag) {
   if (flag.reviewVersion >= reviewVersion) return false;
   if (scans.has(id) || extractionFailure.test(flag.reason)) return true;
@@ -145,7 +167,7 @@ async function startReviewRuntime() {
   if (!tags.models?.some(item => item.name === model)) throw new Error('The local Qwen model is unavailable.');
 }
 
-function createAutomation({ output, getBatch, nextBatch, openBatch, process, batchForLaw, discover = discoverBuildLaw, initialize = async () => {} }) {
+function createAutomation({ output, getBatch, nextBatch, openBatch, process, batchForLaw, reviewSources, discover = discoverBuildLaw, initialize = async () => {} }) {
   const filename = path.join(output, 'law-ai', 'automation.json');
   const empty = { status: 'idle', batchKey: null, remaining: [], flags: {}, added: 0, scansSaved: 0 };
   let state = fs.existsSync(filename) ? JSON.parse(fs.readFileSync(filename, 'utf8')) : empty;
@@ -165,7 +187,7 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
     state = updated;
   }
 
-  async function attempt(batch, number, signal, progress = {}) {
+  async function attempt(batch, number, signal, progress = {}, previous) {
     const id = lawId(number, batch.year);
     openBatch(batch);
     save({ current: { number, year: batch.year, batchKey: batch.key }, message: '',
@@ -182,10 +204,10 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
       if (progress.build && /^OCR checkpoint saved\. Continue from PDF page \d+\.$/.test(reason)) {
         const build = progress.build;
         const work = { year: batch.year, number, key: batch.key, checkpoint: reason };
-        const previous = state.build.found || state.build.queue[0];
         if (previous?.checkpoint !== reason) {
           build.queue = [...build.queue, work];
           build.checked--;
+          build.lastCheckpoint = id;
           save({ current: null, ...progress });
           return;
         }
@@ -196,43 +218,70 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
     const flags = { ...state.flags };
     if (failure) flags[id] = failure;
     else delete flags[id];
-    if (progress.build) progress.build.activeKey = batch.key;
+    if (progress.build) {
+      progress.build.activeKey = batch.key;
+      // This attempt also satisfies any suspended batch or retry for the same law.
+      if (state.retries?.includes(id)) progress.retries = state.retries.filter(item => item !== id);
+      if (state.batchKey?.startsWith(batch.year + '-')) progress.remaining = state.remaining.filter(item => item !== number);
+    }
     save({ flags, added: state.added + Number(added === true), current: null, ...progress });
   }
 
   async function runBuild(signal) {
-    // Keep the user's interrupted range and explicit retry list intact.
-    if (state.build.reviewVersion !== reviewVersion) {
-      const queue = upgradeQueue(output, state.flags, state.build.queue);
-      save({ build: { ...state.build, reviewVersion, queue } });
+    // Reconcile saved work once on resume, including imports made outside this worker.
+    const sources = reviewSources ? await reviewSources() : new Map();
+    signal.throwIfAborted();
+    const flags = { ...state.flags };
+    for (const id of Object.keys(flags)) if (sources.get(id) === 'source_text') delete flags[id];
+    const upgrading = state.build.reviewVersion !== reviewVersion;
+    const pending = upgrading ? upgradeQueue(output, flags, state.build.queue) : state.build.queue;
+    const unique = new Map();
+    for (const law of pending) {
+      const id = idOf(law);
+      if (['source_text', 'source_excerpt'].includes(sources.get(id))) continue;
+      if (!law.checkpoint && flags[id] && !needsRecheck(id, flags[id])) continue;
+      if (!unique.has(id) || law.checkpoint) unique.set(id, law);
     }
+    if (state.build.found) unique.delete(idOf(state.build.found));
+    const turn = upgrading && pending.length && flags[idOf(pending[0])] ? turns.indexOf('retry') : state.build.turn;
+    save({ flags, build: { ...state.build, turn, reviewVersion, queue: [...unique.values()] },
+      retries: state.retries?.filter(id => flags[id]) });
     while (!signal.aborted) {
       const build = state.build;
-      if (build.found || (!build.latest && !build.gaps.length && build.queue.length)) {
-        const law = build.found || build.queue[0];
-        const batch = batchForLaw(law);
-        const queue = build.found ? build.queue : build.queue.slice(1);
-        await attempt(batch, law.number, signal, { build: { ...build, found: null, queue, checked: build.checked + 1 } });
-      } else if (build.latest || build.gaps.length) {
+      if (!build.found && (build.latest || build.gaps.length)) {
         const update = await discover(build, signal);
         signal.throwIfAborted();
         if (update.found) {
-          const id = lawId(update.found.number, update.found.year);
-          if (state.flags[id] || build.queue.some(item => lawId(item.number, item.year) === id)) update.found = null;
+          const id = idOf(update.found);
+          if (state.flags[id] || ['source_text', 'source_excerpt'].includes(sources.get(id)) ||
+              build.queue.some(item => idOf(item) === id)) update.found = null;
         }
         save({ build: { ...build, ...update } });
-      } else {
-        const batch = build.oldest && build.oldest.number !== '1' &&
-          await nextBatch({ first: build.oldest.number, year: build.oldest.year }, signal);
+        continue;
+      }
+      const work = build.found ? { turn: build.turn } : nextWork(build, state.flags);
+      if (!work) {
+        save({ status: 'stopped', build: null, message: `Library pass finished. ${build.checked} checked, ${build.unconfirmed || 0} gaps unconfirmed. See coverage and flagged laws.` });
+        return;
+      }
+      if (work.discoverEarlier) {
+        const batch = await nextBatch({ first: build.oldest.number, year: build.oldest.year }, signal);
         signal.throwIfAborted();
         if (!batch || Number(batch.year) < 1974) {
-          save({ status: 'stopped', build: null, message: `Library pass finished. ${build.checked} checked, ${build.unconfirmed || 0} gaps unconfirmed. See coverage and flagged laws.` });
-          return;
+          save({ build: { ...build, earlierDone: true } });
+          continue;
         }
+        if (Number(batch.last) >= Number(build.oldest.number)) throw new Error('The Gazette search did not advance to earlier laws.');
         openBatch(batch);
-        const queue = batch.numbers.map(number => ({ year: batch.year, number, key: batch.key }));
-        save({ build: { ...build, queue, oldest: queue[0] } });
+        const earlier = batch.numbers.map(number => ({ year: batch.year, number, key: batch.key, earlier: true }));
+        save({ build: { ...build, queue: [...build.queue, ...earlier], oldest: earlier[0] } });
+        continue;
       }
+      const queue = build.queue.slice();
+      const law = build.found || queue.splice(work.index, 1)[0];
+      await attempt(batchForLaw(law), law.number, signal, { build: {
+        ...build, found: null, queue, lastCheckpoint: null, turn: work.turn, checked: build.checked + 1,
+      } }, law);
     }
   }
 
@@ -312,18 +361,21 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
     snapshot() {
       const { flags, remaining, retries, retryOnly, singleBatch, build, ...status } = state;
       const queued = new Set(build?.queue.map(item => lawId(item.number, item.year)));
+      const counts = { fresh: 0, earlier: 0, retry: 0, ocr: 0 };
+      if (build) for (const law of build.queue) counts[workType(law, flags)]++;
       const flagged = Object.entries(flags).map(([id, flag]) => queued.has(id) ? { ...flag, queued: true } : flag);
       return { ...status, batchKey: build?.activeKey || status.batchKey,
         remaining: build ? 0 : remaining.length, retriesRemaining: build ? 0 : retries?.length || 0, retryOnly: !build && Boolean(retryOnly),
         ...(build && { build: { checked: build.checked, pending: build.queue.length, unconfirmed: build.unconfirmed || 0,
-          ocrPaused: build.queue.filter(item => item.checkpoint).length } }),
+          ocrPaused: counts.ocr, newLaws: counts.fresh + counts.earlier, rechecks: counts.retry,
+          oldest: build.oldest && { year: build.oldest.year, number: build.oldest.number } } }),
         resumable: canResume(), flagged: flagged.length, flags: flagged.reverse() };
     },
     build(plan) {
       if (task || state.build) return false;
       const flags = { ...state.flags };
       for (const id of plan.resolved) delete flags[id];
-      save({ status: 'running', current: null, flags, message: '', build: plan.build });
+      save({ status: 'running', current: null, flags, message: '', build: { ...plan.build, reviewVersion } });
       startTask();
       return true;
     },

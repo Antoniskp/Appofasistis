@@ -118,6 +118,23 @@ different batch or retry operation replaces that pass. When a library pass
 finishes, any interrupted retry list retains only outstanding work. A law
 checked during the pass is removed from that list even if it stays flagged.
 
+While the library pass runs, a separate catalogue lookup checks missing
+records in the queue and flagged list. It matches the official law heading,
+year and PDF link to one Series A issue in the National Printing House
+catalogue. A match adds a searchable record with the publication date and
+official links. Its title identifies the law by number and year. The record
+has no articles or saved PDF and remains eligible for text review. Existing
+records are preserved. Stop also stops catalogue lookups. Resume skips
+records already in the library.
+
+The homepage estimate counts distinct imported law records, including
+metadata. It shows laws with text or excerpts, scans and metadata separately.
+Adding verified text to an existing record leaves that total unchanged.
+The Local AI dashboard reports catalogue additions for the current run
+separately from automatic text imports. During a temporary connection
+failure, the library pass retries the unfinished check after one minute,
+doubling the wait up to fifteen minutes. Stop cancels the wait.
+
 **Coverage by year** counts unique tracked law numbers and publication years.
 Article text excludes records with coverage notes, PDF-only pages or an
 explicit partial coverage designation. Existing texts with limits need

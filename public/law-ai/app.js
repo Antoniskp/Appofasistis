@@ -107,7 +107,7 @@ function renderBatch(batch) {
     const lawStatus = law.added ? 'complete' : isActive ? 'running' : problem || law.archivalScan || law.incompleteText ? 'partial' :
       readyToAdd(law) ? 'complete' : law.checked ? 'partial' : 'queued';
     const text = law.added ? 'Article text in LawDB' : !isActive && law.incompleteText ? 'Coverage limits' :
-      !isActive && law.archivalScan ? 'Law text missing' : problem && !isActive ? 'Needs review' :
+      !isActive && law.catalogued ? 'Catalogue only' : !isActive && law.archivalScan ? 'Law text missing' : problem && !isActive ? 'Needs review' :
       { complete: 'Ready for review', running: law.total ? 'Reviewing' : 'Preparing', partial: 'Partly checked', queued: 'Queued' }[lawStatus];
     const library = new URLSearchParams({ law: `law:${law.number}:${law.year}` });
     const pages = hasPageTotal(law)
@@ -121,7 +121,7 @@ function renderBatch(batch) {
         ${pdfLink(law)}${law.draft ? `<a href="${html(artifact(law, 'draft'))}" download>Draft</a>` : ''}
         ${law.ocrDraft ? `<a href="${html(artifact(law, 'ocr'))}" download>OCR review draft</a>` : ''}
         ${law.checked ? findingsButton(law) : ''}${law.report ? `<a href="${html(artifact(law, 'report'))}" download>Report</a>` : ''}
-        ${law.added || law.archivalScan || law.incompleteText ? `<a href="/laws/#${html(library)}">Open in LawDB</a>` : ''}</div>
+        ${law.added || law.catalogued || law.archivalScan || law.incompleteText ? `<a href="/laws/#${html(library)}">Open in LawDB</a>` : ''}</div>
         ${problem && !isActive ? `<p class="verification-line">${html(problem)}</p>` : ''}
         ${law.coverageNote ? `<p class="verification-line" lang="el">${html(law.coverageNote)}</p>` : ''}
         ${law.verified ? `<p class="verification-line">${number(law.verified.citations)} citations verified · ${number(law.verified.resolved)} targets available · ${number(law.verified.pending)} pending</p>` : ''}</td>
@@ -179,7 +179,7 @@ function renderCoverage(coverage) {
     `<tr><th scope="row">${html(row.year)}</th>${Object.keys(fields).map(field => `<td>${number(row[field])}</td>`).join('')}</tr>`).join('');
   const search = coverage.unconfirmed ? `new publications and ${number(coverage.unconfirmed)} numbering gaps` : 'new publications';
   $('#build-description').textContent = state.automation?.build
-    ? 'The worker alternates between earlier laws, other missing texts, eligible retries and unfinished scans. Each scan resumes from saved pages.'
+    ? 'LawDB checks publication details with the National Printing House while text review continues. Catalogue records link to the original PDF and remain in Missing text until verified.'
     : `Build LawDB checks ${search}, reviews ${number(coverage.pending)} candidates and looks for older laws. Existing text is preserved.`;
 }
 
@@ -203,9 +203,15 @@ function renderAutomation(automatic, previous) {
     if (build.unconfirmed) counts.push(number(build.unconfirmed) + ' unconfirmed gaps');
   }
   if (automatic.retriesRemaining) counts.push(`${number(automatic.retriesRemaining)} flagged to retry`);
+  if (automatic.catalogue) {
+    const { added, pending, unresolved, message } = automatic.catalogue;
+    if (added !== undefined) counts.push(`${number(added)} catalogue records added this run`, `${number(pending)} to look up`);
+    if (unresolved) counts.push(`${number(unresolved)} unconfirmed records`);
+    if (message) counts.push(message);
+  }
   if (automatic.remaining && !automatic.retryOnly && !automatic.retriesRemaining) counts.push(`${number(automatic.remaining)} left in batch`);
   if (automatic.status !== 'idle') {
-    counts.push(`${number(automatic.added)} automatic imports to date`);
+    counts.push(`${number(automatic.added)} automatic text imports to date`);
     counts.push(`${number(automatic.flagged)} flagged`);
   }
   const status = [messages[automatic.status], automatic.message, ...counts].filter(Boolean).join(' · ');

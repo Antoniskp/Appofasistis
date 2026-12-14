@@ -13,6 +13,7 @@ const { lawTarget } = require('../src/localLaw/reading');
 const { graphSettings } = require('../src/localLaw/runtime');
 const { createLawApp, officialPdfUrl } = require('../src/localLaw/app');
 const { archiveGazettePdf } = require('../src/localLaw/aiGazetteArchive');
+const { catalogueGraph } = require('../src/localLaw/aiCatalogue');
 const { sha256 } = require('../src/localLaw/releases');
 const { buildGreekLawDocument } = require('../src/legal/document');
 const { exportYear } = require('../scripts/publish-law-release');
@@ -31,6 +32,30 @@ async function withStore(fn) {
     finally { await store.close(); }
   }
 }
+
+graphTest('Gazette metadata is searchable, cannot overwrite text, and upgrades in place', () => withStore(async store => {
+  const record = catalogueGraph({ year: '2020', number: '100', fek_number: '3', published_at: '2020-01-03',
+    page_count: 4, source_url: 'https://api.et.gr/apiLAW/1/2020/100/pdf', issue_url: 'https://search.et.gr/el/fek/?fekId=123' });
+  const save = () => store.saveGraphs([record], 'gazette_metadata', { verifyLinks: true });
+  assert.equal((await save()).created, 1);
+  assert.equal((await save()).created, 0);
+  const id = 'law:100:2020';
+  assert.equal((await store.reviewSources()).get(id), 'gazette_metadata');
+  assert.equal((await store.list({ q: '100/2020' })).items[0].canonical_id, id);
+  const saved = await store.get(id);
+  assert.equal(saved.attachments.length, 2);
+  assert.equal(saved.units.length, 0);
+  assert.equal(saved.sourceText, null);
+  const counts = await store.cachedStats();
+  assert.equal(counts.laws, 1);
+  assert.equal(counts.lawsWithText, 0);
+  assert.equal(counts.metadataDocuments, 1);
+  await store.saveGraphs([graph()], 'source_text', { requireMissingSource: true });
+  assert.equal((await save()).created, 0);
+  assert.equal((await store.get(id)).document.text_kind, 'source_text');
+  assert.equal((await store.cachedStats()).lawsWithText, 1);
+  assert.equal((await store.cachedStats()).laws, 1);
+}));
 
 test('Greek search folding handles accents and final sigma', () => {
   assert.equal(fold('Προστασία περιβάλλοντος'), fold('ΠΡΟΣΤΑΣΙΑ ΠΕΡΙΒΑΛΛΟΝΤΟΣ'));

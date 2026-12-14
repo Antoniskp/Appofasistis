@@ -194,6 +194,7 @@ class LawStore {
       let created = 0;
       let updated = 0;
       let skipped = 0;
+      const skippedRecords = new Set();
       let heads;
       let releaseKey;
       if (release) {
@@ -204,7 +205,7 @@ class LawStore {
       }
       for (const graph of graphs) {
         const sourceKind = graph.text_kind || textKind;
-        if (!['parliament_metadata','source_text','archival_scan'].includes(sourceKind)) throw fail('Unknown source text kind.', 400);
+        if (!['parliament_metadata','gazette_metadata','source_text','archival_scan'].includes(sourceKind)) throw fail('Unknown source text kind.', 400);
         const doc = graph.document;
         if (!doc?.canonical_id || !doc.title) throw fail('Document ID and title are required.', 400);
         const id = doc.canonical_id;
@@ -213,6 +214,11 @@ class LawStore {
           SET d.write_lock=coalesce(d.write_lock,0)+1 RETURN d`, { id });
         const existing = found.records[0].get('d').properties;
         const wasImported = existing.imported === true;
+        // A text import or human correction may have finished during a catalogue lookup.
+        if (sourceKind === 'gazette_metadata' && wasImported) {
+          skippedRecords.add(graph);
+          continue;
+        }
         const hasSource = wasImported && ['source_text','archival_scan'].includes(existing.text_kind);
         const oldMetadata = parse(existing.metadata) || {};
         const upgrade = allowScanUpgrade && existing.text_kind === 'archival_scan' && sourceKind === 'source_text' &&
@@ -298,7 +304,9 @@ class LawStore {
         await tx.run('MATCH (c:LawCollection {namespace:$ns}) SET c.release_heads=$heads', { heads: JSON.stringify(heads) });
       }
       const verified = [];
-      if (verifyLinks) for (const graph of graphs) verified.push(await this.verifyGraphLinks(tx, graph));
+      if (verifyLinks) for (const graph of graphs) {
+        if (!skippedRecords.has(graph)) verified.push(await this.verifyGraphLinks(tx, graph));
+      }
       return { created, updated, total: graphs.length, ...(release && { skipped }), ...(verifyLinks && { verified }) };
     });
   }
@@ -476,7 +484,9 @@ class LawStore {
         RETURN count(d) AS documents,
           count(CASE WHEN d.id STARTS WITH 'law:' THEN 1 END) AS laws,
           count(CASE WHEN d.text_kind='source_text' THEN 1 END) AS textDocuments,
-          count(CASE WHEN d.text_kind='parliament_metadata' THEN 1 END) AS metadataDocuments,
+          count(CASE WHEN d.text_kind IN ['parliament_metadata','gazette_metadata'] THEN 1 END) AS metadataDocuments,
+          count(CASE WHEN d.id STARTS WITH 'law:' AND d.text_kind='source_text' THEN 1 END) AS lawsWithText,
+          count(CASE WHEN d.id STARTS WITH 'law:' AND d.text_kind='archival_scan' THEN 1 END) AS lawsWithScan,
           count(CASE WHEN d.text_kind='archival_scan' THEN 1 END) AS archivalDocuments,
           max(d.updated_at) AS lastUpdated`)).records[0].toObject();
       // Unit identities end in :article:<label> or :paragraph:<label>.

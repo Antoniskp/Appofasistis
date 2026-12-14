@@ -68,13 +68,13 @@ function verifyGazetteText(directory, year, number) {
   return runStage(directory, year, number, '--verify-text');
 }
 
-async function verifyOfficialScan(scan, reference, downloaded, signal) {
-  const { year, number, page_count: pages } = scan;
+async function officialLawRecord(year, number, signal) {
+  if (!/^\d{4}$/.test(year) || !/^[1-9]\d{0,5}$/.test(number)) throw new Error('Invalid law identity.');
   const lawUrl = `https://api.et.gr/apiLAW/1/${year}/${number}`;
   const response = await fetchOfficialGazette(lawUrl + '/html', { timeout: 8000, signal });
   if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) {
     await response.body?.cancel();
-    throw new Error('The National Printing House could not confirm the law.');
+    throw Object.assign(new Error('The National Printing House could not confirm the law.'), { status: response.status });
   }
   const page = parse(await response.text());
   const links = page.querySelectorAll('a').map(link => link.getAttribute('href'));
@@ -94,16 +94,29 @@ async function verifyOfficialScan(scan, reference, downloaded, signal) {
   const issue = entry?.search_DocumentNumber;
   const date = /^(\d{2})\/(\d{2})\/(\d{4})\s/.exec(entry?.search_IssueDate);
   if (matches.length !== 1 || entry.search_IssueGroupID !== '1' || !/^[1-9]\d*$/.test(issue) ||
-      entry.search_PrimaryLabel?.trim() !== `Α ${issue}/${year}` || Number(entry.search_Pages) !== pages || date?.[3] !== year) {
-    throw new Error('The catalogue issue, year, date or PDF page count could not be verified.');
+      entry.search_PrimaryLabel?.trim() !== `Α ${issue}/${year}` || !/^[1-9]\d*$/.test(entry.search_Pages) || date?.[3] !== year) {
+    throw new Error('The catalogue issue, year, date or page count could not be verified.');
   }
+  const published = `${year}-${date[1]}-${date[2]}`;
+  const timestamp = Date.parse(published);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== published) {
+    throw new Error('Invalid Gazette publication date.');
+  }
+  return { year, number, fek_number: issue, published_at: published, page_count: Number(entry.search_Pages),
+    source_url: lawUrl + '/pdf', issue_url: issueLinks[0] };
+}
+
+async function verifyOfficialScan(scan, reference, downloaded, signal) {
+  const { year, number } = scan;
+  const record = await officialLawRecord(year, number, signal);
+  if (record.page_count !== scan.page_count) throw new Error('The catalogue PDF page count could not be verified.');
   if (!downloaded) {
     await downloadOfficialGazette(year, number, reference, undefined, signal);
     if (sha256(await fs.readFile(reference)) !== scan.pdf_sha256) {
       throw Object.assign(new Error('The cached scan differs from the official PDF.'), { code: 'GAZETTE_HASH_MISMATCH' });
     }
   }
-  return { ...scan, fek_number: issue, published_at: `${year}-${date[1]}-${date[2]}` };
+  return { ...scan, fek_number: record.fek_number, published_at: record.published_at };
 }
 
 async function prepareGazette({ output, year, number, verify = false, allowScan = false, log = console.log, signal, onPdfReady,
@@ -217,5 +230,5 @@ async function prepareScanText({ output, scan, reviewDraft, signal, log = consol
   }
 }
 
-module.exports = { identifyGazette, identifyGazettes, prepareGazette, prepareScanText, scanTextProfile, verifyGazetteText,
+module.exports = { identifyGazette, identifyGazettes, officialLawRecord, prepareGazette, prepareScanText, scanTextProfile, verifyGazetteText,
   reviewGazette, reviewPageText };

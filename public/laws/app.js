@@ -118,6 +118,12 @@ function renderCollectionProgress(stats) {
   bar.value = percent;
   $('#collection-progress-percent').textContent = '≈ ' + label;
   $('#collection-progress-detail').textContent = number(imported) + ' εισαγμένοι νόμοι από περίπου ' + number(total) + ' συνολικά. Απομένουν περίπου ' + number(total - imported) + ' νόμοι για εισαγωγή.';
+  if (Number.isInteger(stats.lawsWithText) && Number.isInteger(stats.lawsWithScan)) {
+    const records = imported - stats.lawsWithText - stats.lawsWithScan;
+    $('#collection-progress-detail').textContent += ' Από τους εισαγμένους νόμους, ' +
+      number(stats.lawsWithText) + ' έχουν κείμενο ή απόσπασμα, ' + number(stats.lawsWithScan) +
+      ' έχουν μόνο σάρωση και ' + number(records) + ' έχουν μόνο στοιχεία πηγής.';
+  }
 }
 
 async function refreshStatus() {
@@ -192,7 +198,7 @@ async function loadList() {
     const guide = state.guides[doc.canonical_id];
     const exact = result.target?.id === doc.canonical_id;
     const heading = result.target ? (exact ? '<strong class="exact">Ακριβής αντιστοιχία</strong>' : '<span class="mention">Αναφορά στον νόμο</span>') : '';
-    return '<button class="doc-card' + (state.selected?.document.canonical_id === doc.canonical_id ? ' selected' : '') + '" data-doc="' + esc(doc.canonical_id) + '"' + (exact ? targetAttributes(result.target) : '') + '>' + heading + '<span class="citation">' + esc(citation(doc)) + (guide ? ' · ' + esc(guide.category) : '') + '</span><h3>' + esc(guide?.short_title || doc.title) + '</h3><span class="document-kind ' + (doc.text_kind === 'parliament_metadata' ? 'metadata-kind' : '') + '">' + (doc.text_kind === 'archival_scan' ? 'Πρωτότυπο PDF · χωρίς μεταγραφή' : doc.text_coverage === 'excerpt' ? 'Απόσπασμα · πλήρες PDF διαθέσιμο' : doc.text_kind === 'parliament_metadata' ? 'Στοιχεία νόμου · χωρίς πλήρες κείμενο' : 'Κείμενο πηγής διαθέσιμο') + '</span><span class="meta">' + esc(doc.historical ? doc.publication_label : doc.source === 'national_printing_office' ? 'ΦΕΚ · δημοσίευση ' + doc.publication_label : doc.ministry || 'Νομοθετικό έγγραφο') + '</span></button>';
+    return '<button class="doc-card' + (state.selected?.document.canonical_id === doc.canonical_id ? ' selected' : '') + '" data-doc="' + esc(doc.canonical_id) + '"' + (exact ? targetAttributes(result.target) : '') + '>' + heading + '<span class="citation">' + esc(citation(doc)) + (guide ? ' · ' + esc(guide.category) : '') + '</span><h3>' + esc(guide?.short_title || doc.title) + '</h3><span class="document-kind ' + (['parliament_metadata', 'gazette_metadata'].includes(doc.text_kind) ? 'metadata-kind' : '') + '">' + (doc.text_kind === 'archival_scan' ? 'Πρωτότυπο PDF · χωρίς μεταγραφή' : doc.text_coverage === 'excerpt' ? 'Απόσπασμα · πλήρες PDF διαθέσιμο' : ['parliament_metadata', 'gazette_metadata'].includes(doc.text_kind) ? 'Στοιχεία νόμου · χωρίς πλήρες κείμενο' : 'Κείμενο πηγής διαθέσιμο') + '</span><span class="meta">' + esc(doc.historical ? doc.publication_label : doc.source === 'national_printing_office' ? 'ΦΕΚ · δημοσίευση ' + doc.publication_label : doc.ministry || 'Νομοθετικό έγγραφο') + '</span></button>';
   }).join('') : '<div class="empty-list"><h3>' + (state.q || state.category ? 'Δεν βρέθηκαν έγγραφα.' : 'Η βιβλιοθήκη σου ξεκινά εδώ.') + '</h3><p>' + (state.q || state.category ? 'Δοκίμασε άλλη λέξη ή εμφάνισε όλα τα θέματα.' : 'Εισήγαγε τα πρώτα έγγραφα από τη Βουλή ή πρόσθεσε κείμενο από μια πηγή.') + '</p>' + (state.q || state.category ? '<button class="button secondary" data-reset-search>Όλα τα έγγραφα</button>' : '<button class="button secondary" data-open-import>Πρώτη εισαγωγή ↧</button>') + '</div>';
   showPassages(result, version);
   $('#pagination').innerHTML = result.total > 30 ? '<button class="button secondary small" data-page="' + (state.page - 1) + '" ' + (state.page <= 1 ? 'disabled' : '') + '>←</button><span class="muted">' + state.page + ' / ' + Math.ceil(result.total / 30) + '</span><button class="button secondary small" data-page="' + (state.page + 1) + '" ' + (state.page * 30 >= result.total ? 'disabled' : '') + '>→</button>' : '';
@@ -479,6 +485,10 @@ function sourcePublicationNote(doc) {
 }
 
 function publicationNote(doc) {
+  if (doc.text_kind === 'gazette_metadata') return '<div class="source-note publication-note"><strong>ΦΕΚ Α΄ ' +
+    esc(doc.fek_number) + '/' + esc(doc.fek_year) + ' · ' + esc(doc.publication_label) +
+    '</strong><br>Στοιχεία από το Εθνικό Τυπογραφείο. Εκκρεμεί η επαλήθευση του κειμένου. ' +
+    sourceLink(doc.source_url, 'Πρωτότυπο ΦΕΚ ↗') + '</div>';
   if (doc.historical) return '<div class="source-note publication-note"><strong>Ιστορικό τεκμήριο · ' + esc(doc.publication_label) + '</strong><br>' + esc(doc.transcription_note) + (doc.source_edition_note ? '<br>' + esc(doc.source_edition_note) : '') + ' ' + sourceLink(doc.source_url, 'Πρωτότυπο PDF ↗') + '</div>';
   if (doc.type === 'fek' && doc.text_kind === 'archival_scan') return '<div class="source-note publication-note"><strong>Δημοσίευση · ' + esc(doc.publication_label) + '</strong><br>' + sourceLink(doc.source_url, 'Εθνικό Τυπογραφείο ↗') + '</div>';
   const aiAssisted = doc.text_provenance === 'ai_assisted_official_gazette_transcription';
@@ -598,6 +608,7 @@ async function findLaws(q = '', category = '', sort = 'recent', type = '') {
 }
 
 function renderGuide(doc) {
+  if (doc.text_kind === 'gazette_metadata') return '';
   const guide = state.guides[doc.canonical_id];
   if (!guide) return '<div class="reading-guide"><h3>Τι έχει αποθηκευτεί;</h3><p>' + (doc.text_kind === 'parliament_metadata' ? 'Ο τίτλος, τα στοιχεία της Βουλής και οι σύνδεσμοι πηγών. Για να μελετήσεις τις διατάξεις, άνοιξε ένα επίσημο PDF ή πρόσθεσε το κείμενο.' : 'Το κείμενο της πηγής που προστέθηκε στη βιβλιοθήκη. Άνοιξε την καρτέλα «Κείμενο» για τα άρθρα.') + '</p></div>';
   return '<section class="reading-guide"><p class="eyebrow">ΟΔΗΓΟΣ ΑΝΑΓΝΩΣΗΣ · ' + esc(guide.category) + '</p><h3>Με απλά λόγια</h3><p>' + esc(guide.summary) + '</p>' + (guide.context ? '<p class="guide-context">' + esc(guide.context) + '</p>' : '') + '<small>Βοήθημα προσανατολισμού στην αρχική δημοσίευση. Το ακριβές περιεχόμενο βρίσκεται στο κείμενο και στο πρωτότυπο τεκμήριο.</small></section>';
@@ -764,6 +775,7 @@ function renderArticleText(data) {
 }
 
 function provisionCountLabel(doc, units) {
+  if (doc.text_kind === 'gazette_metadata') return 'Μόνο στοιχεία ΦΕΚ';
   const count = units.filter(unit => !unit.parent_id && (doc.primary_unit_type !== 'paragraph' || unit.unit_type === 'paragraph')).length;
   if (doc.text_kind === 'archival_scan') return doc.historical ? 'Σάρωση · χωρίς ελεγμένη μεταγραφή' : 'Πρωτότυπο PDF';
   if (doc.incorporated_code_article_count) return doc.original_provision_count + ' κυρωτικά άρθρα · ' + doc.incorporated_code_article_count + ' ' + (doc.incorporated_scope_count_label || (doc.incorporated_agreement ? 'άρθρα Συμφωνίας' : 'άρθρα Κώδικα'));
@@ -838,7 +850,7 @@ function renderReader() {
   const data = state.selected;
   const doc = data.document;
   const guide = state.guides[doc.canonical_id];
-  const tabs = [['overview', 'Με μια ματιά'], ['text', doc.text_kind === 'archival_scan' ? 'Πρωτότυπο PDF' : doc.text_coverage === 'excerpt' ? 'Απόσπασμα' : 'Κείμενο & άρθρα'], ['links', 'Παραπομπές (' + data.references.length + ')'], ['notes', 'Οι σημειώσεις μου']];
+  const tabs = [['overview', 'Με μια ματιά'], ['text', ['archival_scan', 'gazette_metadata'].includes(doc.text_kind) ? 'Πρωτότυπο PDF' : doc.text_coverage === 'excerpt' ? 'Απόσπασμα' : 'Κείμενο & άρθρα'], ['links', 'Παραπομπές (' + data.references.length + ')'], ['notes', 'Οι σημειώσεις μου']];
   $('#reader').innerHTML = '<div class="doc-heading"><p class="eyebrow">' + esc(citation(doc)) + (guide ? ' · ' + esc(guide.category) : '') + '</p><h2>' + esc(guide?.short_title || doc.title) + '</h2><div class="doc-subtitle">' + (doc.fek_raw ? 'ΦΕΚ ' + esc(doc.fek_raw) : esc(doc.ministry || 'Ελληνική νομοθεσία')) + ' · ' + provisionCountLabel(doc, data.units) + '</div>' + (guide ? '<details class="official-title"><summary>' + (doc.title_is_editorial ? 'Επιγραφή στο πρωτότυπο' : 'Πλήρης τίτλος') + '</summary><p>' + esc(doc.title_official || doc.title) + '</p></details>' : '') + '</div><div class="doc-tabs" role="tablist" aria-label="Ενότητες νόμου">' + tabs.map(([key, label]) => '<button role="tab" id="tab-' + key + '" aria-controls="doc-body" tabindex="' + (state.tab === key ? '0' : '-1') + '" aria-selected="' + (state.tab === key) + '" class="doc-tab' + (state.tab === key ? ' active' : '') + '" data-tab="' + key + '">' + esc(label) + '</button>').join('') + '</div><div class="doc-body" id="doc-body" role="tabpanel" aria-labelledby="tab-' + state.tab + '"></div>';
   const body = $('#doc-body');
   $('.doc-heading').insertAdjacentHTML('beforeend', feedbackLink(data));
@@ -851,9 +863,9 @@ function renderReader() {
     renderReaderMatches();
   }
   if (state.tab === 'overview') {
-    body.innerHTML = renderGuide(doc) + sourcePublicationNote(doc) + renderStarterTopics(doc) + '<div class="reader-actions"><button class="button primary" data-tab="text">' + (doc.text_kind === 'archival_scan' ? 'Δες το πρωτότυπο PDF' : doc.text_coverage === 'excerpt' ? 'Διάβασε το απόσπασμα' : 'Διάβασε το κείμενο') + ' →</button><button class="button secondary" data-tab="notes">Πρόσθεσε σημειώσεις</button></div>' + (guide?.related?.length ? '<h3>Διάβασε μαζί</h3><p class="muted">Σχετικές δημοσιεύσεις της συλλογής· δεν αποτελούν πλήρες ιστορικό αλλαγών.</p>' + guide.related.map(id => '<p><button class="text-link" data-doc="' + esc(id) + '">' + esc(state.guides[id]?.short_title || id) + '</button></p>').join('') : '') + '<h3>Πρωτότυπο & πηγές</h3><p>' + sourceLink(doc.source_url) + '</p>' + data.attachments.map(attachment => '<div class="attachment-row">' + sourceLink(attachment.url, attachment.file_type || attachment.title || 'Έγγραφο πηγής') + '</div>').join('') + (data.annotation.summary ? '<h3>Η προσωπική σου περίληψη</h3><p class="text-unit">' + esc(data.annotation.summary) + '</p>' : '') + data.annotation.tags.map(tag => '<span class="tag">' + esc(tag) + '</span>').join('') + '<details class="import-details"><summary>Στοιχεία αποθήκευσης</summary><p class="muted">Πρώτη εισαγωγή: ' + date(doc.imported_at) + '<br>Τελευταία αποθήκευση: ' + date(doc.updated_at) + '</p></details>';
+    body.innerHTML = renderGuide(doc) + sourcePublicationNote(doc) + renderStarterTopics(doc) + '<div class="reader-actions"><button class="button primary" data-tab="text">' + (['archival_scan', 'gazette_metadata'].includes(doc.text_kind) ? 'Δες το πρωτότυπο PDF' : doc.text_coverage === 'excerpt' ? 'Διάβασε το απόσπασμα' : 'Διάβασε το κείμενο') + ' →</button><button class="button secondary" data-tab="notes">Πρόσθεσε σημειώσεις</button></div>' + (guide?.related?.length ? '<h3>Διάβασε μαζί</h3><p class="muted">Σχετικές δημοσιεύσεις της συλλογής· δεν αποτελούν πλήρες ιστορικό αλλαγών.</p>' + guide.related.map(id => '<p><button class="text-link" data-doc="' + esc(id) + '">' + esc(state.guides[id]?.short_title || id) + '</button></p>').join('') : '') + '<h3>Πρωτότυπο & πηγές</h3><p>' + sourceLink(doc.source_url) + '</p>' + data.attachments.map(attachment => '<div class="attachment-row">' + sourceLink(attachment.url, attachment.file_type || attachment.title || 'Έγγραφο πηγής') + '</div>').join('') + (data.annotation.summary ? '<h3>Η προσωπική σου περίληψη</h3><p class="text-unit">' + esc(data.annotation.summary) + '</p>' : '') + data.annotation.tags.map(tag => '<span class="tag">' + esc(tag) + '</span>').join('') + '<details class="import-details"><summary>Στοιχεία αποθήκευσης</summary><p class="muted">Πρώτη εισαγωγή: ' + date(doc.imported_at) + '<br>Τελευταία αποθήκευση: ' + date(doc.updated_at) + '</p></details>';
   } else if (state.tab === 'text') {
-    if (doc.text_kind === 'archival_scan') {
+    if (['archival_scan', 'gazette_metadata'].includes(doc.text_kind)) {
       const archiveIntro = doc.historical
         ? '<h3>Το πρωτότυπο, όπως διασώζεται</h3><p>Διάβασε το κείμενο στις σελίδες του πρωτοτύπου.</p>'
         : '<h3>Το πρωτότυπο ΦΕΚ</h3>';

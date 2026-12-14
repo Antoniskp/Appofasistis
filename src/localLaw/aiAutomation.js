@@ -167,7 +167,8 @@ async function startReviewRuntime() {
   if (!tags.models?.some(item => item.name === model)) throw new Error('The local Qwen model is unavailable.');
 }
 
-function createAutomation({ output, getBatch, nextBatch, openBatch, process, batchForLaw, reviewSources, discover = discoverBuildLaw, initialize = async () => {} }) {
+function createAutomation({ output, getBatch, nextBatch, openBatch, process, batchForLaw, reviewSources, catalogue,
+  waitForNetwork, discover = discoverBuildLaw, initialize = async () => {} }) {
   const filename = path.join(output, 'law-ai', 'automation.json');
   const empty = { status: 'idle', batchKey: null, remaining: [], flags: {}, added: 0, scansSaved: 0 };
   let state = fs.existsSync(filename) ? JSON.parse(fs.readFileSync(filename, 'utf8')) : empty;
@@ -176,6 +177,7 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
   }
   let task;
   let aborter;
+  let catalogueStatus;
 
   function canResume() {
     return ['stopped', 'paused'].includes(state.status) && Boolean(state.build || state.retries?.length || (!state.retryOnly && state.batchKey));
@@ -198,7 +200,7 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
       added = await process({ output, batch, number, signal, pageBudget: progress.build ? 6 : 0 });
     } catch (issue) {
       signal.throwIfAborted();
-      if (issue.pauseAutomation || issue.status === 503 || issue.code === 'ENOSPC' ||
+      if (issue.pauseAutomation || issue.status === 503 || issue.code === 'ENOSPC' || issue.name === 'TimeoutError' ||
           /^(fetch failed|Official Gazette download returned HTTP (403|429|5\d\d))/.test(issue.message)) throw issue;
       const reason = issue.message.slice(0, 400);
       if (progress.build && /^OCR checkpoint saved\. Continue from PDF page \d+\.$/.test(reason)) {
@@ -285,9 +287,44 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
     }
   }
 
+  async function buildLibrary(signal) {
+    const controller = new AbortController();
+    const background = catalogue?.({
+      signal: AbortSignal.any([signal, controller.signal]),
+      candidates: () => [...(state.build?.queue || []), ...Object.values(state.flags)],
+      report: status => { catalogueStatus = status; },
+    }).catch(issue => {
+      if (!signal.aborted && !controller.signal.aborted) {
+        catalogueStatus = { ...catalogueStatus, message: 'Catalogue paused. ' + issue.message };
+      }
+    });
+    try {
+      let failures = 0;
+      while (!signal.aborted) {
+        const checked = state.build.checked;
+        try {
+          return await runBuild(signal);
+        } catch (issue) {
+          signal.throwIfAborted();
+          const network = issue.name === 'TimeoutError' || /^(fetch failed|Official Gazette download returned HTTP (429|5\d\d)|Could not reach the National Printing House|The National Printing House is limiting requests)/.test(issue.message);
+          if (!waitForNetwork || !network || issue.pauseAutomation) throw issue;
+          if (state.build.checked > checked) failures = 0;
+          const seconds = Math.min(60 * 2 ** failures++, 900);
+          save({ current: null, message: `Gazette connection interrupted. Retrying in ${seconds} seconds.` });
+          await waitForNetwork(seconds * 1000, undefined, { signal });
+          save({ message: '' });
+        }
+      }
+    } finally {
+      controller.abort();
+      await background;
+      catalogueStatus = undefined;
+    }
+  }
+
   async function run(signal) {
     await initialize(signal);
-    if (state.build) return runBuild(signal);
+    if (state.build) return buildLibrary(signal);
     // Keep an interrupted retry list intact. A single-batch request must
     // never expand into a review of the entire library.
     let checkBacklog = !state.singleBatch && !state.retryOnly && !state.retries?.length;
@@ -364,7 +401,7 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
       const counts = { fresh: 0, earlier: 0, retry: 0, ocr: 0 };
       if (build) for (const law of build.queue) counts[workType(law, flags)]++;
       const flagged = Object.entries(flags).map(([id, flag]) => queued.has(id) ? { ...flag, queued: true } : flag);
-      return { ...status, batchKey: build?.activeKey || status.batchKey,
+      return { ...status, catalogue: catalogueStatus, batchKey: build?.activeKey || status.batchKey,
         remaining: build ? 0 : remaining.length, retriesRemaining: build ? 0 : retries?.length || 0, retryOnly: !build && Boolean(retryOnly),
         ...(build && { build: { checked: build.checked, pending: build.queue.length, unconfirmed: build.unconfirmed || 0,
           ocrPaused: counts.ocr, newLaws: counts.fresh + counts.earlier, rechecks: counts.retry,

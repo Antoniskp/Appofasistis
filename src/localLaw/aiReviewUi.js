@@ -9,6 +9,7 @@ const { model, ollama, startOllama } = require('../../scripts/review-laws-local'
 const { importReviewedBatch, lawId, nextLaws } = require('./aiImport');
 const { createAutomation, processLaw, needsRecheck } = require('./aiAutomation');
 const { coveragePlan } = require('./aiCoverage');
+const { catalogueMissing } = require('./aiCatalogue');
 const { createPageReview } = require('./aiPageReview');
 
 const root = path.join(__dirname, '..', '..');
@@ -345,6 +346,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
     { throwIfNoEntry: false })?.isFile());
   const auto = store && createAutomation({ output, getBatch, openBatch: openAutomaticBatch,
     reviewSources: store.reviewSources?.bind(store),
+    catalogue: input => catalogueMissing({ store, ...input }),
+    waitForNetwork: delay,
     process: input => processLaw({ ...input, store }),
     batchForLaw({ year, number, key }) {
       const batch = key && getBatch(key);
@@ -438,6 +441,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
               const kind = kinds.get(id);
               law.added = kind === 'source_text';
               law.archivalScan = kind === 'archival_scan';
+              law.catalogued = kind === 'gazette_metadata';
               law.incompleteText = kind === 'source_excerpt';
               if (law.added) {
                 law.verified = verified.findLast(item => item.id === id);

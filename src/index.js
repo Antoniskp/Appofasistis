@@ -15,9 +15,14 @@ const { redirectPort, startLawAiRedirect } = require('../scripts/start-law-ai-ui
 async function main() {
   const startup = await checkLocalStartup(config.internalApiPort);
   if (startup.alreadyRunning) {
-    console.log('\nAppofasistis is already running.');
+    console.log('\nAppofasistis is already running. No second copy was started.');
+    // /health identifies the HTTP server even when its database has stopped.
+    const graph = await ensureGraph();
+    // A recovered database must outlive this second launcher.
+    graph.owned?.unref();
+    console.log(graph.owned ? 'Local Neo4j restarted. Refresh any open pages.' : 'Local Neo4j is connected.');
     console.log('Open ' + startup.url);
-    console.log('No second copy was started.\n');
+    console.log(`Local AI: http://127.0.0.1:${config.internalApiPort}/laws/ai/\n`);
     return;
   }
   config.validate();

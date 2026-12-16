@@ -334,7 +334,6 @@ async function importReviewedBatch({ output, batch, store, numbers, sourceProof,
   });
   if (confirmation && diagramPages.length) graphs[0].document.reviewed_diagram_pages = diagramPages;
   const id = 'ai-review-' + randomUUID();
-  const before = await store.stats();
   signal?.throwIfAborted();
   await store.startJob(id, { source: 'national_printing_office',
     collection: confirmation ? 'local_human_page_review' : sourceProof?.ocrPdfHash ? 'local_ocr_review' : 'local_ai_review', pageSize: graphs.length });
@@ -347,8 +346,9 @@ async function importReviewedBatch({ output, batch, store, numbers, sourceProof,
     await store.finishJob(id, null, issue.message);
     throw issue;
   }
-  const result = { ...saved, before, after: await store.stats() };
-  await store.finishJob(id, result);
+  // The transaction's receipt describes this import alone. Library-wide
+  // deltas also included concurrent catalogue work and required two recounts.
+  await store.finishJob(id, saved);
   const prior = fs.existsSync(batch.receipt) ? JSON.parse(fs.readFileSync(batch.receipt, 'utf8')) : [];
   atomicWrite(batch.receipt, JSON.stringify([...prior, ...saved.verified], null, 2));
   return saved.verified;

@@ -54,18 +54,24 @@ a { color: var(--forest); text-underline-offset: .22em; }
 .action-status { margin-bottom: 16px; border-radius: 7px; padding: 11px 15px; background: var(--pale); color: var(--forest); }
 .automatic-review { padding: 12px 16px; margin-bottom: 16px; }
 .automatic-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.automatic-heading p { flex: 1 1 35ch; }
+.run-summary { flex: 1 1 35ch; }
+#automatic-status { font-weight: 650; color: var(--forest); }
+#run-detail, #flag-match-count { margin-top: 5px; font-size: 13px; }
+#run-counts { margin: 14px 0; padding: 12px 16px; background: var(--paper); border-radius: 8px; }
+#run-counts dd { font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .automatic-review details { margin-top: 8px; }
 .automatic-review summary { cursor: pointer; }
 #library-coverage { border-bottom: 1px solid var(--line); padding-bottom: 15px; margin-bottom: 14px; }
 #library-coverage h2 { font-size: 19px; }
-#coverage-counts { margin: 14px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 12px; }
-#coverage-counts dt, #library-coverage .muted { font-size: 13px; color: var(--muted); }
+#coverage-counts, #run-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }
+#coverage-counts { margin: 14px 0; }
+#coverage-counts dt, #run-counts dt, #library-coverage .muted { font-size: 13px; color: var(--muted); }
 #coverage-counts dd { color: var(--forest); font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
 #library-coverage .muted { margin-top: 9px; }
 #library-coverage .table-scroll { max-height: 360px; }
 #coverage-years th, #coverage-years td { padding: 8px; }
-#filter-flags, #flag-type, #compare-page { max-width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--line); margin-right: 10px; }
+#filter-flags, #flag-year, #flag-type, #compare-page { max-width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--line); }
+#compare-page { margin-right: 10px; }
 #flag-help { margin-top: 10px; font-size: 13px; }
 #compare-dialog { max-width: min(96vw, 1550px); max-height: 95vh; }
 #compare-dialog .review-actions { align-items: center; }
@@ -117,7 +123,16 @@ a { color: var(--forest); text-underline-offset: .22em; }
 .recent-imports { padding: 12px 16px; margin-bottom: 16px; }
 .recent-imports h2 { font-size: 15px; margin: 0 0 8px; }
 .recent-imports ul { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; margin: 0; padding: 0; }
-#retry-flagged { margin-top: 10px; }
+.flag-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 14px 0; }
+.flag-controls label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
+.flag-controls input, .flag-controls select { width: 100%; min-width: 0; min-height: 42px; font-size: 15px; color: var(--ink); }
+.flag-controls label:nth-child(3) { flex: 1 1 230px; }
+#library-coverage thead { position: sticky; top: 0; z-index: 1; }
+#coverage-years button { min-height: 28px; }
+@media (max-width: 540px) {
+  #coverage-counts, #run-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flag-controls label { width: 100%; }
+}
 .overview { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; align-items: stretch; }
 .batch-card { background: var(--forest); color: #f3fbf0; border-radius: 12px; padding: 24px 26px; min-width: 0; }
 .batch-heading, .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

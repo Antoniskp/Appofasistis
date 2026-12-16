@@ -37,9 +37,9 @@ test('verified OCR adds source text to a saved scan without requesting a model r
     dataDirectory: path.join(output, 'data'),
     async sourceKinds() { return new Map([['law:1851:1989', 'archival_scan']]); },
     async knownDocuments() { return []; },
-    async stats() { return {}; },
+    async stats() { assert.fail('A verified import should not recount the whole library.'); },
     async startJob() {},
-    async finishJob() {},
+    async finishJob(id, result) { assert.equal(result.verified[0].id, 'law:1851:1989'); },
     async saveGraphs([graph], kind, options) {
       assert.equal(kind, 'source_text');
       assert.equal(options.allowScanUpgrade, true);
@@ -649,6 +649,41 @@ test('finding earlier laws sends previously reviewed drafts through automatic im
   assert.equal(JSON.parse(fs.readFileSync(filename)).status, 'complete');
   assert.deepEqual(attempts, earlier.numbers.map(number => `law:${number}:2023`));
   assert.equal(alive.mock.callCount(), 0);
+});
+
+test('repeat polls omit unchanged lists but still show new checkpoints and refresh changed flags', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-ai-lists-'));
+  const batch = batchFromKey(output, '2023-5064-5064');
+  const directory = path.join(batch.directory, '5064');
+  const pages = path.join(directory, 'pages', 'a'.repeat(64));
+  fs.mkdirSync(pages, { recursive: true });
+  fs.writeFileSync(batch.log, 'law-5064-2023: staged 2 articles across a 2-page original.\n');
+  fs.writeFileSync(path.join(output, 'law-ai', 'automation.json'), JSON.stringify({
+    status: 'stopped', remaining: [], flags: {
+      'law:5064:2023': { number: '5064', year: '2023', batchKey: batch.key, reason: 'Page 1 needs source review.' },
+    },
+  }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ models: [] }));
+  const handler = createAiReviewHandler({ output, store: { async sourceKinds() { return new Map(); } } });
+  t.after(async () => { await handler.close(); fs.rmSync(output, { recursive: true, force: true }); });
+  async function poll(lists) {
+    const res = { writeHead(status) { this.status = status; }, end(text) { this.body = JSON.parse(text); } };
+    await handler({ url: '/api/state' + (lists ? '?lists=' + lists : ''), method: 'GET', headers: { host: 'localhost' } }, res);
+    assert.equal(res.status, 200);
+    return res.body;
+  }
+  const initial = await poll();
+  assert.equal(initial.catalog.length, 1);
+  assert.equal(initial.automation.flags.length, 1);
+  fs.writeFileSync(path.join(pages, '1.json'), '[]');
+  const next = await poll(initial.lists);
+  assert.equal(next.catalog, undefined);
+  assert.equal(next.automation.flags, undefined);
+  assert.equal(next.batch.laws[0].checked, 1);
+  fs.writeFileSync(path.join(directory, 'law-5064-2023.draft.json'), '{"page_count":2}');
+  const changed = await poll(initial.lists);
+  assert.notEqual(changed.lists, initial.lists);
+  assert.equal(changed.automation.flags[0].pageCount, 2);
 });
 
 test('the dashboard shows recent confirmed imports from outside the selected batch', async t => {

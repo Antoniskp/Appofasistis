@@ -324,6 +324,28 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
 
   async function run(signal) {
     await initialize(signal);
+    // A targeted retry can run between library sessions. Commit each result
+    // together with its removal from the saved queue, even across a restart.
+    if (state.build?.selectedRetries) {
+      while (state.build.selectedRetries.length) {
+        signal.throwIfAborted();
+        const [id, ...selectedRetries] = state.build.selectedRetries;
+        const flag = state.flags[id];
+        const batch = flag && getBatch(flag.batchKey);
+        const build = { ...state.build, selectedRetries };
+        if (!batch) {
+          save({ build });
+          continue;
+        }
+        build.queue = build.queue.filter(item => idOf(item) !== id);
+        if (build.found && idOf(build.found) === id) build.found = null;
+        build.checked++;
+        await attempt(batch, flag.number, signal, { build }, state.build.queue.find(item => idOf(item) === id));
+      }
+      const { selectedRetries, ...build } = state.build;
+      save({ status: 'stopped', build, current: null, message: 'Selected retries finished. Resume the library pass to continue queued work.' });
+      return;
+    }
     if (state.build) return buildLibrary(signal);
     // Keep an interrupted retry list intact. A single-batch request must
     // never expand into a review of the entire library.
@@ -402,7 +424,8 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
       if (build) for (const law of build.queue) counts[workType(law, flags)]++;
       const flagged = Object.entries(flags).map(([id, flag]) => queued.has(id) ? { ...flag, queued: true } : flag);
       return { ...status, catalogue: catalogueStatus, batchKey: build?.activeKey || status.batchKey,
-        remaining: build ? 0 : remaining.length, retriesRemaining: build ? 0 : retries?.length || 0, retryOnly: !build && Boolean(retryOnly),
+        remaining: build ? 0 : remaining.length, retriesRemaining: build ? build.selectedRetries?.length || 0 : retries?.length || 0,
+        retryOnly: build ? Boolean(build.selectedRetries) : Boolean(retryOnly), preservesBuildOnRetry: true,
         ...(build && { build: { checked: build.checked, pending: build.queue.length, unconfirmed: build.unconfirmed || 0,
           ocrPaused: counts.ocr, newLaws: counts.fresh + counts.earlier, rechecks: counts.retry,
           oldest: build.oldest && { year: build.oldest.year, number: build.oldest.number } } }),
@@ -438,8 +461,10 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
     },
     retry(ids, resume) {
       const retries = [...new Set(ids || Object.keys(state.flags))].filter(id => state.flags[id]);
-      if (task || !retries.length) return false;
-      save({ status: 'running', build: null, retries, retryOnly: !resume, current: null, message: '' });
+      if (task || state.build?.selectedRetries || !retries.length) return false;
+      if (state.build) {
+        save({ status: 'running', build: { ...state.build, selectedRetries: retries }, current: null, message: '' });
+      } else save({ status: 'running', retries, retryOnly: !resume, current: null, message: '' });
       startTask();
       return true;
     },

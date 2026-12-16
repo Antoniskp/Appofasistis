@@ -59,7 +59,8 @@ test('catalogue skips existing laws, duplicates and failed matches and keeps mis
   assert.deepEqual(written, ['law:3:1987']);
   assert.deepEqual(last, { added: 1, unresolved: 1, pending: 0 });
   const plan = coveragePlan(sources, [], {}, new Set(), [], '1987');
-  assert.equal(plan.coverage.missing, 1);
+  assert.equal(plan.coverage.metadata, 1);
+  assert.equal(plan.coverage.missing, 0);
   assert.deepEqual(plan.build.queue.map(law => law.number), ['3', '2']);
 });
 

@@ -95,35 +95,30 @@ function notice(message, error = false) {
   $('#notice').hidden = !message;
 }
 
-// Rough historical estimate for ordinary laws (Ν.), including repealed laws.
-// Taxheaven's 2022 census: 20,449 laws; reported modern rate: ~103/year.
-// Four additional years give ~20,861, rounded to ~21,000 for 2026.
-// Excludes legislative/compulsory laws, decrees, circulars and decisions.
-const nationalLawEstimate = { total: 21000, year: 2026 };
-
 function renderCollectionProgress(stats) {
-  const imported = stats.laws;
-  const total = nationalLawEstimate.total;
-  const available = Number.isInteger(imported) && imported >= 0 && imported <= total;
-  const bar = $('#collection-progress-bar');
-  bar.hidden = !available;
-  if (!available) {
-    bar.removeAttribute('value');
-    $('#collection-progress-percent').textContent = '—';
-    $('#collection-progress-detail').textContent = 'Η εκτίμηση κάλυψης θα εμφανιστεί μόλις είναι διαθέσιμος ο αριθμός εισαγμένων νόμων.';
+  const { laws, lawsWithText: text, lawsWithLimits: limited, lawsWithScan: scans, lawsMetadataOnly } = stats;
+  const count = value => Number.isSafeInteger(value) && value >= 0;
+  const detail = $('#collection-progress-detail');
+  const list = $('#law-availability');
+  list.hidden = true;
+  if (!count(laws)) {
+    detail.textContent = 'Ο αριθμός των εγγραφών νόμων δεν είναι διαθέσιμος.';
     return;
   }
-  const percent = imported / total * 100;
-  const label = imported > 0 && percent < 0.01 ? '<0,01%' : (Math.min(imported < total ? 99.99 : 100, percent).toLocaleString('el-GR', { maximumFractionDigits: 2 }) + '%');
-  bar.value = percent;
-  $('#collection-progress-percent').textContent = '≈ ' + label;
-  $('#collection-progress-detail').textContent = number(imported) + ' εισαγμένοι νόμοι από περίπου ' + number(total) + ' συνολικά. Απομένουν περίπου ' + number(total - imported) + ' νόμοι για εισαγωγή.';
-  if (Number.isInteger(stats.lawsWithText) && Number.isInteger(stats.lawsWithScan)) {
-    const records = imported - stats.lawsWithText - stats.lawsWithScan;
-    $('#collection-progress-detail').textContent += ' Από τους εισαγμένους νόμους, ' +
-      number(stats.lawsWithText) + ' έχουν κείμενο ή απόσπασμα, ' + number(stats.lawsWithScan) +
-      ' έχουν μόνο σάρωση και ' + number(records) + ' έχουν μόνο στοιχεία πηγής.';
+  detail.textContent = laws === 1 ? '1 εγγραφή νόμου' : number(laws) + ' εγγραφές νόμων';
+  if (!laws) return;
+  // Older relays may provide just the total or combine excerpts with other text.
+  const metadata = lawsMetadataOnly ?? (laws - text - scans);
+  if (![text, scans, metadata].every(count) || text + scans + metadata !== laws) {
+    detail.textContent += ' · Δεν υπάρχουν αναλυτικά στοιχεία για το διαθέσιμο κείμενο.';
+    return;
   }
+  const groups = count(limited) && limited <= text
+    ? [['Κείμενο χωρίς καταγεγραμμένες ελλείψεις', text - limited], ['Απόσπασμα ή κείμενο με περιορισμούς', limited]]
+    : [['Κείμενο ή απόσπασμα', text]];
+  groups.push(['Μόνο σάρωση ΦΕΚ', scans], ['Μόνο στοιχεία πηγής', metadata]);
+  list.innerHTML = groups.map(([label, total]) => '<div><dt>' + label + '</dt><dd>' + number(total) + '</dd></div>').join('');
+  list.hidden = false;
 }
 
 async function refreshStatus() {
@@ -148,7 +143,7 @@ async function refreshStatus() {
   const labels = [['documents', 'Έγγραφα', 'στη βιβλιοθήκη'], ['units', 'Ενότητες κειμένου', 'άρθρα, παράγραφοι & λοιπό κείμενο'], ['references', 'Παραπομπές', 'μεταξύ διατάξεων'], ['attachments', 'Σύνδεσμοι πηγών', 'ΦΕΚ & συνοδευτικά']];
   $('#stats').innerHTML = labels.map(([key, title, caption]) => '<div class="stat" data-stat="' + key + '"><span class="stat-label">' + title + '</span><span class="stat-value">' + number(result.stats[key]) + '</span><span class="stat-caption">' + caption + '</span></div>').join('');
   const homeLabels = [
-    ['laws', 'Νόμοι', 'αριθμημένοι νόμοι (Ν.) στη βάση'],
+    ['laws', 'Εγγραφές νόμων', 'με ή χωρίς κείμενο (Ν.)'],
     ['documents', 'Σύνολο τεκμηρίων', 'νόμοι, συντάγματα, διατάγματα κ.ά.'],
     ['articles', 'Άρθρα', 'στο αποθηκευμένο κείμενο'],
     ['paragraphs', 'Παράγραφοι', 'αριθμημένες στο αποθηκευμένο κείμενο'],
@@ -168,11 +163,13 @@ async function refreshStatus() {
     $('#home-stats-grid').innerHTML = homeStatsHtml;
     state.homeStatsHtml = homeStatsHtml;
   }
-  $('#home-stats-coverage').textContent = 'Κάλυψη τεκμηρίων: ' + number(result.stats.textDocuments) + ' με κείμενο ή απόσπασμα · ' + number(result.stats.metadataDocuments) + ' μόνο με στοιχεία · ' + number(result.stats.archivalDocuments) + ' με σάρωση χωρίς μεταγραφή. Τα άρθρα και οι παράγραφοι μετρούν μόνο το αποθηκευμένο κείμενο.';
+  $('#home-stats-coverage').textContent = 'Σύνολο τεκμηρίων · ' + number(result.stats.textDocuments) + ' με κείμενο ή απόσπασμα · ' + number(result.stats.metadataDocuments) + ' μόνο με στοιχεία · ' + number(result.stats.archivalDocuments) + ' με σάρωση χωρίς μεταγραφή. Τα άρθρα και οι παράγραφοι μετρούν μόνο το αποθηκευμένο κείμενο.';
   $('#home-stats-updated').textContent = result.stats.lastUpdated ? 'Τελευταία αποθήκευση: ' + date(result.stats.lastUpdated) : 'Δεν έχουν προστεθεί τεκμήρια ακόμη.';
   $('#nav-count').textContent = number(result.stats.documents);
-  $('#database-path').textContent = result.storageEngine + ' · ' + result.databasePath + ' · ' + result.dataDirectory;
-  $('#worker-status').textContent = result.worker.enabled ? (result.worker.connected ? 'Συνδεδεμένο · η βιβλιοθήκη αποθηκεύεται τοπικά' : 'Ενεργοποιημένη, χωρίς σύνδεση · η τοπική εφαρμογή λειτουργεί') : 'Απενεργοποιημένη · ανεξάρτητη τοπική λειτουργία';
+  if (result.worker) {
+    $('#database-path').textContent = result.storageEngine + ' · ' + result.databasePath + ' · ' + result.dataDirectory;
+    $('#worker-status').textContent = result.worker.enabled ? (result.worker.connected ? 'Συνδεδεμένο · η βιβλιοθήκη αποθηκεύεται τοπικά' : 'Ενεργοποιημένη, χωρίς σύνδεση · η τοπική εφαρμογή λειτουργεί') : 'Απενεργοποιημένη · ανεξάρτητη τοπική λειτουργία';
+  }
   const enableReleases = !state.releaseEnabled && Boolean(result.databasePath);
   state.releaseEnabled = Boolean(result.databasePath);
   if (enableReleases && !$('#settings-view').hidden) void loadReleases();
@@ -905,6 +902,14 @@ function renderLatestImport(jobs) {
   const target = $('#home-stats-latest-import');
   const latest = jobs.find(job => job.status === 'completed');
   const result = latest?.result;
+  if (result?.verified?.length && latest.query?.collection?.startsWith('local_')) {
+    const sum = key => result.verified.reduce((total, item) => total + item[key], 0);
+    target.textContent = 'Τελευταία εισαγωγή κειμένου · ' + date(latest.finished_at || latest.started_at) +
+      ' · Νόμοι ' + number(result.verified.length) + ' · Άρθρα ' + number(sum('articles')) +
+      ' · Παράγραφοι ' + number(sum('paragraphs')) + ' · Παραπομπές ' + number(sum('citations'));
+    target.hidden = false;
+    return;
+  }
   if (!result?.before || !result?.after) { target.hidden = true; return; }
   const metrics = [['documents', 'τεκμήρια'], ['articles', 'άρθρα'], ['paragraphs', 'παράγραφοι'], ['references', 'παραπομπές'], ['attachments', 'σύνδεσμοι πηγών'], ['downloadedPdfs', 'PDF']];
   const changes = metrics.flatMap(([key, label]) => {
@@ -924,6 +929,7 @@ function renderLatestImport(jobs) {
 }
 
 async function loadJobs() {
+  if (!isLocal) return;
   const result = await api('jobs');
   renderLatestImport(result.jobs);
   const labels = { completed: 'Ολοκληρώθηκε', running: 'Σε εξέλιξη', failed: 'Απέτυχε', interrupted: 'Διακόπηκε' };

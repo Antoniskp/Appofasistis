@@ -47,7 +47,7 @@ function buildFoundationGraph(source, knownDocuments = []) {
     ...(source.number === '4619' ? { starter_topics: TOPICS } : {}),
   };
   const units = [];
-  const references = [];
+  const citations = [];
   for (const section of source.sections) {
     const articleId = id + ':article:' + section.number.toLowerCase();
     const article = { id: articleId, document_id: id, parent_id: null, unit_type: 'article', label: section.label,
@@ -63,11 +63,13 @@ function buildFoundationGraph(source, knownDocuments = []) {
         start_offset: paragraph.start, end_offset: paragraph.end });
       paragraphRanges.push({ start: paragraph.start, end: paragraph.end, id: paragraphId });
     }
-    for (const ref of resolveGreekLegalReferences([...parseGreekLegalCitations(section.text, { modernConstitution: Number(source.year) >= 2020 }), ...parseCodeReferences(section.text, id, { publishedAt: source.published_at })], knownDocuments)) {
+    for (const ref of [...parseGreekLegalCitations(section.text, { modernConstitution: Number(source.year) >= 2020 }), ...parseCodeReferences(section.text, id, { publishedAt: source.published_at })]) {
       const paragraph = paragraphRanges.find(range => ref.start >= range.start && ref.start < range.end);
-      references.push({ ...ref, from_document_id: id, from_unit_id: paragraph?.id || articleId, source_page: section.source_page });
+      citations.push({ ...ref, from_document_id: id, from_unit_id: paragraph?.id || articleId, source_page: section.source_page });
     }
   }
+  // Build the known-document index once for all articles in this law.
+  const references = citations.length ? resolveGreekLegalReferences(citations, knownDocuments) : [];
   // Two relations checked against the actual Gazette pages, not guessed from a law number nearby.
   const explicit = source.number === '4855' ? { from: '63', target: '299', paragraph: '1', page: 28 } :
     source.number === '5090' ? { from: '58', target: '372', paragraph: '1', page: 21 } : null;

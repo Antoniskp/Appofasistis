@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
-const { atomicWrite } = require('./releases');
+const { atomicWrite, sha256 } = require('./releases');
 const { model, ollama, startOllama } = require('../../scripts/review-laws-local');
 const { importReviewedBatch, lawId, nextLaws } = require('./aiImport');
 const { createAutomation, processLaw, needsRecheck } = require('./aiAutomation');
@@ -337,6 +337,16 @@ async function chat(input) {
 function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store } = {}) {
   let importing = false;
   let continuing = false;
+  // Only dashboard polls may reuse directory listings. Worker actions always
+  // check the filesystem, and the selected batch's log is read on every poll.
+  let listing;
+  function dashboardListing(reuse, added) {
+    if (!reuse || !listing || listing.added !== added || Date.now() >= listing.expires) {
+      const catalog = batches(output);
+      listing = { catalog, recent: store ? recentImports(catalog) : [], added, expires: Date.now() + 15000 };
+    }
+    return listing;
+  }
   // Avoid probing thousands of flag directories on every dashboard poll.
   const savedReviews = new Map();
   const human = createPageReview({ store, onSave: directory => savedReviews.set(directory, true) });
@@ -344,7 +354,11 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
   const flaggedLaws = () => auto.snapshot().flags.map(({ year, number }) => ({ year, numbers: [number] }));
   const hasLocalPdf = (year, number) => Boolean(fs.statSync(path.join(output, `laws-${year}`, `law-${number}-${year}.pdf`),
     { throwIfNoEntry: false })?.isFile());
-  const auto = store && createAutomation({ output, getBatch, openBatch: openAutomaticBatch,
+  const auto = store && createAutomation({ output, getBatch,
+    openBatch(batch) {
+      openAutomaticBatch(batch);
+      listing = undefined;
+    },
     reviewSources: store.reviewSources?.bind(store),
     catalogue: input => catalogueMissing({ store, ...input }),
     waitForNetwork: delay,
@@ -368,7 +382,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
 
   let cached;
   async function planFor(catalog, automation, fresh = false) {
-    const key = [automation.added, automation.flagged, automation.build?.checked, catalog.length].join(':');
+    const key = [automation.added, automation.flagged, automation.build?.checked, automation.catalogue?.added, catalog.length].join(':');
     if (!fresh && cached?.key === key && Date.now() < cached.expires) return cached.plan;
     const flags = Object.fromEntries(automation.flags.map(flag => [lawId(flag.number, flag.year), flag]));
     const sources = await store.reviewSources();
@@ -403,15 +417,17 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         return;
       }
       const pathname = url.pathname.slice(basePath.length);
+      if (req.method === 'POST') listing = undefined;
       if (req.method === 'GET' && Object.hasOwn(types, pathname)) {
         const [file, type] = types[pathname];
         sendFile(res, path.join(assets, file), `${type}; charset=utf-8`);
       } else if (req.method === 'GET' && pathname === '/api/progress') {
         json(res, 200, { progress: liveProgress() });
       } else if (req.method === 'GET' && pathname === '/api/state') {
-        const catalog = batches(output);
+        const automation = auto?.snapshot();
+        const { catalog, recent } = dashboardListing(searchParams.has('lists'), automation?.added);
         const legacyBusy = catalog.some(batch => batch.active);
-        const automation = auto && { ...auto.snapshot(), legacyBusy };
+        if (automation) automation.legacyBusy = legacyBusy;
         if (automation) automation.flags = automation.flags.map(flag => {
           const directory = path.join(output, 'law-ai', flag.year, flag.number);
           if (!savedReviews.has(directory)) savedReviews.set(directory, fs.existsSync(path.join(directory, 'human-review.json')));
@@ -423,12 +439,11 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         const automaticBatch = catalog.find(batch => batch.key === automaticKey);
         const selected = catalog.find(batch => batch.key === searchParams.get('batch')) ||
           (auto?.active && automaticBatch) || catalog.find(batch => batch.active) || (automation?.resumable && automaticBatch) || catalog[0];
-        const tags = await ollama('/api/tags').catch(() => null);
+        const modelStatus = ollama('/api/tags').catch(() => null);
         const batch = selected ? reviewState(output, { ...selected,
           active: selected.active || Boolean(auto?.active && (automation.current?.batchKey || automation.batchKey) === selected.key) }) : null;
         let recentlyAdded = [];
         if (store) {
-          const recent = recentImports(catalog);
           const selectedIds = selected?.numbers.map(number => lawId(number, selected.year)) || [];
           const ids = [...new Set([...selectedIds, ...recent.map(item => item.id)])];
           const kinds = ids.length ? await store.sourceKinds(ids, { completeOnly: true }) : new Map();
@@ -441,7 +456,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
               const kind = kinds.get(id);
               law.added = kind === 'source_text';
               law.archivalScan = kind === 'archival_scan';
-              law.catalogued = kind === 'gazette_metadata';
+              law.catalogued = kind === 'gazette_metadata' || kind === 'parliament_metadata';
               law.incompleteText = kind === 'source_excerpt';
               if (law.added) {
                 law.verified = verified.findLast(item => item.id === id);
@@ -460,10 +475,15 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
             }
           }
         }
-        const coverage = store?.reviewSources && (await planFor(catalog, automation)).coverage;
+        const [tags, plan] = await Promise.all([modelStatus, store?.reviewSources && planFor(catalog, automation)]);
+        const summary = catalog.map(({ key, year, first, last }) => ({ key, year, first, last }));
+        const lists = sha256(JSON.stringify([summary, automation?.flags]));
+        const unchanged = searchParams.get('lists') === lists;
+        if (unchanged && automation) delete automation.flags;
+        const coverage = plan?.coverage;
         json(res, 200, { model, online: Boolean(tags?.models?.some(item => item.name === model)), coverage, reviewEditor: true,
           canWrite: Boolean(store), automation, importing, continuing, busy: importing || continuing || Boolean(auto?.active) || legacyBusy,
-          catalog: catalog.map(({ key, year, first, last }) => ({ key, year, first, last })), batch, recentlyAdded });
+          lists, catalog: unchanged ? undefined : summary, batch, recentlyAdded });
       } else if (req.method === 'GET' && ['/api/findings', '/api/file'].includes(pathname)) {
         const year = searchParams.get('year');
         const number = searchParams.get('law');
@@ -518,7 +538,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         try {
           const verified = await human.finish(input || {});
           auto.clearFlags(verified.map(item => item.id));
-          cached = undefined;
+          cached = listing = undefined;
           json(res, 200, { verified });
         } finally { importing = false; }
       } else if (req.method === 'POST' && pathname === '/api/automation/build') {
@@ -602,6 +622,7 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         try {
           const verified = await importReviewedBatch({ output, batch, store, numbers: input.numbers, completeOnly: true });
           auto.clearFlags(verified.map(item => item.id));
+          cached = listing = undefined;
           json(res, 200, { verified });
         }
         finally { importing = false; }

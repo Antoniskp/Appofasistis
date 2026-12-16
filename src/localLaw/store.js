@@ -110,6 +110,25 @@ class LawStore {
     await this.session('executeRead', tx => tx.run('CALL db.awaitIndexes(60)'));
     await this.backfillCatalogueMetadata();
     await this.backfillSourceSearch();
+    await this.backfillReviewKinds();
+  }
+
+  // Keep the scanner and the library counts on the same definition without
+  // reading every law's JSON on each review pass or status request.
+  async backfillReviewKinds() {
+    for (;;) {
+      const count = await this.session('executeWrite', async tx => {
+        const rows = await tx.run(`MATCH (d:LegalDocument {namespace:$ns,imported:true,text_kind:'source_text'})
+          WHERE d.review_kind IS NULL
+          RETURN d.id AS id,d.catalogue_metadata AS metadata LIMIT 100`);
+        if (!rows.records.length) return 0;
+        const items = rows.records.map(row => ({ id: row.get('id'), kind: reviewKind('source_text', row.get('metadata')) }));
+        await tx.run(`UNWIND $items AS item MATCH (d:LegalEntity:LegalDocument {namespace:$ns,id:item.id})
+          WHERE d.review_kind IS NULL AND d.text_kind='source_text' SET d.review_kind=item.kind`, { items });
+        return items.length;
+      });
+      if (!count) return;
+    }
   }
 
   async backfillSourceSearch() {
@@ -158,8 +177,10 @@ class LawStore {
     const annotatedContent = [sourceContent, annotation.summary, annotation.notes, ...(annotation.tags || []),
       ...(parse(annotation.marks) || []).map(mark => mark.note)].join('\n');
     await tx.run(`MATCH (d:LegalDocument {namespace:$ns,id:$id})
-      SET d.search_text=$content,d.source_search_text=$sourceContent,d.catalogue_metadata=$catalogue,d.chronology_key=$chronology`,
+      SET d.search_text=$content,d.source_search_text=$sourceContent,d.catalogue_metadata=$catalogue,d.chronology_key=$chronology,
+          d.review_kind=$reviewKind`,
     { id, content: fold(annotatedContent), sourceContent: fold(sourceContent), catalogue: catalogueMetadata(doc.metadata),
+      reviewKind: reviewKind(doc.text_kind, doc.metadata),
       chronology: String(metadata.chronology_key || metadata.published_at || metadata.law_year || metadata.document_year || '9999').slice(0,10) });
   }
 
@@ -345,8 +366,8 @@ class LawStore {
     return this.read(async tx => {
       const rows = await tx.run(`MATCH (d:LegalDocument {namespace:$ns,imported:true})
         WHERE d.id STARTS WITH 'law:'
-        RETURN d.id AS id,d.text_kind AS kind,coalesce(d.catalogue_metadata,d.metadata) AS metadata`);
-      return new Map(rows.records.map(row => [row.get('id'), reviewKind(row.get('kind'), row.get('metadata'))]));
+        RETURN d.id AS id,coalesce(d.review_kind,d.text_kind) AS kind`);
+      return new Map(rows.records.map(row => [row.get('id'), row.get('kind')]));
     });
   }
 
@@ -486,6 +507,8 @@ class LawStore {
           count(CASE WHEN d.text_kind='source_text' THEN 1 END) AS textDocuments,
           count(CASE WHEN d.text_kind IN ['parliament_metadata','gazette_metadata'] THEN 1 END) AS metadataDocuments,
           count(CASE WHEN d.id STARTS WITH 'law:' AND d.text_kind='source_text' THEN 1 END) AS lawsWithText,
+          count(CASE WHEN d.id STARTS WITH 'law:' AND d.review_kind='source_excerpt' THEN 1 END) AS lawsWithLimits,
+          count(CASE WHEN d.id STARTS WITH 'law:' AND d.text_kind IN ['parliament_metadata','gazette_metadata'] THEN 1 END) AS lawsMetadataOnly,
           count(CASE WHEN d.id STARTS WITH 'law:' AND d.text_kind='archival_scan' THEN 1 END) AS lawsWithScan,
           count(CASE WHEN d.text_kind='archival_scan' THEN 1 END) AS archivalDocuments,
           max(d.updated_at) AS lastUpdated`)).records[0].toObject();

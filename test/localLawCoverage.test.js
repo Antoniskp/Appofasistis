@@ -95,6 +95,46 @@ test('OCR checkpoints advance without counting a law twice or blocking new disco
   assert.match(auto.snapshot().message, /3 checked/);
 });
 
+test('a filtered retry survives an outage and leaves the rest of a library pass resumable', async t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-selected-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const batch = batchFromKey(output, '2024-1-3');
+  const work = number => ({ year: batch.year, key: batch.key, number });
+  const id = 'law:2:2024';
+  fs.mkdirSync(batch.directory, { recursive: true });
+  const filename = path.join(output, 'law-ai', 'automation.json');
+  fs.writeFileSync(filename, JSON.stringify({
+    status: 'stopped', remaining: [], added: 0,
+    flags: { [id]: { year: batch.year, number: '2', batchKey: batch.key, reason: 'Unreadable', reviewVersion: 4 } },
+    build: { queue: [work('3'), work('2'), work('1')], gaps: [], oldest: work('1'), checked: 5, reviewVersion: 4 },
+  }));
+  const calls = [];
+  const options = { output, getBatch: () => batch, batchForLaw: () => batch, openBatch() {},
+    async process({ number }) {
+      calls.push(number);
+      if (calls.length === 1) throw new Error('fetch failed');
+      return true;
+    } };
+  async function finish(auto) {
+    for (let i = 0; i < 50 && auto.active; i++) await new Promise(setImmediate);
+    assert.equal(auto.active, false);
+  }
+  const auto = createAutomation(options);
+  assert.ok(auto.retry([id, id]));
+  await finish(auto);
+  assert.equal(auto.snapshot().status, 'paused');
+  const restarted = createAutomation(options);
+  assert.equal(restarted.snapshot().retriesRemaining, 1);
+  assert.ok(restarted.resume());
+  await finish(restarted);
+  assert.deepEqual(calls, ['2', '2']);
+  assert.equal(restarted.snapshot().build.pending, 2);
+  assert.equal(restarted.snapshot().build.checked, 6);
+  assert.ok(restarted.resume());
+  await finish(restarted);
+  assert.deepEqual(calls, ['2', '2', '3', '1']);
+});
+
 test('coverage deduplicates all batches and separates partial, archived and untracked numbers', () => {
   const sources = new Map([['law:11:2024', 'source_text'], ['law:12:2024', 'source_excerpt'],
     ['law:13:2024', 'archival_scan'], ['law:1:1890', 'source_text'], ['law:17:2025', 'parliament_metadata']]);
@@ -102,8 +142,8 @@ test('coverage deduplicates all batches and separates partial, archived and untr
   const flags = { 'law:11:2024': {}, 'law:14:2024': {}, 'law:15:2024': {} };
   const plan = coveragePlan(sources, [batch, batch], flags, new Set(['law:14:2024']), [], '2025');
   assert.deepEqual(plan.coverage.years, [
-    { year: '2025', tracked: 1, missing: 1, limited: 0, text: 0, scans: 0 },
-    { year: '2024', tracked: 5, missing: 2, limited: 1, text: 1, scans: 1 },
+    { year: '2025', tracked: 1, missing: 0, metadata: 1, limited: 0, text: 0, scans: 0 },
+    { year: '2024', tracked: 5, missing: 2, metadata: 0, limited: 1, text: 1, scans: 1 },
   ]);
   assert.equal(plan.coverage.unconfirmed, 1);
   assert.deepEqual(plan.resolved, ['law:11:2024']);

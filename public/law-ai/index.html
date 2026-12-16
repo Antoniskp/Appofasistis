@@ -33,33 +33,40 @@
       <section class="surface automatic-review" id="automatic-review" aria-label="Automatic review" hidden>
         <div id="library-coverage" hidden>
           <div class="section-heading">
-            <h2>LawDB coverage</h2>
+            <h2>Tracked laws since 1974</h2>
             <button type="button" class="button primary" id="build-library" disabled>Build LawDB</button>
           </div>
+          <p class="muted">Unique law numbers and years from LawDB, batches, recent lists and flags. This list is incomplete. Text labels describe the original publication and do not establish current legal status.</p>
           <dl id="coverage-counts"></dl>
           <details>
             <summary>Coverage by year</summary>
             <div class="table-scroll">
-              <table><thead><tr><th>Year</th><th>Tracked</th><th>Complete text</th><th>Coverage limits</th><th>Scan only</th><th>Missing text</th></tr></thead>
+              <table><thead><tr id="coverage-head"></tr></thead>
                 <tbody id="coverage-years"></tbody></table>
             </div>
-            <p class="muted">Tracked numbers come from LawDB, review batches and recent law lists. Coverage limits include excerpts, PDF-only material and other source notes. These counts do not establish which provisions are in force.</p>
+            <p class="muted">Limited text includes excerpts, PDF-only pages and records with coverage notes. Flags may overlap any of these groups.</p>
           </details>
           <p id="build-description" class="muted"></p>
         </div>
         <div class="automatic-heading">
-          <p id="automatic-status" role="status"></p>
+          <div class="run-summary"><p id="automatic-status" role="status"></p><p id="run-detail" class="muted"></p></div>
           <div class="review-actions">
             <button class="button primary" type="button" id="start-automatic" disabled>Start automatic review</button>
             <button class="button primary" type="button" id="resume-automatic" hidden>Resume automatic review</button>
             <button class="button" type="button" id="stop-automatic" hidden>Stop automatic review</button>
           </div>
         </div>
+        <dl id="run-counts" hidden></dl>
         <details id="automatic-flags" hidden>
           <summary id="automatic-flag-count"></summary>
-          <label>Review type <select id="flag-type" aria-label="Review type"></select></label>
-          <label>Filter by law, year or issue <input id="filter-flags" type="search" placeholder="e.g. 2011 or OCR"></label>
-          <button class="button" type="button" id="retry-flagged">Retry all flagged laws</button>
+          <div class="flag-controls">
+            <label>Year <select id="flag-year"><option value="">All years</option></select></label>
+            <label>Review type <select id="flag-type" aria-label="Review type"></select></label>
+            <label>Filter by law or issue <input id="filter-flags" type="search" placeholder="e.g. 4651/2019 or OCR"></label>
+            <button class="button" type="button" id="retry-flagged" disabled>Retry shown</button>
+            <button class="button" type="button" id="retry-matches" hidden disabled>Retry all matches</button>
+          </div>
+          <p id="flag-match-count" role="status"></p>
           <p class="muted" id="flag-help"></p>
           <ul id="automatic-flag-list"></ul>
           <button type="button" class="link-button" id="more-flags" hidden>Show more</button>

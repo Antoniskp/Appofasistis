@@ -8,7 +8,7 @@ const manifests = [
 ];
 
 const currentYear = () => new Intl.DateTimeFormat('en', { timeZone: 'Europe/Athens', year: 'numeric' }).format();
-const empty = () => ({ tracked: 0, text: 0, limited: 0, scans: 0, missing: 0 });
+const empty = () => ({ tracked: 0, text: 0, limited: 0, scans: 0, metadata: 0, missing: 0 });
 
 // Batch membership is a lead, never evidence that a law has been imported.
 // The modern sequence is separate from historical acts and citation placeholders.
@@ -34,13 +34,14 @@ function coveragePlan(sources, catalog, flags, rechecks, seeds = manifests, year
   let latest;
   for (const [id, item] of ordered) {
     const kind = sources.get(id);
-    const field = { source_text: 'text', source_excerpt: 'limited', archival_scan: 'scans' }[kind] || 'missing';
+    const field = { source_text: 'text', source_excerpt: 'limited', archival_scan: 'scans',
+      gazette_metadata: 'metadata', parliament_metadata: 'metadata' }[kind] || 'missing';
     if (!years.has(item.year)) years.set(item.year, { year: item.year, ...empty() });
     for (const counts of [totals, years.get(item.year)]) {
       counts.tracked++;
       counts[field]++;
     }
-    if (kind && field !== 'missing' && !latest) latest = item;
+    if (['text', 'limited', 'scans'].includes(field) && !latest) latest = item;
     if (previous && previous.number - item.number > 1 && previous.year >= item.year) {
       gaps.push({ number: Number(previous.number) - 1, after: Number(item.number), year: previous.year, minYear: item.year });
     }

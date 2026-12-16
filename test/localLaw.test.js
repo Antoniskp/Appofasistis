@@ -49,12 +49,34 @@ graphTest('Gazette metadata is searchable, cannot overwrite text, and upgrades i
   const counts = await store.cachedStats();
   assert.equal(counts.laws, 1);
   assert.equal(counts.lawsWithText, 0);
+  assert.equal(counts.lawsMetadataOnly, 1);
   assert.equal(counts.metadataDocuments, 1);
   await store.saveGraphs([graph()], 'source_text', { requireMissingSource: true });
   assert.equal((await save()).created, 0);
   assert.equal((await store.get(id)).document.text_kind, 'source_text');
   assert.equal((await store.cachedStats()).lawsWithText, 1);
+  assert.equal((await store.cachedStats()).lawsMetadataOnly, 0);
   assert.equal((await store.cachedStats()).laws, 1);
+}));
+
+graphTest('law counts and review planning agree on coverage limits, including older imports', () => withStore(async store => {
+  const laws = ['101', '102', '103', '104'].map(n => graph(n));
+  laws[0].document.text_coverage = 'excerpt';
+  laws[1].document.coverage_note = 'Annex in PDF';
+  laws[2].document.pdf_only_pages = [2];
+  await store.saveGraphs(laws, 'source_text');
+  await store.saveGraphs([graph('105', '')], 'archival_scan');
+  await store.write(tx => tx.run('MATCH (d:LegalDocument {namespace:$ns}) REMOVE d.review_kind'));
+  await store.backfillReviewKinds();
+  const counts = await store.stats();
+  assert.equal(counts.laws, 5);
+  assert.equal(counts.lawsWithText, 4);
+  assert.equal(counts.lawsWithLimits, 3);
+  assert.equal(counts.lawsWithScan, 1);
+  const sources = await store.reviewSources();
+  assert.equal([...sources.values()].filter(kind => kind === 'source_excerpt').length, 3);
+  await store.saveGraphs([graph('101')], 'source_text');
+  assert.equal((await store.stats()).lawsWithLimits, 2);
 }));
 
 test('Greek search folding handles accents and final sigma', () => {

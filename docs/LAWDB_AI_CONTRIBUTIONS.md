@@ -114,7 +114,13 @@ and continuing saved OCR. Empty groups are skipped. The oldest tracked law
 shows how far discovery has reached. The local app
 must remain running. You can close the browser. After Stop or a restart,
 choose **Resume building LawDB** to continue the saved pass. Starting a
-different batch or retry operation replaces that pass. When a library pass
+different batch replaces that pass after a warning. A targeted retry on a
+paused library pass keeps the rest of the queue. Filter the flagged list by
+issue, law or year, then use **Retry shown** for just the visible rows.
+Use **Show more** to extend that selection or **Retry all matches** to include
+the other matching laws. Interrupted retries resume first.
+After retries finish, resume the library pass to continue queued work and OCR.
+When a library pass
 finishes, any interrupted retry list retains only outstanding work. A law
 checked during the pass is removed from that list even if it stays flagged.
 
@@ -127,8 +133,9 @@ has no articles or saved PDF and remains eligible for text review. Existing
 records are preserved. Stop also stops catalogue lookups. Resume skips
 records already in the library.
 
-The homepage estimate counts distinct imported law records, including
-metadata. It shows laws with text or excerpts, scans and metadata separately.
+The homepage counts imported law records. It separates text with no recorded
+limits, text with coverage notes or excerpts, scans and metadata. No recorded
+limits is a description of the stored data, not a guarantee of completeness.
 Adding verified text to an existing record leaves that total unchanged.
 The Local AI dashboard reports catalogue additions for the current run
 separately from automatic text imports. During a temporary connection
@@ -139,8 +146,9 @@ doubling the wait up to fifteen minutes. Stop cancels the wait.
 Article text excludes records with coverage notes, PDF-only pages or an
 explicit partial coverage designation. Existing texts with limits need
 correction review. The scan count identifies records without searchable
-articles. Missing text includes metadata-only records and candidates with no
-import. Flags can overlap those categories. The tracked list is not an
+articles. **Catalogue only** identifies records with publication metadata.
+**No record** identifies tracked candidates absent from LawDB. Both groups
+are eligible for checking. Flags can overlap those categories. The tracked list is not an
 official inventory of all laws. These are original publications, without
 consolidation of later amendments. Automatic checks use temporary PDF files
 and keep official links and checksums with the imported text.
@@ -179,10 +187,11 @@ Use Local AI for these drafts so the annex and page checks are preserved.
 
 ### Review flags while the build runs
 
-Open **Flagged laws** and set **Review type** to **Compare pages**. The
+Choose a flag count in **Coverage by year** to open that year's list, or
+open **Flagged laws** and set **Review type** to **Compare pages**. The
 shortest drafts appear first. Leave **Automatic recheck** to the worker.
 After a verifier update the queue can grow when the worker revisits earlier
-page findings. Avoid starting **Retry all flagged laws** during a library pass.
+page findings. Stop the worker before starting a targeted retry.
 
 1. Select **Review** beside a law in **Flagged laws** or **Review queue**.
    Click the Gazette page to zoom. Check every page, even when the AI reported
@@ -246,7 +255,7 @@ preserves unfinished work. Continuous review gives older masthead and page-check
 failures one fresh attempt with the updated verifier before discovering earlier laws.
 An interrupted retry list resumes at the unfinished law. **Check and add remaining laws**
 rechecks the selected batch, including previously flagged laws, and stops there.
-**Retry all flagged laws** checks those drafts again and removes a flag when its law
+**Retry shown** checks the visible drafts again and removes a flag when its law
 is saved. Verification can clear a missing-text claim when the exact quotation
 is already in the draft and can recognize verified printer notices and signatures.
 Only complete, verified text counts as added. For scans, the worker compares two

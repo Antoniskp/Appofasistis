@@ -63,13 +63,14 @@
           <div class="home-section-heading"><div><p class="eyebrow">Η ΣΥΛΛΟΓΗ ΣΕ ΑΡΙΘΜΟΥΣ</p><h2 id="home-stats-title">Τι υπάρχει στη βιβλιοθήκη σου;</h2></div><button class="text-link" type="button" data-home-query="">Άνοιγμα βιβλιοθήκης →</button></div>
           <p class="home-stats-description">Οι μετρήσεις ανανεώνονται αυτόματα. Νέο κείμενο σε υπάρχον τεκμήριο αυξάνει τα άρθρα ή τις παραγράφους· ο αριθμός των τεκμηρίων αυξάνει όταν προστίθεται νέο έγγραφο.</p>
           <section class="collection-progress" aria-labelledby="collection-progress-title">
-            <div class="collection-progress-heading"><h3 id="collection-progress-title">Κάλυψη ελληνικών νόμων</h3><strong id="collection-progress-percent">—</strong></div>
-            <label class="collection-progress-label" for="collection-progress-bar">Εκτιμώμενο ποσοστό εισαγωγής στο ιστορικό σύνολο</label>
-            <progress id="collection-progress-bar" max="100" aria-describedby="collection-progress-detail collection-progress-scope" hidden></progress>
-            <p id="collection-progress-detail">Φόρτωση προόδου…</p>
-            <p id="collection-progress-scope">Πρόχειρη εκτίμηση για περίπου 21.000 τυπικούς νόμους (Ν.) από το 1833 έως το 2026, μαζί με όσους έχουν καταργηθεί. Μετρά νόμους που έχουν εισαχθεί ως εγγραφές, ακόμη και μόνο με στοιχεία πηγής· δεν σημαίνει ότι έχει εισαχθεί όλο το κείμενό τους.</p>
+            <div class="collection-progress-heading">
+              <h3 id="collection-progress-title">Τι μπορώ να διαβάσω στη βιβλιοθήκη;</h3>
+              <a href="#laws" data-library-type="law">Δες τους νόμους →</a>
+            </div>
+            <p id="collection-progress-detail">Φόρτωση εγγραφών νόμων…</p>
+            <dl id="law-availability" hidden></dl>
+            <p id="collection-progress-scope">Κάθε νόμος (Ν.) μετρά μία φορά. Η απουσία σημείωσης για ελλείψεις δεν εγγυάται πλήρη μεταγραφή. Οι αριθμοί αφορούν μόνο τη συλλογή και δεν δείχνουν πόσοι νόμοι υπάρχουν στην Ελλάδα ή ποιοι ισχύουν σήμερα.</p>
           </section>
-          <details class="coverage-method"><summary>Πηγή και τρόπος εκτίμησης</summary><p>Η <a href="https://www.taxheaven.gr/news/60561/190-xronia-paragwghs-nomooesias-sthn-ellada-h-nomooesia-ana-etos-kai-h-ariomhsh-twn-nomwn" target="_blank" rel="noopener noreferrer">ιστορική καταμέτρηση του Taxheaven (2022)</a> αναφέρει 20.449 νόμους και μέσο ρυθμό περίπου 103 νόμων ανά έτος από το 1974. Μια προσεγγιστική επέκταση τεσσάρων ετών δίνει 20.449 + 4 × 103 ≈ 20.861, που στρογγυλοποιούμε σε περίπου 21.000 για το 2026. Είναι εκτίμηση μεγέθους, όχι επίσημη σημερινή απογραφή.</p><p>Ποσοστό = εισαγμένοι τυπικοί νόμοι (Ν.) ÷ 21.000 × 100. Νομοθετικά διατάγματα, αναγκαστικοί νόμοι, βασιλικά και προεδρικά διατάγματα, εγκύκλιοι και αποφάσεις δεν περιλαμβάνονται σε αυτή τη μέτρηση. Τα άλλα τεκμήρια εμφανίζονται στα συνολικά στατιστικά παρακάτω.</p></details>
           <div id="home-stats-grid" class="stats home-stats-grid"><p class="home-stats-loading">Φόρτωση στοιχείων βιβλιοθήκης…</p></div>
           <p id="home-stats-coverage" class="home-stats-coverage"></p>
           <p id="home-stats-latest-import" class="home-stats-latest-import" hidden></p>

@@ -51,9 +51,19 @@ label{font-size:14px}label input,label textarea{font-size:15px}dialog p,.dialog-
 .home-stats-latest-import{padding:12px 16px;border-left:3px solid var(--green);background:var(--pale);font-size:13px;line-height:1.9;margin:12px 0;color:var(--ink)}
 
 /* Text availability within the currently imported collection. */
-.collection-progress{padding:22px 24px;margin:0 0 18px;background:#f0f4eb;border:1px solid #d8e3d1;border-radius:6px}.collection-progress-heading{display:flex;align-items:center;justify-content:space-between;gap:18px}.collection-progress-heading h3{font:22px/1.5 Georgia,serif;font-weight:400;margin:0;color:var(--ink)}.collection-progress-heading strong{font-size:28px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--green);white-space:nowrap}.collection-progress .collection-progress-label{font-size:13px;font-weight:500;margin:8px 0 12px;color:#52664e}.collection-progress progress{display:block;width:100%;height:12px;border:0;border-radius:6px;overflow:hidden;background:#dce5d5;accent-color:var(--green)}.collection-progress progress[hidden]{display:none}.collection-progress progress::-webkit-progress-bar{background:#dce5d5;border-radius:6px}.collection-progress progress::-webkit-progress-value{background:var(--green);border-radius:6px}.collection-progress progress::-moz-progress-bar{background:var(--green);border-radius:6px}#collection-progress-detail{font-size:14px;line-height:1.8;margin:12px 0 8px;color:var(--ink)}#collection-progress-scope{font-size:12px;line-height:1.9;margin:0;color:#52664e;max-width:100ch}@media(max-width:400px){.collection-progress{padding:18px}.collection-progress-heading{align-items:flex-start;gap:12px}.collection-progress-heading h3{font-size:20px}.collection-progress-heading strong{font-size:25px}}
+.collection-progress{padding:22px 24px;margin:0 0 18px;background:#f0f4eb;border:1px solid #d8e3d1;border-radius:6px;color:var(--ink)}
+.collection-progress-heading{display:flex;align-items:center;justify-content:space-between;gap:8px 18px;flex-wrap:wrap}
+.collection-progress-heading h3{font:22px/1.35 Georgia,serif;margin:0}
+.collection-progress-heading a{color:var(--green);font-size:14px;text-underline-offset:3px}
+#collection-progress-detail{font-size:15px;line-height:1.6;margin:10px 0}
+#law-availability:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:16px;margin:18px 0}
+#law-availability div{display:flex;flex-direction:column-reverse;justify-content:flex-end;border-top:2px solid #b5c5af;padding-top:8px}
+#law-availability div:first-child{border-color:var(--green)}
+#law-availability dt,#collection-progress-scope{font-size:13px;line-height:1.55;color:#42593f;margin:0}
+#law-availability dd{font-size:26px;font-weight:550;font-variant-numeric:tabular-nums;color:var(--green);margin:0 0 4px}
+@media(max-width:550px){.collection-progress{padding:16px}.collection-progress-heading h3{font-size:20px}#law-availability:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}#law-availability dt{overflow-wrap:anywhere}}
 
-.coverage-method{margin:-4px 0 20px;font-size:12px;line-height:1.9;color:#52664e}.coverage-method summary{cursor:pointer;min-height:32px;display:list-item;width:fit-content}.coverage-method p{max-width:110ch;margin:10px 0}.coverage-method a{color:var(--green);text-underline-offset:3px}
+
 
 /* Homepage statistics also link to their document lists. */
 .home-stats-grid .stat-link{display:block;text-align:left;text-decoration:none;color:inherit;cursor:pointer;background:#f8fbf4}.home-stats-grid .stat-link:hover{background:#eaf2e3;box-shadow:inset 0 0 0 1px #9eb68c}.home-stats-grid .stat-link:focus-visible{outline:3px solid var(--green);outline-offset:-4px}.stat-action{display:block;margin-top:10px;font-size:12px;line-height:1.7;color:var(--green);text-decoration:underline;text-underline-offset:3px}.library-sort-row{flex-wrap:wrap}

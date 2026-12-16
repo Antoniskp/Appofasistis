@@ -150,7 +150,7 @@ function updateActions() {
   const resume = $('#resume-automatic');
   $('#build-library').hidden = autoActive || Boolean(automatic?.build);
   $('#build-library').disabled = disabled;
-  resume.textContent = automatic?.build ? 'Resume building LawDB' : automatic?.retryOnly ? 'Resume flagged retries' : 'Resume automatic review';
+  resume.textContent = automatic?.retryOnly ? 'Resume flagged retries' : automatic?.build ? 'Resume building LawDB' : 'Resume automatic review';
   resume.hidden = !automatic?.resumable;
   resume.disabled = automaticDisabled;
   const start = $('#start-automatic');
@@ -159,8 +159,10 @@ function updateActions() {
   const stop = $('#stop-automatic');
   stop.hidden = !autoActive;
   stop.disabled = unavailable || automaticAction || automatic?.status !== 'running';
-  $('#retry-flagged').disabled = automaticDisabled;
-  for (const button of $('#automatic-flag-list').querySelectorAll('[data-retry-law]')) button.disabled = automaticDisabled;
+  const retryDisabled = automaticDisabled || Boolean(automatic?.build && (!automatic.preservesBuildOnRetry || automatic.retryOnly));
+  $('#retry-flagged').disabled = retryDisabled || !retryIds.length;
+  $('#retry-matches').disabled = retryDisabled || !matchingIds.length;
+  for (const button of $('#automatic-flag-list').querySelectorAll('[data-retry-law]')) button.disabled = retryDisabled;
   $('#new-batch').disabled = disabled;
   $('#new-batch').textContent = state?.canWrite ? 'Check and add prepared laws' : 'Check prepared laws';
   $('#continue-batch').hidden = !state?.canWrite || !state.batch;
@@ -172,59 +174,78 @@ function updateActions() {
 function renderCoverage(coverage) {
   $('#library-coverage').hidden = !coverage;
   if (!coverage) return;
-  const fields = { tracked: 'Tracked laws', text: 'Complete text', limited: 'Coverage limits', scans: 'Scan only', missing: 'Missing text' };
+  const fields = { tracked: 'Tracked', text: 'Text, no limits noted', limited: 'Limited text', scans: 'Scan only',
+    ...(Number.isInteger(coverage.metadata) ? { metadata: 'Catalogue only', missing: 'No record' } : { missing: 'Catalogue or absent' }) };
   $('#coverage-counts').innerHTML = Object.entries(fields).map(([field, title]) =>
     `<div><dt>${title}</dt><dd>${number(coverage[field])}</dd></div>`).join('');
+  const flagged = new Map();
+  for (const flag of state.automation.flags) flagged.set(flag.year, (flagged.get(flag.year) || 0) + 1);
+  $('#coverage-head').innerHTML = ['Year', 'Flagged', ...Object.values(fields)].map(title => `<th scope="col">${title}</th>`).join('');
   $('#coverage-years').innerHTML = coverage.years.map(row =>
-    `<tr><th scope="row">${html(row.year)}</th>${Object.keys(fields).map(field => `<td>${number(row[field])}</td>`).join('')}</tr>`).join('');
+    `<tr><th scope="row">${html(row.year)}</th><td>${flagged.has(row.year)
+      ? `<button class="link-button" data-flag-year="${html(row.year)}" aria-label="Review flags for ${html(row.year)}">${number(flagged.get(row.year))}</button>`
+      : '0'}</td>${Object.keys(fields).map(field => `<td>${number(row[field])}</td>`).join('')}</tr>`).join('');
   const search = coverage.unconfirmed ? `new publications and ${number(coverage.unconfirmed)} numbering gaps` : 'new publications';
   $('#build-description').textContent = state.automation?.build
-    ? 'LawDB checks publication details with the National Printing House while text review continues. Catalogue records link to the original PDF and remain in Missing text until verified.'
+    ? 'Catalogue lookups add publication details and official links. Only a separate text review can add articles.'
     : `Build LawDB checks ${search}, reviews ${number(coverage.pending)} candidates and looks for older laws. Existing text is preserved.`;
 }
 
 function renderAutomation(automatic, previous) {
   $('#automatic-review').hidden = !automatic;
   if (!automatic) return;
-  const messages = { idle: 'Start checks and adds one law at a time from the selected batch.',
+  const messages = { idle: 'Choose a batch or build the library one law at a time.',
     running: automatic.current ? `Automatic review · Law ${label(automatic.current)}` :
       automatic.legacyBusy ? 'Automatic review will start after the current manual batch finishes.' :
         automatic.retriesRemaining ? 'Preparing the next flagged law…' : 'Finding the next missing law…',
     stopping: 'Stopping automatic review. Any import already saving will finish.',
     stopped: 'Automatic review stopped.',
     paused: 'Automatic review paused.', complete: 'Automatic review finished.' };
-  const counts = [];
+  const detailsText = [automatic.message];
+  if (automatic.build && !automatic.preservesBuildOnRetry && automatic.resumable) {
+    detailsText.push('Restart the local app before retrying flagged laws to preserve this pass.');
+  }
+  const metrics = [];
   if (automatic.build) {
     const build = automatic.build;
-    counts.push(`${number(build.checked)} checked this pass`, `${number(build.pending)} in queue`);
-    if (build.newLaws !== undefined) counts.push(`${number(build.newLaws)} first checks`, `${number(build.rechecks)} retries`);
-    if (build.ocrPaused) counts.push(number(build.ocrPaused) + ' scans in progress');
-    if (build.oldest) counts.push('Oldest tracked law ' + label(build.oldest));
-    if (build.unconfirmed) counts.push(number(build.unconfirmed) + ' unconfirmed gaps');
+    metrics.push(['Checked this pass', build.checked], ['Still queued', build.pending],
+      ['First checks queued', build.newLaws], ['Retries queued', build.rechecks], ['OCR checkpoints', build.ocrPaused]);
+    if (build.oldest) detailsText.push('Oldest tracked law ' + label(build.oldest));
+    if (build.unconfirmed) detailsText.push(number(build.unconfirmed) + ' unconfirmed gaps');
   }
-  if (automatic.retriesRemaining) counts.push(`${number(automatic.retriesRemaining)} flagged to retry`);
+  if (automatic.retriesRemaining) detailsText.push(`${number(automatic.retriesRemaining)} flagged to retry`);
   if (automatic.catalogue) {
     const { added, pending, unresolved, message } = automatic.catalogue;
-    if (added !== undefined) counts.push(`${number(added)} catalogue records added this run`, `${number(pending)} to look up`);
-    if (unresolved) counts.push(`${number(unresolved)} unconfirmed records`);
-    if (message) counts.push(message);
+    if (added !== undefined) detailsText.push(`${number(added)} catalogue records added this run, ${number(pending)} to look up`);
+    if (unresolved) detailsText.push(`${number(unresolved)} unconfirmed records`);
+    if (message) detailsText.push(message);
   }
-  if (automatic.remaining && !automatic.retryOnly && !automatic.retriesRemaining) counts.push(`${number(automatic.remaining)} left in batch`);
-  if (automatic.status !== 'idle') {
-    counts.push(`${number(automatic.added)} automatic text imports to date`);
-    counts.push(`${number(automatic.flagged)} flagged`);
-  }
-  const status = [messages[automatic.status], automatic.message, ...counts].filter(Boolean).join(' · ');
+  if (automatic.remaining && !automatic.retryOnly && !automatic.retriesRemaining) detailsText.push(`${number(automatic.remaining)} left in batch`);
+  if (automatic.status !== 'idle') metrics.push(['Auto imports to date', automatic.added]);
+  const status = messages[automatic.status] || automatic.status;
   if ($('#automatic-status').textContent !== status) $('#automatic-status').textContent = status;
-  if (JSON.stringify(automatic.flags) === JSON.stringify(previous?.flags) &&
-    automatic.current?.number === previous?.current?.number && automatic.current?.year === previous?.current?.year) return;
+  $('#run-detail').textContent = detailsText.filter(Boolean).join(' · ');
+  $('#run-counts').hidden = !metrics.length;
+  $('#run-counts').innerHTML = metrics.filter(([, count]) => Number.isInteger(count)).map(([title, count]) =>
+    `<div><dt>${title}</dt><dd>${number(count)}</dd></div>`).join('');
+  if (automatic.flags === previous?.flags && automatic.current?.number === previous?.current?.number &&
+      automatic.current?.year === previous?.current?.year) return;
   const details = $('#automatic-flags');
   details.hidden = !automatic.flagged;
-  $('#automatic-flag-count').textContent = `Flagged laws (${automatic.flagged})`;
-  renderFlags();
+  $('#automatic-flag-count').textContent = `Flagged laws (${number(automatic.flagged)})`;
+  const year = $('#flag-year');
+  const selected = year.value;
+  const years = [...new Set(automatic.flags.map(flag => flag.year))].sort().reverse();
+  // Keep the selected filter even if its final flag was just resolved.
+  if (selected && !years.includes(selected)) years.unshift(selected);
+  year.innerHTML = '<option value="">All years</option>' + years.map(value => `<option>${html(value)}</option>`).join('');
+  year.value = selected;
+  if (details.open) renderFlags();
 }
 
 let flagLimit = 40;
+let retryIds = [];
+let matchingIds = [];
 const types = {
   all: ['All flags', 'Use Review to correct a draft or transcribe a missing article. Start with Compare pages for completed drafts.'],
   saved: ['Saved reviews', 'Resume a local review to finish unchecked pages or revisit marked paragraphs and diagrams.'],
@@ -245,16 +266,25 @@ function renderFlags() {
   const automatic = state.automation;
   const query = $('#filter-flags').value.trim().toLowerCase();
   const type = $('#flag-type').value || 'all';
-  const groups = { all: automatic.flags, saved: automatic.flags.filter(flag => flag.humanReview) };
-  for (const flag of automatic.flags) (groups[flagType(flag)] ??= []).push(flag);
+  const year = $('#flag-year').value;
+  const flags = year ? automatic.flags.filter(flag => flag.year === year) : automatic.flags;
+  const groups = { all: flags, saved: flags.filter(flag => flag.humanReview) };
+  for (const flag of flags) (groups[flagType(flag)] ??= []).push(flag);
   $('#flag-type').innerHTML = Object.entries(types).map(([key, [title]]) =>
     `<option value="${key}">${title} (${number(groups[key]?.length || 0)})</option>`).join('');
   $('#flag-type').value = type;
   $('#flag-help').textContent = types[type][1];
   const matches = (groups[type] || []).filter(flag => !query || (label(flag) + ' ' + flag.reason).toLowerCase().includes(query));
   if (type === 'pages') matches.sort((a, b) => (a.pageCount || Infinity) - (b.pageCount || Infinity));
+  const visible = matches.slice(0, flagLimit);
+  matchingIds = matches.map(flag => `law:${flag.number}:${flag.year}`);
+  retryIds = matchingIds.slice(0, flagLimit);
+  $('#retry-matches').hidden = matches.length <= flagLimit;
+  $('#retry-matches').textContent = `Retry all matches (${number(matches.length)})`;
+  $('#flag-match-count').textContent = `Showing ${number(visible.length)} of ${number(matches.length)} matching laws.`;
+  $('#retry-flagged').textContent = `Retry shown (${number(visible.length)})`;
   $('#more-flags').hidden = matches.length <= flagLimit;
-  $('#automatic-flag-list').innerHTML = matches.slice(0, flagLimit).map(flag => {
+  $('#automatic-flag-list').innerHTML = visible.map(flag => {
     const retrying = flag.number === automatic.current?.number && flag.year === automatic.current?.year;
     const id = html(`law:${flag.number}:${flag.year}`);
     const compare = (state.reviewEditor || flagType(flag) === 'pages') && !retrying && !flag.reason.startsWith('The saved text has coverage limits');
@@ -268,20 +298,32 @@ function renderFlags() {
   updateActions();
 }
 
-async function refresh() {
+// The server fingerprints both long lists. Compare only the changing fields.
+function dashboardSummary({ catalog, automation, ...rest }) {
+  return JSON.stringify({ ...rest, automation: automation && { ...automation, flags: undefined } });
+}
+
+async function refresh(background = false) {
   const version = ++refreshVersion;
   try {
-    const query = selectedBatch ? `?${new URLSearchParams({ batch: selectedBatch })}` : '';
-    const next = await request('api/state' + query, undefined, AbortSignal.timeout(10_000));
+    const query = new URLSearchParams();
+    if (selectedBatch) query.set('batch', selectedBatch);
+    if (background && state?.lists) query.set('lists', state.lists);
+    const next = await request('api/state' + (query.size ? '?' + query : ''), undefined, AbortSignal.timeout(10_000));
     if (version !== refreshVersion) return;
+    if (next.lists && next.lists === state?.lists) {
+      next.catalog = state.catalog;
+      if (next.automation) next.automation.flags = state.automation.flags;
+    }
     const recovered = queueUnavailable;
     queueUnavailable = false;
     lastRefresh = Date.now();
     notice(next.batch?.lastError || '');
-    if (!recovered && JSON.stringify(state) === JSON.stringify(next)) return;
+    if (!recovered && next.lists && next.lists === state?.lists && dashboardSummary(state) === dashboardSummary(next)) return;
     const previous = state;
     state = next;
-    if (Boolean(state.automation?.build) !== Boolean(previous?.automation?.build) ||
+    if (state.automation?.flags !== previous?.automation?.flags ||
+      Boolean(state.automation?.build) !== Boolean(previous?.automation?.build) ||
       JSON.stringify(state.coverage) !== JSON.stringify(previous?.coverage)) renderCoverage(state.coverage);
     renderAutomation(state.automation, previous?.automation);
     const recent = state.recentlyAdded || [];
@@ -298,10 +340,12 @@ async function refresh() {
     $('#loading').hidden = Boolean(batch);
     $('#loading').textContent = state.coverage ? 'Choose Build LawDB to find missing laws or start with a prepared batch.' : 'No review batches yet. Start one from prepared Gazettes and extractions.';
     $('#batch-picker').hidden = state.catalog.length < 2;
-    $('#batch-select').innerHTML = state.catalog.map(item => `<option value="${html(item.key)}">${html(item.first === item.last ? label({ number: item.first, year: item.year }) : `${item.first}–${item.last}/${item.year}`)}</option>`).join('');
+    if (state.catalog !== previous?.catalog && JSON.stringify(state.catalog) !== JSON.stringify(previous?.catalog)) {
+      $('#batch-select').innerHTML = state.catalog.map(item => `<option value="${html(item.key)}">${html(item.first === item.last ? label({ number: item.first, year: item.year }) : `${item.first}–${item.last}/${item.year}`)}</option>`).join('');
+    }
     if (batch) {
       $('#batch-select').value = batch.key;
-      renderBatch(batch);
+      if (JSON.stringify(batch) !== JSON.stringify(previous?.batch)) renderBatch(batch);
     }
     updateActions();
   } catch (error) {
@@ -313,6 +357,8 @@ async function refresh() {
     $('#model-status').textContent = 'Qwen status unavailable';
     $('#model-status').classList.remove('online');
     updateActions();
+  } finally {
+    if (!background && !polling) schedulePoll();
   }
 }
 
@@ -333,7 +379,22 @@ async function setAutomatic(action, input = {}) {
 }
 
 $('#build-library').addEventListener('click', () => setAutomatic('build'));
+$('#coverage-years').addEventListener('click', event => {
+  const year = event.target.closest('[data-flag-year]')?.dataset.flagYear;
+  if (!year) return;
+  $('#automatic-flags').open = true;
+  $('#flag-year').value = year;
+  $('#flag-type').value = 'all';
+  $('#filter-flags').value = '';
+  flagLimit = 40;
+  renderFlags();
+  $('#flag-year').focus();
+});
+$('#automatic-flags').addEventListener('toggle', event => {
+  if (event.target.open && state?.automation) renderFlags();
+});
 $('#filter-flags').addEventListener('input', () => { flagLimit = 40; renderFlags(); });
+$('#flag-year').addEventListener('change', () => { flagLimit = 40; renderFlags(); });
 $('#flag-type').addEventListener('change', () => { flagLimit = 40; renderFlags(); });
 $('#more-flags').addEventListener('click', () => { flagLimit += 40; renderFlags(); });
 $('#start-automatic').addEventListener('click', () => setAutomatic('start', { key: state.batch.key }));
@@ -345,7 +406,14 @@ $('#refresh-queue').addEventListener('click', async event => {
   try { await refresh(); }
   finally { button.disabled = false; }
 });
-$('#retry-flagged').addEventListener('click', () => setAutomatic('retry'));
+$('#retry-flagged').addEventListener('click', () => {
+  if (retryIds.length) setAutomatic('retry', { ids: retryIds });
+});
+$('#retry-matches').addEventListener('click', () => {
+  if (matchingIds.length && window.confirm(`Retry all ${number(matchingIds.length)} matching laws, including those outside the visible list?`)) {
+    setAutomatic('retry', { ids: matchingIds });
+  }
+});
 $('#automatic-flag-list').addEventListener('click', event => {
   const compare = event.target.closest('[data-compare]');
   if (compare) {
@@ -742,7 +810,12 @@ async function openFindings(law) {
   }
 }
 
+function canReplacePass() {
+  return !state?.automation?.build || window.confirm('Starting another batch replaces the saved library pass and its queue. Continue?');
+}
+
 async function startBatch(key, automatic = false) {
+  if (automatic && !canReplacePass()) return;
   batchStarting = true;
   progressMessage('');
   updateActions();
@@ -793,6 +866,7 @@ $('#resume-batch').addEventListener('click', () => startBatch(state.batch.key, s
 $('#batch-select').addEventListener('change', event => { selectedBatch = event.target.value; progressMessage(''); refresh(); });
 
 $('#continue-batch').addEventListener('click', async () => {
+  if (!canReplacePass()) return;
   batchStarting = true;
   updateActions();
   progressMessage('Checking official Gazette records for earlier missing laws…');
@@ -1027,8 +1101,22 @@ function setupChat() {
 window.addEventListener('hashchange', showMode);
 showMode();
 setupChat();
-async function poll() {
-  await refresh();
-  setTimeout(poll, 3500);
+let pollTimer;
+let polling = false;
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (!document.hidden && location.hash !== '#chat') pollTimer = setTimeout(poll, state?.busy ? 3500 : 20000);
 }
+async function poll() {
+  clearTimeout(pollTimer);
+  if (polling || document.hidden || (state && location.hash === '#chat')) return;
+  polling = true;
+  try { await refresh(true); }
+  finally {
+    polling = false;
+    schedulePoll();
+  }
+}
+document.addEventListener('visibilitychange', poll);
+window.addEventListener('hashchange', poll);
 poll();

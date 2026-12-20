@@ -269,7 +269,7 @@ function createReleaseSync(store, { aria2 = process.env.LAWDB_ARIA2 || 'aria2c',
   if (subscription && settings.peerSharing) {
     pending = restartSeeder().catch(error => { message = error.message; }).finally(() => { pending = null; });
   }
-  return { status, action, async close() {
+  return { status, action, get busy() { return Boolean(pending); }, async close() {
     controller.abort();
     clearInterval(timer);
     await pending?.catch(() => {});

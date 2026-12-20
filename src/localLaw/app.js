@@ -208,7 +208,11 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
     return true;
   }
 
-  return { handle, store, async close() { closed = true; await aiReview.close(); await releases.close(); await store.close(); } };
+  function activity() {
+    const review = aiReview.activity();
+    return { ...review, busy: importing || review.busy || releases.busy };
+  }
+  return { handle, store, activity, async close() { closed = true; await aiReview.close(); await releases.close(); await store.close(); } };
 }
 
 module.exports = { createLawApp, safeUrl, officialPdfUrl };

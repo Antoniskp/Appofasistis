@@ -36,6 +36,27 @@ Neo4j HTTP endpoint (7474), and Bolt connection (7687) bind to loopback. A gener
 database password is stored in ignored `.runtime/credentials.json`, never sent to the browser.
 The browser app is intended for the person using this PC and does not require a browser login.
 
+### Windows control panel
+
+On 64-bit Windows, run `npm run desktop:install` from the project folder to
+build the native panel with the Windows .NET Framework compiler and put
+**Appofasistis** on your desktop. Exit an older panel from the tray before
+rebuilding. The shortcut opens the panel and starts the server if needed,
+using the same worker settings as `start.bat`. A second launch restores the
+existing window. The original terminal launchers are still available.
+
+The panel shows server uptime, memory, worker activity, local services,
+review progress, and library counts. **Greek laws** and **Local AI** open
+the full tools in your browser. The panel checks the server every three
+seconds and refreshes the database and model details every twelve seconds.
+
+**Stop** shuts down this installation's server and keeps the panel open.
+Finish active tasks or pause automatic review before stopping. Independently
+started Neo4j and Ollama processes can stay running. **Start** brings the
+server back. Closing the window while running hides it in the system tray.
+Click the tray icon to restore it or right-click and choose **Exit control
+panel** to close the panel without stopping the server.
+
 ### Reading and personal research
 
 Search for `4727/2020` to see the law first, followed by references. Submit

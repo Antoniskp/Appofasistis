@@ -6,6 +6,7 @@ const Connection = require('./connection');
 const { startHeartbeat } = require('./heartbeat');
 const { createTaskRunner } = require('./taskRunner');
 const { startInternalApiServer } = require('./internalApi');
+const { createDesktopControl } = require('./desktopControl');
 const { createLawApp } = require('./localLaw/app');
 const { ensureGraph } = require('./localLaw/runtime');
 const { checkLocalStartup } = require('./localLaw/startup');
@@ -32,6 +33,7 @@ async function main() {
   let stopInternalApi;
   let lawAiRedirect;
   let stopping = false;
+  let desktop;
   const taskRunner = createTaskRunner({ send: message => connection && connection.send(message) });
   const lawApp = createLawApp({ storeOptions: { ...graph.settings, dataDirectory: config.legalDataDirectory },
     getWorkerStatus: () => ({ enabled: config.workerEnabled, connected: Boolean(connection?.connected) }) });
@@ -39,6 +41,7 @@ async function main() {
   async function shutdown(signal, code = 0) {
     if (stopping) return;
     stopping = true;
+    desktop?.close();
     logger.info('Stopping Appofasistis:', signal);
     stopHeartbeat();
     lawAiRedirect?.close();
@@ -52,7 +55,19 @@ async function main() {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   try {
     await lawApp.store.ready;
-    stopInternalApi = startInternalApiServer({ port: config.internalApiPort, workerToken: config.workerToken, logger, lawApp });
+    if (process.platform === 'win32') {
+      desktop = createDesktopControl({
+        directory: require('node:path').join(__dirname, '..', '.runtime'),
+        shutdown: () => shutdown('Desktop stop'),
+        getActivity() {
+          const tasks = taskRunner.getActiveTasks();
+          const activity = lawApp.activity();
+          return { ...activity, tasks, capacity: config.maxConcurrentTasks, busy: Boolean(tasks || activity.busy),
+            worker: !config.workerEnabled ? 'Disabled' : connection?.connected ? 'Connected' : 'Connecting' };
+        },
+      });
+    }
+    stopInternalApi = startInternalApiServer({ port: config.internalApiPort, workerToken: config.workerToken, logger, lawApp, desktop });
     stopInternalApi.server.once('error', () => shutdown('Local server failed', 1));
     await new Promise((resolve, reject) => { stopInternalApi.server.once('listening', resolve); stopInternalApi.server.once('error', reject); });
     const lawAiUrl = `http://127.0.0.1:${config.internalApiPort}/laws/ai/`;

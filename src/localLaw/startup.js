@@ -38,4 +38,4 @@ async function checkLocalStartup(port) {
   return { alreadyRunning: false, url: 'http://localhost:' + port + '/' };
 }
 
-module.exports = { checkLocalStartup };
+module.exports = { checkLocalStartup, isAppofasistisRunning };

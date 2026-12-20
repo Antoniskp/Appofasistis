@@ -25,6 +25,7 @@
       <div class="page-heading">
         <div><h1 id="review-title">Law review</h1><p>Check Greek laws against the official Gazettes and add verified articles to LawDB.</p></div>
         <div class="review-actions">
+          <button class="button primary" type="button" id="review-scans" hidden>Review scans</button>
           <button class="button" type="button" id="new-batch" disabled>Check prepared laws</button>
           <button class="button" type="button" id="continue-batch" hidden>Find and add earlier laws</button>
           <button class="button" type="button" id="refresh-queue">Refresh queue</button>
@@ -63,6 +64,7 @@
             <label>Year <select id="flag-year"><option value="">All years</option></select></label>
             <label>Review type <select id="flag-type" aria-label="Review type"></select></label>
             <label>Filter by law or issue <input id="filter-flags" type="search" placeholder="e.g. 4651/2019 or OCR"></label>
+            <button class="button primary" type="button" id="review-matches">Review in order</button>
             <button class="button" type="button" id="retry-flagged" disabled>Retry shown</button>
             <button class="button" type="button" id="retry-matches" hidden disabled>Retry all matches</button>
           </div>
@@ -159,7 +161,9 @@
   </dialog>
 
   <dialog id="compare-dialog" aria-labelledby="compare-title">
-    <div class="dialog-heading"><h2 id="compare-title">Review changes</h2><form method="dialog"><button class="button">Close</button></form></div>
+    <div class="dialog-heading"><h2 id="compare-title">Review changes</h2>
+      <button class="button" id="next-law" type="button" hidden>Next law →</button>
+      <form method="dialog"><button class="button">Close</button></form></div>
     <p id="compare-status" role="status"></p>
     <div id="compare-content" hidden>
       <div class="review-actions">
@@ -184,7 +188,10 @@
             <button type="button" class="button" id="cancel-edits" hidden>Cancel</button>
             <button type="button" class="link-button" id="reset-edits" hidden>Restore original</button>
           </div>
-          <details id="page-reference"><summary>Show raw PDF or OCR text</summary><pre lang="el"></pre></details>
+          <details id="page-reference"><summary>Show raw PDF or OCR text</summary>
+            <p>Unverified text may omit lines or mix columns. Compare with the scan.</p>
+            <button class="button" id="use-reference" type="button" hidden>Edit this text</button>
+            <pre lang="el"></pre></details>
           <div id="compare-text" lang="el"></div>
             <div id="paragraph-review" hidden></div>
           <div id="page-editor" hidden>
@@ -200,10 +207,11 @@
       <div id="compare-decisions" class="review-actions">
         <button class="button primary" type="button" data-choice="matches">Page matches</button>
           <button class="button" type="button" data-choice="diagram">Mark diagram</button>
-        <button class="button" type="button" data-choice="correction">Needs correction</button>
+        <button class="button" type="button" data-choice="correction">Flag &amp; next</button>
           <button class="button" type="button" data-choice="pending">Undo page decision</button>
         <span id="compare-saved" role="status"></span>
       </div>
+      <small class="muted" id="review-keys">E edit · Ctrl+S save draft · A approve · F flag · N next unresolved · Esc close</small>
       <div id="compare-finish" hidden>
         <label><input type="checkbox" id="compare-confirm"> I checked the draft against the Gazette, including all articles, tables and annexes. The text is complete.</label>
         <button class="button primary" id="compare-import" type="button" disabled>Import verified law</button>

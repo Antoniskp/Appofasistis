@@ -75,6 +75,14 @@ a { color: var(--forest); text-underline-offset: .22em; }
 #flag-help { margin-top: 10px; font-size: 13px; }
 #compare-dialog { max-width: min(96vw, 1550px); max-height: 95vh; }
 #compare-dialog .review-actions { align-items: center; }
+#compare-dialog .dialog-heading { gap: 8px; flex-wrap: wrap; }
+#compare-title { margin-right: auto; }
+#compare-decisions { position: sticky; bottom: 0; background: white; padding: 8px 0; border-top: 1px solid var(--line); }
+#compare-decisions [data-choice="correction"] { background: #fff3da; color: #77400a; border-color: #dfb879; }
+#page-reference p { margin: 8px 0; font-size: 14px; }
+#page-reference pre { max-height: 23vh; overflow: auto; }
+#compare-error:not(:empty) { position: sticky; bottom: 0; background: white; padding: 8px; }
+@media (pointer: coarse) { #review-keys { display: none; } }
 #compare-findings { max-height: 15vh; overflow: auto; font-size: 14px; padding-left: 20px; }
 .compare-columns { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
 .compare-columns > * { min-width: 0; overflow: auto; height: 48vh; margin: 0; border: 1px solid var(--line); background: var(--paper); }

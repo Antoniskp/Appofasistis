@@ -336,6 +336,7 @@ async function chat(input) {
 
 function createAiReviewHandler({ output = path.join(root, 'output'), basePath = '', store } = {}) {
   let importing = false;
+  let chats = 0;
   let continuing = false;
   // Only dashboard polls may reuse directory listings. Worker actions always
   // check the filesystem, and the selected batch's log is read on every poll.
@@ -349,7 +350,12 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
   }
   // Avoid probing thousands of flag directories on every dashboard poll.
   const savedReviews = new Map();
-  const human = createPageReview({ store, onSave: directory => savedReviews.set(directory, true) });
+  function cacheReview(directory, saved) {
+    const marked = Object.entries(saved.decisions || {}).some(([page, decision]) =>
+      ['diagram', 'correction'].includes(decision) || Object.values(saved.checks?.[page] || {}).includes('correction'));
+    savedReviews.set(directory, { humanReview: true, marked });
+  }
+  const human = createPageReview({ store, onSave: cacheReview });
   const getBatch = key => savedBatch(output, key);
   const flaggedLaws = () => auto.snapshot().flags.map(({ year, number }) => ({ year, numbers: [number] }));
   const hasLocalPdf = (year, number) => Boolean(fs.statSync(path.join(output, `laws-${year}`, `law-${number}-${year}.pdf`),
@@ -430,9 +436,16 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         if (automation) automation.legacyBusy = legacyBusy;
         if (automation) automation.flags = automation.flags.map(flag => {
           const directory = path.join(output, 'law-ai', flag.year, flag.number);
-          if (!savedReviews.has(directory)) savedReviews.set(directory, fs.existsSync(path.join(directory, 'human-review.json')));
+          if (!savedReviews.has(directory)) {
+            const filename = path.join(directory, 'human-review.json');
+            if (!fs.existsSync(filename)) savedReviews.set(directory, { humanReview: false });
+            else {
+              try { cacheReview(directory, JSON.parse(read(filename))); }
+              catch { savedReviews.set(directory, { humanReview: true }); }
+            }
+          }
           const draft = path.join(directory, `law-${flag.number}-${flag.year}.draft.json`);
-          return { ...flag, humanReview: savedReviews.get(directory),
+          return { ...flag, ...savedReviews.get(directory),
             pageCount: !flag.queued && /^Page \d+ /.test(flag.reason) ? readDraftDetails(draft)?.pageCount : undefined };
         });
         const automaticKey = automation?.current?.batchKey || automation?.batchKey;
@@ -627,7 +640,9 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
         }
         finally { importing = false; }
       } else if (req.method === 'POST' && pathname === '/api/chat') {
-        json(res, 200, await chat(await body(req)));
+        chats++;
+        try { json(res, 200, await chat(await body(req))); }
+        finally { chats--; }
       } else {
         throw error(404, 'This page does not exist.');
       }
@@ -637,6 +652,8 @@ function createAiReviewHandler({ output = path.join(root, 'output'), basePath = 
       json(res, status || 503, { error: status ? issue.message : 'Local AI could not finish this request. Check the local app log.' });
     }
   };
+  handle.activity = () => ({ review: auto?.summary(),
+    busy: Boolean(importing || continuing || chats || auto?.active || launchedWorkers.size) });
   handle.close = async () => { await auto?.stop(); await human.close(); };
   return handle;
 }

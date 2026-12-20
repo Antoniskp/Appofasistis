@@ -195,6 +195,22 @@ test('a human addition on a clean page survives reopening, blocks a retry and im
   assert.match(imported().document.source_text, /έλειπε/);
 });
 
+test('partial OCR stays a page-specific reference and flagged scans resume without approval', async t => {
+  const { batch, store, pdf } = fixture(t);
+  const viewer = createPageReview({ store, readGazette: async () => ({ page_count: 2, pdf_sha256: sha256(pdf) }) });
+  t.after(() => viewer.close());
+  fs.writeFileSync(path.join(batch.directory, '4654', 'ocr.txt'),
+    'Unverified\n--- PDF page 1 ---\nΑρχή\n--- PDF page 2 ---\nΤέλος\n');
+  const { token } = await viewer.open(batch, '4654', { manual: true });
+  assert.deepEqual(await viewer.reference(token, 2), { text: 'Τέλος' });
+  assert.deepEqual(await viewer.reference(token, 1), { text: 'Αρχή' });
+  viewer.decide({ token, page: 1, decision: 'correction' });
+  const reopened = await viewer.open(batch, '4654');
+  assert.deepEqual(reopened.changes, {});
+  assert.deepEqual(reopened.decisions, { 1: 'correction' });
+  assert.throws(() => viewer.decide({ token: reopened.token, page: 1, decision: 'outside' }), /Open the original/);
+});
+
 test('manual transcription requires a verified identity, complete page decisions and an unchanged PDF', async t => {
   const { batch, store, pdf, imported } = fixture(t);
   let title;

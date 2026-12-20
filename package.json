@@ -10,6 +10,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "local": "node scripts/start-local.js",
+    "desktop:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1 -Shortcut",
     "db:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-graph.ps1",
     "db:restore": "node scripts/restore-graph.js",
     "laws:contribution": "node scripts/import-law-contribution.js",

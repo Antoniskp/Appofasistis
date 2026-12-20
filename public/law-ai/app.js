@@ -240,14 +240,44 @@ function renderAutomation(automatic, previous) {
   if (selected && !years.includes(selected)) years.unshift(selected);
   year.innerHTML = '<option value="">All years</option>' + years.map(value => `<option>${html(value)}</option>`).join('');
   year.value = selected;
+  const scans = scanQueue();
+  $('#review-scans').hidden = !scans.length;
+  $('#review-scans').textContent = 'Review scans (' + number(scans.length) + ')';
   if (details.open) renderFlags();
+  if (location.hash === '#scans') {
+    history.replaceState(null, '', '#review');
+    if (scans.length) startQueue(scans);
+    else notice('No scans available for review right now.');
+  }
 }
 
+let filteredQueue = [];
+let queue = [];
+let queueIndex = 0;
+function reviewable(flag) {
+  const { current } = state.automation;
+  return state.canWrite && state.reviewEditor && !flag.reason.startsWith('The saved text has coverage limits') &&
+    !(flag.number === current?.number && flag.year === current?.year);
+}
+function scanQueue() {
+  return state.automation.flags.filter(flag => reviewable(flag) && /scan|OCR|Tesseract/i.test(flag.reason))
+    .sort((a, b) => Number(b.humanReview) - Number(a.humanReview) ||
+      Number(/^Page /.test(a.reason)) - Number(/^Page /.test(b.reason)));
+}
+function startQueue(flags, first = flags[0]) {
+  if (!first) return;
+  queue = flags;
+  queueIndex = flags.indexOf(first);
+  openComparison(first);
+}
+$('#review-scans').addEventListener('click', () => startQueue(scanQueue()));
+$('#review-matches').addEventListener('click', () => startQueue(filteredQueue));
 let flagLimit = 40;
 let retryIds = [];
 let matchingIds = [];
 const types = {
   all: ['All flags', 'Use Review to correct a draft or transcribe a missing article. Start with Compare pages for completed drafts.'],
+  marked: ['Flagged by reviewer', 'Revisit pages and paragraphs marked for correction or diagram review.'],
   saved: ['Saved reviews', 'Resume a local review to finish unchecked pages or revisit marked paragraphs and diagrams.'],
   pages: ['Compare pages', 'Review the original beside the draft. Edit any page, including pages with no AI findings.'],
   queued: ['Automatic recheck', 'The worker retries scans, annexes and article numbering automatically. The reasons below are from earlier checks.'],
@@ -268,7 +298,7 @@ function renderFlags() {
   const type = $('#flag-type').value || 'all';
   const year = $('#flag-year').value;
   const flags = year ? automatic.flags.filter(flag => flag.year === year) : automatic.flags;
-  const groups = { all: flags, saved: flags.filter(flag => flag.humanReview) };
+  const groups = { all: flags, saved: flags.filter(flag => flag.humanReview), marked: flags.filter(flag => flag.marked) };
   for (const flag of flags) (groups[flagType(flag)] ??= []).push(flag);
   $('#flag-type').innerHTML = Object.entries(types).map(([key, [title]]) =>
     `<option value="${key}">${title} (${number(groups[key]?.length || 0)})</option>`).join('');
@@ -276,6 +306,9 @@ function renderFlags() {
   $('#flag-help').textContent = types[type][1];
   const matches = (groups[type] || []).filter(flag => !query || (label(flag) + ' ' + flag.reason).toLowerCase().includes(query));
   if (type === 'pages') matches.sort((a, b) => (a.pageCount || Infinity) - (b.pageCount || Infinity));
+  filteredQueue = matches.filter(reviewable);
+  $('#review-matches').disabled = !filteredQueue.length;
+  $('#review-matches').textContent = 'Review in order (' + number(filteredQueue.length) + ')';
   const visible = matches.slice(0, flagLimit);
   matchingIds = matches.map(flag => `law:${flag.number}:${flag.year}`);
   retryIds = matchingIds.slice(0, flagLimit);
@@ -287,12 +320,12 @@ function renderFlags() {
   $('#automatic-flag-list').innerHTML = visible.map(flag => {
     const retrying = flag.number === automatic.current?.number && flag.year === automatic.current?.year;
     const id = html(`law:${flag.number}:${flag.year}`);
-    const compare = (state.reviewEditor || flagType(flag) === 'pages') && !retrying && !flag.reason.startsWith('The saved text has coverage limits');
+    const compare = reviewable(flag);
     const page = /^(?:Gazette page|Page) (\d+) /.exec(flag.reason)?.[1];
     return `<li><a href="?${html(new URLSearchParams({ batch: flag.batchKey }))}">Law ${html(label(flag))}</a> ·
       ${compare ? reviewButton(flag) + ' · ' : ''}
       ${pdfLink(flag, page, page ? 'Gazette page ' + page : 'Official PDF')} ·
-      ${flag.queued ? 'Automatic recheck · ' : ''}${html(retrying ? 'Checking again…' : flag.reason)}
+      ${flag.marked ? '<strong>Reviewer flagged · </strong>' : ''}${flag.queued ? 'Automatic recheck · ' : ''}${html(retrying ? 'Checking again…' : flag.reason)}
       <button type="button" class="link-button" data-retry-law="${id}" aria-label="Retry law ${html(label(flag))}">Retry</button></li>`;
   }).join('') || '<li>No matching flags.</li>';
   updateActions();
@@ -418,7 +451,7 @@ $('#automatic-flag-list').addEventListener('click', event => {
   const compare = event.target.closest('[data-compare]');
   if (compare) {
     const flag = state.automation.flags.find(item => `law:${item.number}:${item.year}` === compare.dataset.compare);
-    if (flag) openComparison(flag);
+    if (flag) startQueue(filteredQueue, flag);
     return;
   }
   const button = event.target.closest('[data-retry-law]');
@@ -429,7 +462,7 @@ $('#queue-rows').addEventListener('click', event => {
   const button = event.target.closest('[data-compare]');
   if (!button) return;
   const law = state.batch.laws.find(item => `law:${item.number}:${item.year}` === button.dataset.compare);
-  if (law) openComparison({ ...law, batchKey: state.batch.key, reason: law.automationFlag || law.preparationError });
+  if (law) startQueue([{ ...law, batchKey: state.batch.key, reason: law.automationFlag || law.preparationError }]);
 });
 
 const comparison = $('#compare-dialog');
@@ -475,8 +508,11 @@ function showDecision() {
   const match = $('[data-choice="matches"]');
   const flagged = checksFor(currentPage).includes('correction');
   match.disabled = $('#edit-page').disabled || flagged;
-  match.textContent = diagram(currentPage) ? 'Confirm diagram page' : review.manual && !review.changes[currentPage] ? 'No provisions on this page' :
-    review.changes?.[currentPage] ? 'Confirm corrected page' : 'Page matches';
+  const empty = review.manual && !review.changes[currentPage] && !diagram(currentPage);
+  match.textContent = diagram(currentPage) ? 'Confirm diagram page' : empty ? 'No provisions on this page' :
+    review.changes?.[currentPage] ? 'Approve corrected page' : 'Approve page';
+  match.classList.toggle('primary', !empty);
+  $('#edit-page').classList.toggle('primary', Boolean(empty));
   $('[data-choice="diagram"]').hidden = !review.paragraphs || diagram(currentPage);
   $('#compare-saved').textContent = flagged ? 'Resolve the marked paragraphs before confirming this page.' :
     { matches: 'Saved as matching', outside: 'Saved as outside the law', correction: 'Saved for correction',
@@ -499,6 +535,7 @@ function setEditing(value) {
   $('#toggle-paragraphs').hidden = value || !review.paragraphs?.[currentPage - 1]?.length;
   $('#paragraph-review').hidden = true;
   $('#compare-decisions').inert = $('#compare-finish').inert = value;
+  $('#use-reference').hidden = value || !review.manual || Boolean(savedParts().length) || !referenceText;
   $('#compare-content > .review-actions').inert = value;
   $('#reset-edits').hidden = !value || !review.changes?.[currentPage];
   $('#review-pane').scrollTop = 0;
@@ -591,6 +628,7 @@ function appendPart(part) {
 }
 
 function editPage(parts) {
+  $('#page-reference').open = false;
   setEditing(true);
   $('#draft-label').textContent = 'Edit transcription';
   $('#edit-parts').replaceChildren();
@@ -628,19 +666,32 @@ $('#compare-export').addEventListener('click', () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
-$('#page-reference').addEventListener('toggle', async event => {
+let referenceText = '';
+$('#use-reference').addEventListener('click', () => {
+  if (!referenceText || editing() || savedParts().length || $('#edit-page').disabled) return;
+  $('#page-reference').open = false;
+  editPage([]);
+  const field = appendPart({ number: '', label: '', title: '', text: referenceText, join: '\n\n' });
+  field.elements.number.focus();
+});
+$('#page-reference').addEventListener('toggle', loadReference);
+async function loadReference() {
   const target = $('#page-reference pre');
-  if (!event.target.open || target.textContent) return;
+  if (!$('#page-reference').open || target.textContent) return;
   const page = currentPage;
   const { token } = review;
   target.textContent = 'Reading the page…';
   try {
     const result = await request('api/review/reference', { token, page });
-    if (review.token === token && currentPage === page) target.textContent = result.text || 'No readable text layer. Use the image.';
+    if (review.token === token && currentPage === page) {
+      referenceText = result.text?.trim() || '';
+      target.textContent = referenceText || 'No readable text layer. Use the image.';
+      $('#use-reference').hidden = editing() || !review.manual || Boolean(savedParts().length) || !referenceText;
+    }
   } catch (issue) {
     if (review.token === token && currentPage === page) target.textContent = issue.message;
   }
-});
+}
 $('#save-edits').addEventListener('click', async () => {
   const parts = Array.from(document.querySelectorAll('#edit-parts fieldset'), field => {
     const { number, label, title, text } = field.elements;
@@ -666,12 +717,13 @@ $('#save-edits').addEventListener('click', async () => {
   finally { $('#compare-content').inert = false; }
 });
 function guardClose(event) {
-  if (editing() && !confirm('Discard unsaved edits on this page?')) event.preventDefault();
+  if ($('#compare-content').inert) return event.preventDefault();
+  if (!$('#compare-content').hidden && editing() && !confirm('Discard unsaved edits on this page?')) event.preventDefault();
 }
 comparison.addEventListener('cancel', guardClose);
 comparison.querySelector('form').addEventListener('submit', guardClose);
 window.addEventListener('beforeunload', event => {
-  if (comparison.open && editing()) event.preventDefault();
+  if (comparison.open && !$('#compare-content').hidden && editing()) event.preventDefault();
 });
 
 function showPage(page, byParagraph = paragraphView || !confirmed(page) && checksFor(page).length > 0) {
@@ -686,8 +738,11 @@ function showPage(page, byParagraph = paragraphView || !confirmed(page) && check
     review.manual ? `<li>${html(review.reason || 'No verified draft available.')} Use the original as the source for every edit.</li>` :
       '<li>No unresolved automatic finding on this page.</li>';
   $('#compare-findings').scrollTop = 0;
-  $('#page-reference').open = false;
+  referenceText = '';
+  $('#use-reference').disabled = true;
+  $('#page-reference').open = review.manual && !review.changes[page];
   $('#page-reference pre').textContent = '';
+  loadReference();
   $('#edit-page').disabled = true;
   showDraft();
   if (byParagraph && !$('#paragraph-review').hidden) {
@@ -701,7 +756,7 @@ function showPage(page, byParagraph = paragraphView || !confirmed(page) && check
   image.alt = `Loading Gazette page ${page}…`;
   image.onload = () => {
     if (image.isConnected) {
-      $('#edit-page').disabled = $('#paragraph-review').inert = false;
+      $('#use-reference').disabled = $('#edit-page').disabled = $('#paragraph-review').inert = false;
       $('[data-choice="matches"]').disabled = checksFor(page).includes('correction');
     }
     image.alt = `Gazette page ${page}`;
@@ -717,11 +772,14 @@ function showPage(page, byParagraph = paragraphView || !confirmed(page) && check
 
 async function openComparison(flag) {
   const version = ++opening;
-  $('#compare-title').textContent = `Law ${label(flag)}`;
+  $('#next-law').hidden = !queue[queueIndex + 1];
+  $('#next-law').disabled = true;
+  comparison.scrollTop = 0;
+  $('#compare-title').textContent = `Law ${label(flag)}` + (queue.length > 1 ? ` · ${queueIndex + 1} of ${queue.length}` : '');
   $('#compare-status').textContent = 'Downloading the official Gazette and checking the saved draft against it…';
   $('#compare-content').hidden = true;
   $('#compare-error').textContent = '';
-  comparison.showModal();
+  if (!comparison.open) comparison.showModal();
   try {
     const data = await request('api/review/open', { key: flag.batchKey, number: flag.number });
     if (opening !== version || !comparison.open) return;
@@ -729,13 +787,44 @@ async function openComparison(flag) {
     $('#compare-content').hidden = false;
     paragraphView = false;
     const pending = pendingPages();
-    showPage(pending.find(page => checksFor(page).length) || pending.find(page => !marked(page)) || pending[0] || 1);
+    const reported = Number(/^(?:Gazette page|Page) (\d+) /.exec(flag.reason)?.[1]);
+    const priority = [reported, ...review.issues.map(issue => issue.page)];
+    showPage(($('#flag-type').value === 'marked' && pending.find(marked)) ||
+      priority.find(page => pending.includes(page) && !marked(page)) ||
+      pending.find(page => checksFor(page).length && !marked(page)) || pending.find(page => !marked(page)) || pending[0] || 1);
   } catch (issue) {
     if (opening !== version) return;
     $('#compare-status').textContent = 'This law is still flagged.';
     $('#compare-error').textContent = issue.message;
+  } finally {
+    if (opening === version) $('#next-law').disabled = false;
   }
 }
+
+$('#next-law').addEventListener('click', () => {
+  if ($('#compare-content').inert || (!$('#compare-content').hidden && editing() && !confirm('Discard unsaved edits on this page?'))) return;
+  openComparison(queue[++queueIndex]);
+});
+comparison.addEventListener('close', () => {
+  opening++;
+  refresh();
+});
+document.addEventListener('keydown', event => {
+  if (!comparison.open || event.repeat || event.altKey || $('#compare-content').hidden || $('#compare-content').inert) return;
+  const key = event.code.startsWith('Key') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
+  if (event.ctrlKey || event.metaKey) {
+    if (key === 's' && editing()) {
+      event.preventDefault();
+      $('#save-edits').click();
+    }
+    return;
+  }
+  if (editing() || event.target.matches('input, textarea, select')) return;
+  const action = { e: '#edit-page', f: '[data-choice="correction"]', n: '#compare-pending', a: '[data-choice="matches"]' }[key];
+  if (!action || (key === 'a' && review.manual && !review.changes[currentPage] && !diagram(currentPage))) return;
+  event.preventDefault();
+  $(action).click();
+});
 
 $('#compare-zoom').addEventListener('click', event => event.currentTarget.classList.toggle('zoomed'));
 $('#compare-prev').addEventListener('click', () => showPage(currentPage - 1));
@@ -756,7 +845,10 @@ async function saveDecision(decision, paragraph) {
   const page = currentPage;
   if (!paragraph && decision === 'matches') {
     if (diagram(page)) decision = 'diagramChecked';
-    else if (review.manual && !review.changes[page]) decision = 'outside';
+    else if (review.manual && !review.changes[page]) {
+      if (!confirm('Exclude this page from the transcription? Only continue if the scan contains no provisions, tables or annexes for this law.')) return;
+      decision = 'outside';
+    }
   }
   $('#compare-error').textContent = '';
   $('#compare-content').inert = true;
@@ -765,7 +857,10 @@ async function saveDecision(decision, paragraph) {
     if (review.token !== token) return;
     review.decisions = result.decisions;
     review.checks = result.checks;
-    if (confirmed(page) && nextPending()) showPage(nextPending());
+    const next = nextPending();
+    if (confirmed(page) && next) showPage(next);
+    else if (!paragraph && decision === 'correction' && next && !marked(next)) showPage(next);
+    else if (!paragraph && decision === 'correction' && queue[queueIndex + 1]) await openComparison(queue[++queueIndex]);
     else {
       showDecision();
       if (!paragraph && !$('#paragraph-review').hidden) showParagraphs();
@@ -785,7 +880,10 @@ $('#compare-import').addEventListener('click', async () => {
   $('#compare-content').inert = true;
   try {
     await request('api/review/finish', { token, reviewed: $('#compare-confirm').checked });
-    if (review.token === token) comparison.close();
+    if (review.token === token && comparison.open) {
+      if (queue[queueIndex + 1]) await openComparison(queue[++queueIndex]);
+      else comparison.close();
+    }
     progressMessage(`Imported law ${number}/${year} and verified its source and graph links.`);
     await refresh();
   } catch (issue) { $('#compare-error').textContent = issue.message; }

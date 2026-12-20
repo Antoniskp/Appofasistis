@@ -410,6 +410,9 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
   return {
     get active() { return Boolean(task); },
     get current() { return state.current; },
+    summary() {
+      return { status: state.status, checked: state.build?.checked, pending: state.build?.queue.length };
+    },
     flagsFor(key) { return Object.values(state.flags).filter(flag => flag.batchKey === key); },
     clearFlags(ids) {
       if (!ids.some(id => state.flags[id])) return;

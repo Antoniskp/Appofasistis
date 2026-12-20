@@ -79,7 +79,7 @@ function createPageReview({ store, prepare = prepareGazette, render = renderPage
     active.decisions = decisions;
     active.checks = checks;
     active.changes = changes;
-    onSave?.(path.dirname(active.filename));
+    onSave?.(path.dirname(active.filename), { decisions, checks });
     return { decisions, checks };
   }
   function validatePage(review, page) {
@@ -153,10 +153,20 @@ function createPageReview({ store, prepare = prepareGazette, render = renderPage
       validatePage(current, page);
       const { batch, number, pdf } = current;
       const ocr = path.join(batch.directory, number, 'ocr.txt');
+      // Scans can have a partial text layer. Keep the saved OCR accessible
+      // even when that layer contains a long masthead or cannot be read.
+      async function ocrText() {
+        if (!fs.existsSync(ocr)) return '';
+        const draft = await files.readFile(ocr, 'utf8');
+        return draft.split(`--- PDF page ${page} ---`)[1]?.split('--- PDF page ')[0]?.trim();
+      }
+      if (current.transcription) {
+        const pageText = await ocrText();
+        if (pageText) return { text: pageText };
+      }
       const { text } = await reviewPageText(path.dirname(pdf), batch.year, number, page);
-      if (text.trim().length > 40 || !fs.existsSync(ocr)) return { text };
-      const draft = await files.readFile(ocr, 'utf8');
-      return { text: draft.split(`--- PDF page ${page} ---`)[1]?.split('--- PDF page ')[0]?.trim() || text };
+      if (current.transcription || text.trim().length > 40) return { text };
+      return { text: await ocrText() || text };
     },
     edit({ token, page, parts }) {
       if (busy) throw problem('Wait for the current review request.');

@@ -45,7 +45,7 @@ function readJsonBody(req) {
   });
 }
 
-function startInternalApiServer({ port, workerToken, logger, lawApp }) {
+function startInternalApiServer({ port, workerToken, logger, lawApp, desktop }) {
   const server = http.createServer(async (req, res) => {
     if (lawApp && await lawApp.handle(req, res)) return;
     if (req.method === 'GET' && req.url === '/health') {
@@ -53,6 +53,7 @@ function startInternalApiServer({ port, workerToken, logger, lawApp }) {
         ok: true,
         service: 'appofasistis',
         time: new Date().toISOString(),
+        desktop: desktop?.status(),
       });
       return;
     }

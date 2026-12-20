@@ -1,0 +1,129 @@
+<Window xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  Title="Appofasistis" Width="790" Height="710" MinWidth="690" MinHeight="460"
+  WindowStartupLocation="CenterScreen" Background="#F5F6F2" Foreground="#193E35"
+  FontFamily="Segoe UI" FontSize="14" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="#214F40"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="BorderBrush" Value="#CDDAD2"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="16,9"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Name="Box" CornerRadius="6" Background="{TemplateBinding Background}"
+                BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#65A48A"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".75"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".42"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TextBlock" x:Key="Hint">
+      <Setter Property="Foreground" Value="#60736B"/><Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style TargetType="TextBlock" x:Key="Metric">
+      <Setter Property="FontSize" Value="27"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="0,3,0,0"/><Setter Property="Text" Value="—"/>
+    </Style>
+    <Style TargetType="TextBlock" x:Key="Value">
+      <Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Text" Value="—"/>
+    </Style>
+    <Style TargetType="Border" x:Key="Card">
+      <Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="20,17"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="#DFE5DF"/>
+    </Style>
+  </Window.Resources>
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="#153E34" Padding="26,20">
+      <DockPanel>
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+          <Button Name="Laws" Content="Greek laws  ↗" IsEnabled="False"/>
+          <Button Name="AI" Content="Local AI  ↗" Background="#26584B" BorderBrush="#5E8278" Foreground="White" Margin="9,0,0,0" IsEnabled="False"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <Border Width="46" Height="46" CornerRadius="7" Background="#F2F4EC">
+            <TextBlock Text="A." FontFamily="Georgia" Foreground="#214F40" FontSize="31" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <StackPanel Margin="14,0,0,0"><TextBlock Text="Appofasistis" FontSize="21" FontWeight="SemiBold" Foreground="White"/>
+            <TextBlock Text="Local control panel" FontSize="13" Foreground="#BDDACD"/></StackPanel>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Border DockPanel.Dock="Bottom" Background="#EBEFEA" Padding="26,10">
+      <DockPanel>
+        <Button Name="Tray" Content="Hide to tray" DockPanel.Dock="Right" Padding="12,5" FontSize="13"/>
+        <TextBlock Name="Updated" VerticalAlignment="Center" Style="{StaticResource Hint}" Text="Checking local services…"/>
+      </DockPanel>
+    </Border>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="26,21,26,18">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Name="Start" Content="▶   Start" Background="#214F40" Foreground="White" BorderBrush="#214F40" MinWidth="100" IsEnabled="False"/>
+            <Button Name="Stop" Content="■   Stop" Foreground="#9C4035" BorderBrush="#E0C8C0" Margin="9,0,0,0" MinWidth="100" IsEnabled="False"/>
+          </StackPanel>
+          <StackPanel>
+            <StackPanel Orientation="Horizontal"><Ellipse Name="Dot" Fill="#92A39C" Width="11" Height="11" Margin="0,4,10,0"/>
+              <TextBlock Name="State" Text="Checking server…" FontSize="23" FontWeight="SemiBold"/></StackPanel>
+            <TextBlock Name="Address" Margin="21,3,0,0" Style="{StaticResource Hint}"/>
+          </StackPanel>
+        </DockPanel>
+        <TextBlock Name="Notice" TextWrapping="Wrap" Foreground="#92462F" Margin="0,10,0,0" Visibility="Collapsed"/>
+        <Border Style="{StaticResource Card}" Margin="0,20,0,0">
+          <UniformGrid Columns="3">
+            <StackPanel><TextBlock Text="Server uptime" Style="{StaticResource Hint}"/><TextBlock Name="Uptime" Style="{StaticResource Metric}"/></StackPanel>
+            <StackPanel><TextBlock Text="Server memory" Style="{StaticResource Hint}"/><TextBlock Name="Memory" Style="{StaticResource Metric}"/></StackPanel>
+            <StackPanel><TextBlock Text="Active worker tasks" Style="{StaticResource Hint}"/><TextBlock Name="Tasks" Style="{StaticResource Metric}"/></StackPanel>
+          </UniformGrid>
+        </Border>
+        <Grid Margin="0,14,0,14">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Text="Services" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10"/>
+              <UniformGrid Rows="4" Columns="2" Height="124">
+                <TextBlock Text="Neo4j database"/><TextBlock Name="Graph" Style="{StaticResource Value}"/>
+                <TextBlock Text="Appofa worker"/><TextBlock Name="Worker" Style="{StaticResource Value}"/>
+                <TextBlock Text="Qwen 3.5 4B"/><TextBlock Name="Model" Style="{StaticResource Value}"/>
+                <TextBlock Text="Law review"/><TextBlock Name="Review" Style="{StaticResource Value}"/>
+              </UniformGrid>
+              <TextBlock Name="Queue" Style="{StaticResource Hint}" Text="No review data"/>
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="2" Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Text="Law library" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10"/>
+              <UniformGrid Rows="4" Columns="2" Height="124">
+                <TextBlock Text="Laws"/><TextBlock Name="LawCount" Style="{StaticResource Value}"/>
+                <TextBlock Text="Articles"/><TextBlock Name="Articles" Style="{StaticResource Value}"/>
+                <TextBlock Text="Paragraphs"/><TextBlock Name="Paragraphs" Style="{StaticResource Value}"/>
+                <TextBlock Text="References"/><TextBlock Name="References" Style="{StaticResource Value}"/>
+              </UniformGrid>
+              <TextBlock Name="CountTime" Style="{StaticResource Hint}" Text="Waiting for database"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+        <Border Style="{StaticResource Card}" Padding="20,13">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <Button Name="Folder" Content="Data folder" Padding="12,6" FontSize="13"/>
+              <Button Name="Logs" Content="Server log" Padding="12,6" Margin="8,0,0,0" FontSize="13"/>
+            </StackPanel>
+            <StackPanel><TextBlock Name="ProcessId" FontWeight="SemiBold" Text="Process details"/>
+              <TextBlock Name="Started" Style="{StaticResource Hint}" Margin="0,3,0,0"/></StackPanel>
+          </DockPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

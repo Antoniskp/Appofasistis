@@ -43,6 +43,31 @@ def remove_printer_footer(text,raw,entry):
  # The vertical crop can retain only the first line of the verified footer.
  return text.replace(PRINTER_FOOTER_HEADING,'',1) if text.count(PRINTER_FOOTER_HEADING)==1 else text
 
+def native_body_ceiling(page):
+ """Older A4 Gazette layout has body baselines just above 760, and an exact
+ running masthead at 792. Preserve the body only when all margin evidence
+ agrees; never accept an unfamiliar header as legal text."""
+ try:
+  if (page.rotation or tuple(map(float,page.mediabox))!=(0,0,595,842) or
+      tuple(map(float,page.cropbox))!=(0,0,595,842)):
+   return 760
+ except (AttributeError,TypeError,ValueError):
+  return 760
+ header=[]; has_body=False; ambiguous=False
+ def inspect(text,cm,tm,font,size):
+  nonlocal has_body,ambiguous
+  if not text.strip() or tm[5]<760:return
+  if tuple(cm)!=(1,0,0,1,0,0) or tm[1]!=0 or tm[2]!=0:
+   ambiguous=True;return
+  if 760<=tm[5]<765:has_body=True
+  elif 790<=tm[5]<795:header.append(text)
+  else:ambiguous=True
+ page.extract_text(visitor_text=inspect)
+ masthead='ΕΦΗΜΕΡΙΣ ΤΗΣ ΚΥΒΕΡΝΗΣΕΩΣ (ΤΕΥΧΟΣ ΠΡΩΤΟ)'
+ top=' '.join(''.join(header).split())
+ pattern=r'(?:ΦΕΚ [1-9]\d* )?(?:[1-9]\d{0,5} '+re.escape(masthead)+'|'+re.escape(masthead)+r' [1-9]\d{0,5})'
+ return 780 if has_body and not ambiguous and re.fullmatch(pattern,top) else 760
+
 def clean(text):
  text=text.replace('\xa0',' ').replace('\r','').replace('µ','μ')
  text=re.sub(r'(?<=['+GREEK+r'])[-\u00ad]\s*\n\s*(?=[α-ωάέήίόύώϊϋΐΰ])','',text)
@@ -301,13 +326,14 @@ def extract(directory,entry,output=None,*,reader=None,verified_title=None):
    pages.append('')
    continue
   regions=repair.get('excluded_regions',[]) if repair else [];excluded_parts=[[] for _ in regions]
+  ceiling=native_body_ceiling(page) if entry.get('native_body_crop') and not (repair or layout or ordinal or font_mappings) else 760
   def visit(t,cm,tm,font,size):
    nonlocal last_mapped
    font_name=str(font.get('/BaseFont')) if font else ''
-   if 55<=tm[5]<760 and regions:
+   if 55<=tm[5]<ceiling and regions:
     region=reviewed_region_index(tm[4],tm[5],regions)
     if region is not None:excluded_parts[region].append(t);return
-   if 55<=tm[5]<760 and font_name in font_mappings:
+   if 55<=tm[5]<ceiling and font_name in font_mappings:
     if page_number not in mapped_pages:raise ValueError('Mapped font on an unreviewed page')
     t=decode_mapped_font_text(t,font_mappings[font_name]['glyphs'])
     for index,correction in enumerate(visible_corrections):
@@ -322,7 +348,7 @@ def extract(directory,entry,output=None,*,reader=None,verified_title=None):
       elif abs(tm[5]-previous_y)>1:parts.append('\n')
      last_mapped=(tm[4],tm[5])
    elif t.strip():last_mapped=None
-   if 55<=tm[5]<760 and (not repair or font and str(font.get('/BaseFont')) in repair['native_fonts']):
+   if 55<=tm[5]<ceiling and (not repair or font and str(font.get('/BaseFont')) in repair['native_fonts']):
     if repair and t.strip() and parts and not parts[-1].endswith(('\n',' ')) and t.startswith(('Άρθρο ','ΚΕΦΑΛΑΙΟ ')):parts.append('\n')
     parts.append(t)
     if font and re.search('bold',str(font.get('/BaseFont','')),re.I):bold_parts.append(t)

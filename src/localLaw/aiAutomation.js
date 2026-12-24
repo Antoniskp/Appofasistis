@@ -13,7 +13,7 @@ const { discoverBuildLaw } = require('./aiCoverage');
 const reviewedScans = require('../../config/law-ai-reviewed-scans.json');
 
 // Retry failures affected by each extractor upgrade once.
-const reviewVersion = 4;
+const reviewVersion = 5;
 const extractionFailure = /^(?:The Gazette is a scan|OCR |No complete articles passed|The printed article sequence|The primary ratification|The (?:sole article|ratified text|full law text)|An article crosses a PDF-only page|Gazette page \d+ has no verified law text)/;
 const scans = new Set(reviewedScans.map(scan => lawId(scan.number, scan.year)));
 const idOf = law => lawId(law.number, law.year);
@@ -40,6 +40,8 @@ function nextWork(build, flags) {
 
 function needsRecheck(id, flag) {
   if (flag.reviewVersion >= reviewVersion) return false;
+  // Version 5 only changes native page extraction and the article sequence it produces.
+  if (flag.reviewVersion >= 4) return /^The printed article sequence\b/.test(flag.reason);
   if (scans.has(id) || extractionFailure.test(flag.reason)) return true;
   if ((flag.reviewVersion ?? 0) < 3 && /^Page \d+ (?:has findings|needs source review)/.test(flag.reason)) return true;
   if (flag.reviewVersion >= 1) return false;
@@ -245,7 +247,9 @@ function createAutomation({ output, getBatch, nextBatch, openBatch, process, bat
       if (!unique.has(id) || law.checkpoint) unique.set(id, law);
     }
     if (state.build.found) unique.delete(idOf(state.build.found));
-    const turn = upgrading && pending.length && flags[idOf(pending[0])] ? turns.indexOf('retry') : state.build.turn;
+    // The selective v5 migration must not reset a paused pass's existing rotation.
+    const turn = upgrading && state.build.reviewVersion !== 4 && pending.length && flags[idOf(pending[0])]
+      ? turns.indexOf('retry') : state.build.turn;
     save({ flags, build: { ...state.build, turn, reviewVersion, queue: [...unique.values()] },
       retries: state.retries?.filter(id => flags[id]) });
     while (!signal.aborted) {

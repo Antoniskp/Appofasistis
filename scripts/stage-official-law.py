@@ -98,12 +98,13 @@ def decode_legacy_fonts(page):
         font[NameObject('/ToUnicode')] = cmap
 
 
-def native_page(page, entry=None):
+def native_page(page, entry=None, widen=False):
     decode_legacy_fonts(page)
     parts = []
+    ceiling = recent.native_body_ceiling(page) if widen else 760
 
     def visit(text, _, matrix, _font, _size):
-        if 55 <= matrix[5] < 760:
+        if 55 <= matrix[5] < ceiling:
             parts.append(text)
 
     raw = page.extract_text(visitor_text=visit)
@@ -613,12 +614,12 @@ def review_text(text):
     return ' '.join(text.split())
 
 
-def ordered_columns(chunks, width):
+def ordered_columns(chunks, width, ceiling=760):
     right = False
     last_y = None
     last_x = None
     for _, _, x, y, horizontal in chunks:
-        if not horizontal or not 0 <= x <= width or not 55 <= y < 760:
+        if not horizontal or not 0 <= x <= width or not 55 <= y < ceiling:
             return False
         is_right = x >= width * 0.47
         if right and not is_right:
@@ -652,6 +653,7 @@ def native_text_page(page, expected, first_heading, last, entry, joined_word=Fal
     if page.rotation or any(op in (b'Do', b'sh') or op == b'Tr' and args[0] for args, op in operations):
         return False
     decode_legacy_fonts(page)
+    ceiling = recent.native_body_ceiling(page)
     chunks = []
     fragments = []
     length = 0
@@ -691,7 +693,7 @@ def native_text_page(page, expected, first_heading, last, entry, joined_word=Fal
     # the publication order. Only discard a standalone number in the margin.
     folio = re.search(r'\n[ \t]*[0-9]{1,6}\s*$', raw[:stop])
     if folio and folio.start() > start and all(
-            not raw[max(begin, folio.start()):min(end, stop)].strip() or y >= 760 or y < 55
+            not raw[max(begin, folio.start()):min(end, stop)].strip() or y >= ceiling or y < 55
             for begin, end, _, y, _ in chunks if end > folio.start() and begin < stop):
         stop = folio.start()
     if first_heading and not last:
@@ -710,7 +712,7 @@ def native_text_page(page, expected, first_heading, last, entry, joined_word=Fal
     if not actual or '\ufffd' in actual or actual != review_text(expected):
         return False
     body = [chunk for chunk in chunks if any(raw[max(begin, chunk[0]):min(end, chunk[1])].strip() for begin, end in ranges)]
-    return ordered_columns(body, float(page.mediabox.width)) and outside_body_graphics(operations, body)
+    return ordered_columns(body, float(page.mediabox.width), ceiling) and outside_body_graphics(operations, body)
 
 
 def verify_native_text(directory, year, number):
@@ -990,7 +992,7 @@ def prepare(directory, year, number, output=None, cache=None, limit=None, progre
     if len(reader.pages) > 1 and printer_notice(native_page(reader.pages[-1])):
         publisher_pages.append(len(reader.pages))
         pdf_only.update(publisher_pages)
-    pages = ['' if i in pdf_only else recent.reviewed_page_order(native_page(page, entry), page_order.get(str(i)))
+    pages = ['' if i in pdf_only else recent.reviewed_page_order(native_page(page, entry, widen=not profile), page_order.get(str(i)))
              for i, page in enumerate(reader.pages, 1)]
     if 'ratification' in profile or (cache and not profile):
         pages[0] = recent.without_masthead(pages[0], entry['fek_number'])
@@ -1029,7 +1031,7 @@ def prepare(directory, year, number, output=None, cache=None, limit=None, progre
             recent.extract(directory, {**entry, **extraction_options, 'article_count': len(labels),
                                         'reviewed_nested_headings': list(nested.values()), 'reviewed_page_order': page_order,
                                         'reviewed_pdf_only_pages': sorted(pdf_only),
-                                        'native_gazette_layout': True}, output, reader=reader,
+                                        'native_gazette_layout': True, 'native_body_crop': not profile}, output, reader=reader,
                            verified_title=law_title)
         elif ordinals and recent.heading_number(ordinals[0][1], True) == '1':
             drafted = ratification(entry, law_title, pages, ordinals)

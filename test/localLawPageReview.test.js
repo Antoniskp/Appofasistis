@@ -397,7 +397,8 @@ test('large scans yield to the library queue and resume without double counting'
   const old = { number: '1', year: batch.year, batchKey: batch.key, reason: 'The Gazette is a scan without a readable law text layer.', reviewVersion: 3 };
   for (const reason of [old.reason, 'The ratified text boundary needs manual source review.', 'The printed article sequence is ambiguous.']) {
     assert.ok(needsRecheck('law:1:2020', { ...old, reason }));
-    assert.equal(needsRecheck('law:1:2020', { ...old, reason, reviewVersion: 4 }), false);
+    assert.equal(needsRecheck('law:1:2020', { ...old, reason, reviewVersion: 4 }), /^The printed article sequence/.test(reason));
+    assert.equal(needsRecheck('law:1:2020', { ...old, reason, reviewVersion: 5 }), false);
   }
   fs.writeFileSync(path.join(root, 'law-ai', 'automation.json'), JSON.stringify({ status: 'running', added: 0,
     flags: { 'law:1:2020': old }, remaining: [], build: { queue: [{ year: batch.year, number: '2' }], checked: 5, oldest: old, gaps: [] } }));
@@ -414,4 +415,51 @@ test('large scans yield to the library queue and resume without double counting'
   assert.deepEqual(calls, ['1', '2', '1']);
   assert.equal(auto.snapshot().added, 2);
   assert.match(auto.snapshot().message, /7 checked/);
+});
+
+test('native page extraction upgrade retries version 4 sequence failures once, not unrelated flags', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lawdb-native-page-upgrade-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const batch = batchFromKey(root, '2020-1-5');
+  fs.mkdirSync(batch.directory, { recursive: true });
+  const sequence = 'The printed article sequence is ambiguous and needs manual source review.';
+  const flag = (number, reason) => ({ number, year: batch.year, batchKey: batch.key, reason, reviewVersion: 4 });
+  const checkpoint = 'OCR checkpoint saved. Continue from PDF page 7.';
+  const flags = {
+    'law:1:2020': flag('1', sequence),
+    'law:2:2020': flag('2', 'The Gazette is a scan without a readable law text layer.'),
+    'law:3:2020': flag('3', 'Page 1 needs source review.'),
+    'law:4:2020': flag('4', 'The ratified text boundary needs manual source review.'),
+    'law:5:2020': flag('5', 'The Gazette is a scan.'),
+  };
+  const work = number => ({ year: batch.year, number, key: batch.key });
+  const filename = path.join(root, 'law-ai', 'automation.json');
+  fs.writeFileSync(filename, JSON.stringify({ status: 'stopped', added: 0, flags, remaining: [],
+    retries: ['law:1:2020', 'law:2:2020'],
+    build: { queue: [work('2'), { ...work('5'), checkpoint }], checked: 5,
+      oldest: work('1'), gaps: [], reviewVersion: 4 } }));
+  const calls = [];
+  const options = { output: root, batchForLaw: () => batch, openBatch() {},
+    async process({ number, pageBudget }) {
+      assert.equal(pageBudget, 6);
+      calls.push(number);
+      if (number === '1') throw new Error(sequence);
+      return true;
+    } };
+  const auto = createAutomation(options);
+  assert.ok(auto.resume());
+  for (let i = 0; i < 50 && auto.active; i++) await new Promise(setImmediate);
+  assert.equal(auto.active, false);
+  assert.deepEqual(calls, ['1', '5']);
+  const saved = JSON.parse(fs.readFileSync(filename, 'utf8'));
+  assert.equal(saved.flags['law:1:2020'].reviewVersion, 5);
+  assert.equal(needsRecheck('law:1:2020', saved.flags['law:1:2020']), false);
+  for (const n of ['2', '3', '4']) {
+    assert.deepEqual(saved.flags['law:' + n + ':2020'], flags['law:' + n + ':2020']);
+    assert.equal(needsRecheck('law:' + n + ':2020', saved.flags['law:' + n + ':2020']), false);
+  }
+  assert.equal(saved.flags['law:5:2020'], undefined);
+  assert.deepEqual(saved.retries, ['law:2:2020']);
+  assert.equal(saved.added, 1);
+  assert.match(saved.message, /7 checked/);
 });

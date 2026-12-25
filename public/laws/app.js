@@ -83,7 +83,8 @@ function renderEditorPicks(category = '') {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch('/api/laws/' + path, { ...options, headers: { 'content-type': 'application/json', 'x-local-request': '1', ...options.headers } });
+  const signal = options.signal || (!options.method || options.method === 'GET' ? AbortSignal.timeout(30000) : undefined);
+  const response = await fetch('/api/laws/' + path, { ...options, signal, headers: { 'content-type': 'application/json', 'x-local-request': '1', ...options.headers } });
   const body = await response.json();
   if (!response.ok) throw Object.assign(new Error(body.error || body.message || 'Δεν ήταν δυνατή η ολοκλήρωση.'), { status: response.status });
   return body;
@@ -135,7 +136,7 @@ async function refreshStatus() {
     notice('Για την αναβαθμισμένη αναζήτηση και τις επισημάνσεις, επανεκκίνησε την εφαρμογή αφού ολοκληρωθούν οι εργασίες εισαγωγής.');
   }
   const gazetteSignature = JSON.stringify([result.stats.lastUpdated, result.stats.downloadedPdfs, result.stats.documents]);
-  if ((!$('#sources-view').hidden || !$('#gazettes-view').hidden) && state.gazetteSignature !== gazetteSignature) {
+  if ((!$('#sources-view').hidden || !$('#gazettes-view').hidden) && (state.gazetteSignature !== gazetteSignature || Date.now() - (state.gazetteLoadedAt || 0) > 60000)) {
     void loadGazettes().catch(() => { state.gazetteSignature = null; });
     state.gazetteSignature = gazetteSignature;
   }
@@ -247,19 +248,21 @@ const gazetteIssueCount = value => number(value) + (value === 1 ? ' φύλλο' 
 const missingGazetteCount = value => value === 1 ? 'Απομένει 1 φύλλο' : gazetteIssueCount(value) + ' απομένουν';
 
 function loadGazettes() {
-  state.gazetteRequest ||= api('gazettes').then(renderGazetteIndex).finally(() => { state.gazetteRequest = null; });
+  state.gazetteRequest ||= api('gazettes').then(result => { renderGazetteIndex(result); state.gazetteLoadedAt = Date.now(); }).finally(() => { state.gazetteRequest = null; });
   return state.gazetteRequest;
 }
 
 function renderGazetteReview(review) {
   $('#gazette-ai-review').hidden = !review;
   if (!review) return;
-  const { year, number: law, checked, total, downloadPercent } = review;
-  const percent = total ? Math.min(checked / total * 100, 100) : downloadPercent;
+  const { year, number: law, checked, total, downloadPercent, readingScan, scanPage, scanPages } = review;
+  const scanning = readingScan && Number.isInteger(scanPage) && Number.isInteger(scanPages) && scanPages > 0 && scanPage > 0 && scanPage <= scanPages;
+  const percent = total > 0 ? Math.min(checked / total * 100, 100) : scanning ? (scanPage - 1) / scanPages * 100 : downloadPercent;
   const label = percent === undefined ? '' : ' · ' + percent.toLocaleString('el-GR', { maximumFractionDigits: 1 }) + '%';
-  const message = law ? 'Ν. ' + law + '/' + year + ' · ' + (total
+  const message = law ? 'Ν. ' + law + '/' + year + ' · ' + (total > 0
     ? number(checked) + ' από ' + number(total) + ' σελίδες ελέγχθηκαν'
-    : downloadPercent === undefined ? 'Προετοιμασία του ΦΕΚ…' : 'Λήψη του επίσημου ΦΕΚ') + label : 'Προετοιμασία ελέγχου…';
+    : scanning ? 'OCR: ανάγνωση σελίδας ' + number(scanPage) + ' από ' + number(scanPages)
+      : readingScan ? 'Αναγνώριση σαρωμένου ΦΕΚ…' : downloadPercent === undefined ? 'Προετοιμασία του ΦΕΚ…' : 'Λήψη του επίσημου ΦΕΚ') + label : 'Προετοιμασία ελέγχου…';
   const status = $('#gazette-ai-review-status');
   if (status.textContent !== message) status.textContent = message;
   const bar = $('#gazette-ai-review-bar');
@@ -269,12 +272,12 @@ function renderGazetteReview(review) {
 
 async function readGazetteReview() {
   if (!state.gazetteReviewLegacy) {
-    const response = await fetch('/laws/ai/api/progress');
+    const response = await fetch('/laws/ai/api/progress', { signal: AbortSignal.timeout(15000) });
     if (response.status !== 404) return response.ok ? (await response.json()).progress : null;
     state.gazetteReviewLegacy = true;
   }
   // The running app serves updated page assets before its API is restarted.
-  const response = await fetch('/laws/ai/api/state');
+  const response = await fetch('/laws/ai/api/state', { signal: AbortSignal.timeout(15000) });
   if (!response.ok) return null;
   const { automation, batch } = await response.json();
   const current = automation?.current;
@@ -284,7 +287,7 @@ async function readGazetteReview() {
   const law = batch.laws.find(item => item.number === (current?.number || batch.activeLaw));
   if (!law) return {};
   if (batch.activeLaw === law.number && !batch.preparing) return law;
-  return { year: law.year, number: law.number, downloadPercent: batch.activeLaw === law.number ? batch.downloadPercent : undefined };
+  return { year: law.year, number: law.number, ...(batch.activeLaw === law.number && { downloadPercent: batch.downloadPercent, readingScan: batch.readingScan, scanPage: batch.scanPage, scanPages: batch.scanPages }) };
 }
 
 function loadGazetteReview() {
@@ -308,17 +311,16 @@ function renderGazetteIndex(result) {
   $('#gazette-category').value = result.categories.includes(category) ? category : '';
   renderGazetteSeries();
   const latestCheck = result.years.map(group => group.verifiedAt).filter(Boolean).sort().at(-1);
-  $('#gazette-scope').textContent = 'Τα συνολικά στοιχεία αφορούν τα έτη και τα τεύχη του ευρετηρίου.' +
+  $('#gazette-scope').textContent = 'Οι καταχωρίσεις και τα κείμενα στη LawDB είναι ανεξάρτητα από τα τοπικά αντίγραφα PDF. Η απουσία τοπικού PDF δεν σημαίνει απώλεια καταχωρισμένου κειμένου. Τα σύνολα αφορούν τα έτη και τεύχη του ευρετηρίου.' +
     (latestCheck ? ' Πιο πρόσφατος έλεγχος καταλόγου στις ' + gazetteDate(latestCheck) + '.' : '');
-  $('#gazette-stats').innerHTML = [['saved', 'ΦΕΚ με τοπικό PDF'], ['catalogued', 'ΦΕΚ στους ελεγμένους καταλόγους'], ['withText', 'ΦΕΚ με κείμενο πράξεων'], ['complete', 'Πλήρη έτη / τεύχη PDF']].map(([key, label]) => '<div class="stat"><span class="stat-label">' + label + '</span><strong class="stat-value">' + number(result.summary[key]) + '</strong></div>').join('');
+  $('#gazette-stats').innerHTML = [['registered', 'ΦΕΚ καταχωρισμένα στη LawDB'], ['withText', 'ΦΕΚ με κείμενο πράξεων'], ['catalogued', 'ΦΕΚ στους ελεγμένους καταλόγους'], ['saved', 'ΦΕΚ με τοπικό αντίγραφο PDF'], ['complete', 'Πλήρη τοπικά αρχεία PDF ανά έτος / τεύχος']].map(([key, label]) => '<div class="stat"><span class="stat-label">' + label + '</span><strong class="stat-value">' + number(result.summary[key]) + '</strong></div>').join('');
   $('#gazette-years').innerHTML = result.years.map(group => {
     const saved = savedInCatalogue(group);
     const count = group.total === null ? number(saved) : number(saved) + ' από ' + number(group.total);
     const status = group.total === null ? 'Σύνολο προς επαλήθευση' : group.complete ? '✓ Πλήρες αρχείο PDF' : missingGazetteCount(group.missing.length);
-    return '<button type="button" class="gazette-year-card" data-gazette-year="' + group.year + '" data-gazette-series="' + esc(group.series) + '"><strong>' + group.year + ' <small>· Τεύχος ' + esc(gazetteSeriesLabel(group.series)) + '</small></strong><span>' + count + (saved === 1 ? ' PDF αποθηκευμένο' : ' PDF αποθηκευμένα') + '</span><small>' + status + '</small></button>';
+    return '<button type="button" class="gazette-year-card" data-gazette-year="' + group.year + '" data-gazette-series="' + esc(group.series) + '"><strong>' + group.year + ' <small>· Τεύχος ' + esc(gazetteSeriesLabel(group.series)) + '</small></strong><span>' + number(group.registered) + ' καταχωρισμένα στη LawDB · ' + number(group.withText) + ' με κείμενο</span><small>' + count + (saved === 1 ? ' τοπικό PDF' : ' τοπικά PDF') + ' · ' + status + '</small></button>';
   }).join('');
-  const first = result.years.find(group => group.total !== null && !group.complete) || result.years[0];
-  $('#gazette-home-progress').textContent = first ? first.year + ' · τεύχος ' + gazetteSeriesLabel(first.series) + ': ' + number(savedInCatalogue(first)) + ' / ' + (first.total === null ? 'άγνωστο σύνολο' : number(first.total)) + ' PDF' + (first.total === null ? '. Δες τις καταχωρίσεις ανά έτος.' : ' · ' + missingGazetteCount(first.missing.length) + '.') : 'Δεν υπάρχουν καταχωρισμένα ΦΕΚ ακόμη.';
+  $('#gazette-home-progress').textContent = number(result.summary.registered) + ' ΦΕΚ καταχωρισμένα στη LawDB · ' + number(result.summary.withText) + ' με κείμενο πράξεων · ' + number(result.summary.saved) + ' με τοπικό αντίγραφο PDF. Τα PDF και τα κείμενα μετρώνται χωριστά.';
   renderGazettes(false);
 }
 
@@ -345,7 +347,7 @@ function renderGazettes(resetPage = true) {
   const nextRow = data.issues.find(row => row.year === year && row.series === series && row.issue === next);
   const heading = '<h3>' + year + ' · Τεύχος ' + esc(gazetteSeriesLabel(series)) + ': ';
   const progress = group.total === null ? heading + number(group.saved) + ' αποθηκευμένα PDF</h3><p>Το συνολικό πλήθος φύλλων εκκρεμεί έως την επαλήθευση του επίσημου καταλόγου.</p>' : heading + number(savedInCatalogue(group)) + ' από ' + number(group.total) + ' PDF <span>' + percent + '</span></h3><progress max="100" value="' + group.percent + '" aria-label="Πρόοδος αποθήκευσης PDF για ' + year + ' ' + esc(series) + '"></progress><p>' + (group.complete ? '✓ Όλα τα φύλλα του καταλόγου έχουν αποθηκευτεί.' : missingGazetteCount(group.missing.length) + '.' + (nextRow ? ' Επόμενο: <strong>ΦΕΚ ' + esc(series) + ' ' + next + '/' + year + '</strong> · ' + sourceLink(nextRow.sourceUrl, 'Άνοιγμα επίσημου PDF ↗') : '')) + '</p>' + (group.missing.length ? '<details><summary>Ποια φύλλα λείπουν;</summary><p>' + group.missing.join(', ') + '</p></details>' : '') + '<p class="gazette-sources">' + sourceLink(group.sourceUrl, 'Επαληθευμένος κατάλογος Εθνικού Τυπογραφείου ↗') + (group.verifiedAt ? ' · Έλεγχος στις ' + gazetteDate(group.verifiedAt) : '') + '</p>';
-  $('#gazette-year-progress').innerHTML = progress + (group.openYear ? '<p><strong>Ο κατάλογος παραμένει ανοιχτός και μπορεί να προστεθούν νέα φύλλα.</strong></p>' : '') + (group.unexpected.length ? '<p>Αποθηκευμένα φύλλα εκτός του τελευταίου καταλόγου: ' + number(group.unexpected.length) + '.</p>' : '') + '<p class="gazette-scope">Πρόοδος για το επιλεγμένο έτος και τεύχος, ανεξάρτητα από τα φίλτρα.</p>';
+  $('#gazette-year-progress').innerHTML = '<p><strong>' + number(group.registered) + ' καταχωρισμένα στη LawDB · ' + number(group.withText) + ' με κείμενο πράξεων.</strong> Η παρακάτω μπάρα αφορά μόνο τα τοπικά PDF, όχι την πληρότητα των κειμένων.</p>' + progress + (group.openYear ? '<p><strong>Ο κατάλογος παραμένει ανοιχτός και μπορεί να προστεθούν νέα φύλλα.</strong></p>' : '') + (group.unexpected.length ? '<p>Αποθηκευμένα φύλλα εκτός του τελευταίου καταλόγου: ' + number(group.unexpected.length) + '.</p>' : '') + '<p class="gazette-scope">Πρόοδος για το επιλεγμένο έτος και τεύχος, ανεξάρτητα από τα φίλτρα.</p>';
   const rows = data.issues.filter(row => row.year === year && row.series === series && (!category || row.documents.some(doc => doc.category === category)) && (!status || (status === 'saved' ? row.saved : status === 'missing' ? !row.saved : row.documents.some(doc => doc.hasText))) && (!query || (/^\d+$/.test(query) ? row.issue === Number(query) : foldQuery(row.documents.map(doc => doc.title).join(' ')).includes(query))));
   $('#gazette-result-count').textContent = gazetteIssueCount(rows.length) + ' στην προβολή' + (category ? ' · Κατηγορία: ' + category + '. Τα φύλλα χωρίς καταχωρισμένες πράξεις δεν ταξινομούνται ακόμη.' : ' · Κάθε φύλλο μετρά μία φορά.');
   const pageSize = 24;

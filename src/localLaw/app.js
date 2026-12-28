@@ -100,7 +100,9 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
       }
       if (req.method === 'GET' && ['/', '/laws', '/laws/'].includes(pathname)) {
         sendFile(res, path.join(assets, 'index.html'), 'text/html; charset=utf-8', {
-          'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+          // Codex Annotate hides the native cursor and needs its overlay CSS to draw the replacement.
+          // Allow only the observed stylesheet. Refresh the hash if Codex changes that CSS.
+          'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; style-src-elem 'self' 'sha256-ZzewhgBFITQeUHvM5w6+OEK1cxiNvPd1ERZK8Kga1C8='; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
           'cache-control': 'no-cache',
         });
       } else if (req.method === 'GET' && pathname === '/laws/favicon.svg') {

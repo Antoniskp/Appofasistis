@@ -299,7 +299,14 @@ graphTest('local HTTP app uses Neo4j and rejects cross-origin writes', async () 
   const base = 'http://127.0.0.1:' + server.address().port;
   const headers = { 'content-type': 'application/json', 'x-local-request': '1' };
   try {
-    assert.equal((await fetch(base + '/')).status, 200);
+    for (const route of ['/', '/laws/']) {
+      const page = await fetch(base + route);
+      assert.equal(page.status, 200);
+      const policy = page.headers.get('content-security-policy');
+      assert.ok(policy.includes("style-src-elem 'self' 'sha256-ZzewhgBFITQeUHvM5w6+OEK1cxiNvPd1ERZK8Kga1C8=';"));
+      assert.ok(policy.includes("script-src 'self'; style-src 'self';"));
+      assert.ok(!policy.includes("'unsafe-inline'"));
+    }
     const readerScript = await fetch(base + '/laws/app.js');
     assert.equal(readerScript.headers.get('cache-control'), 'no-store');
     const readerSource = await readerScript.text();

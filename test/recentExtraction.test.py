@@ -337,6 +337,25 @@ class ScannedLawOcr(unittest.TestCase):
   self.assertIsNone(self.ocr.consensus([a,b,a]))
   self.assertIsNone(self.ocr.consensus([a,a[:1],a]))
 
+ def test_third_ocr_alone_can_veto_numeric_agreement(self):
+  a=self.reading(self.lines)[0]
+  c=self.reading([line.replace('500','800') for line in self.lines])[0]
+  for candidates in ([a,a,c],[a,c,a],[c,a,a]):
+   left,right=self.ocr.reconcile_readings(candidates)
+   self.assertNotEqual(left[4].text,right[4].text)
+   source=self.ocr.verify_transcription([left],[right],self.identity)
+   self.assertEqual(source['coverage'],'excerpt')
+   self.assertEqual([section['number'] for section in source['sections']],['2'])
+
+ def test_third_ocr_alone_can_detect_a_missing_line(self):
+  a=self.reading(self.lines)[0]
+  c=a[:5]+[a[4]]+a[5:]
+  left,right=self.ocr.reconcile_readings([a,a,c])
+  self.assertNotEqual(len(left),len(right))
+  source=self.ocr.verify_transcription([left],[right],self.identity)
+  self.assertEqual(source['coverage'],'excerpt')
+  self.assertEqual([section['number'] for section in source['sections']],['2'])
+
  def test_cached_readings_resume_on_next_page_and_reject_corruption_or_different_pdf(self):
   tsv=('level\tblock_num\tpar_num\tline_num\tleft\ttop\twidth\theight\tconf\ttext\n'
        '5\t1\t1\t1\t12\t40\t100\t40\t98\tΚείμενο\n').encode()
@@ -380,6 +399,24 @@ class ScannedLawOcr(unittest.TestCase):
    (first.shared/'1.json').write_text('{}')
    with self.assertRaisesRegex(ValueError,'Continue from PDF page 1'):
     second.read(1)
+
+ def test_shared_third_reading_is_not_ignored_by_older_law_cache(self):
+  first=self.reading(['Amount 500'])[0]
+  third=self.reading(['Amount 800'])[0]
+  with tempfile.TemporaryDirectory() as folder:
+   base=Path(folder)
+   reader=self.ocr.PageReader(base/'law.pdf',self.identity,base/'law',0,shared=base)
+   self.ocr.save_readings(reader.cache/'law-1.json',[first,first])
+   self.ocr.save_readings(reader.shared/'1.json',[first,first,third])
+   with patch.object(self.ocr,'confirm_heading_numbers',side_effect=lambda lines,*args: lines), \
+        patch.object(self.ocr,'trusted_body',return_value=True), \
+        patch.object(self.ocr.subprocess,'run') as run:
+    readings=reader.read(1)
+    self.assertEqual(len(readings),3)
+    self.assertEqual(readings[2][0].text,'Amount 800')
+    left,right=self.ocr.reconcile_readings(readings)
+    self.assertNotEqual(left[0].text,right[0].text)
+    run.assert_not_called()
 
  def test_next_law_stops_reading_but_cannot_replace_the_publication_order(self):
   scope=self.ocr.LawScope(self.identity['number'])

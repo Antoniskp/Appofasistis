@@ -359,13 +359,22 @@ def consensus(readings):
 def reconcile_readings(candidates):
     """Keep disagreements in the two readings for the section verifier."""
     first, second = candidates[:2]
-    if len(candidates) != 3 or len({len(lines) for lines in candidates}) != 1:
+    if len(candidates) != 3:
+        return first, second
+    third = candidates[2]
+    if len({len(lines) for lines in candidates}) != 1:
+        # Do not silently drop a third reading that spots a missing line.
+        if [line.text for line in first] == [line.text for line in second]:
+            return first, third
         return first, second
     left, right = [], []
     for lines in zip(*candidates):
         agreed = consensus([[line] for line in lines])
         left.append(agreed[0] if agreed else lines[0])
-        right.append(agreed[0] if agreed else lines[1])
+        # Consensus rejected the line: preserve a dissenting third reading
+        # even when the first two agree, especially for amounts and dates.
+        dissent = lines[2] if lines[0].text == lines[1].text else lines[1]
+        right.append(agreed[0] if agreed else dissent)
     return left, right
 
 
@@ -405,20 +414,22 @@ class PageReader:
         mode = 'annex' if annex else 'law'
         filename = self.cache / f'{mode}-{page}.json' if self.cache else None
         saved = cached_readings(filename)
-        if saved:
-            return saved
         # A Gazette may contain several laws. Share only raw page readings.
         # Correcting a printed heading depends on the requested law number.
         shared = self.shared / f'{page}.json' if self.shared and not annex else None
         raw = cached_readings(shared) or []
         reused = len(raw)
+        if saved and len(saved) >= reused:
+            return saved
         options = dict(check=True, capture_output=True, timeout=60,
                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         readings = []
         with TemporaryDirectory() as temporary:
             image = Path(temporary) / 'page'
             for dpi in ('300', '385', '340'):
-                if len(readings) == 2 and readings[0] and all(trusted_body(lines) for lines in readings) and (
+                # A third reading already present in the shared cache is evidence,
+                # even if the first two are high-confidence and identical.
+                if len(readings) == 2 and reused <= 2 and readings[0] and all(trusted_body(lines) for lines in readings) and (
                         [line.text for line in readings[0]] == [line.text for line in readings[1]]):
                     break
                 render = [self.renderer, '-f', str(page), '-l', str(page), '-r', dpi, '-gray', '-png', '-singlefile']

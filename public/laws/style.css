@@ -291,12 +291,15 @@ label{font-size:14px}label input,label textarea{font-size:15px}dialog p,.dialog-
 .reading-mode main { margin: 0; }
 .reading-mode #library-layout { display: block; max-width: 900px; margin: auto; }
 .reading-mode .legal-paragraph { font-size: 19px; line-height: 1.95; }
-@media (min-width: 961px) {
+/* Keep the sticky results beside the reader only in the two-column layout. */
+@media (width > 1000px) {
   .has-reader .list-panel { position: sticky; top: 12px; max-height: calc(100vh - 24px); }
 }
-@media (max-width: 960px) {
+@media (max-width: 1000px) {
   .has-reader .list-panel { display: none; }
   .has-reader { display: block; }
+}
+@media (max-width: 960px) {
   body[data-view=library] .topbar,body[data-view=library] .page-heading > div,body[data-view=sources] .topbar { display: none; }
   body[data-view=library] .page-heading { margin: 0; }
   body[data-view=library] #open-import,.library-toolbar #open-text { display: none; }

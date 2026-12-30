@@ -36,6 +36,34 @@ Neo4j HTTP endpoint (7474), and Bolt connection (7687) bind to loopback. A gener
 database password is stored in ignored `.runtime/credentials.json`, never sent to the browser.
 The browser app is intended for the person using this PC and does not require a browser login.
 
+### Review amendments and read a law by date
+
+Open a law in **Βιβλιοθήκη → Κωδικοποίηση**. Choose a provision or all available
+provisions and set **Ημερομηνία ισχύος**. The initial date is today in Athens.
+Only locally reviewed text is shown for a covered day. Missing text, pending
+amendments and outdated reviews are flagged. The source reader stays unchanged.
+
+1. Use **Καταχώριση έκδοσης** to record an original period, a manually
+   consolidated version or a repeal. Check the original ΦΕΚ, commencement
+   provisions and transitional rules. Both dates are inclusive. Limit the end
+   date to the period you actually checked.
+2. Open **Έλεγχος ένδειξης** for a possible amendment. Inspect the citing
+   passage and the source. Reject false positives or review the complete
+   resulting article, including unchanged paragraphs. A quoted replacement
+   can produce a draft. Edit it before saving. For simultaneous changes,
+   select the other sources you incorporated into the same snapshot.
+3. Check law-wide references separately. Automatic detection depends on
+   imported text and citation targets and can miss changes. Enter the source
+   URL, reviewer name and reasoning and confirm your decision.
+4. A later start ends earlier coverage. After expiration or withdrawal the
+   previous text does not resume automatically. Record a new period if needed.
+   To correct an entry, withdraw it in **Αρχείο ελέγχων** and record a new
+   decision. Changes to source editions may require renewed review.
+
+Review records are local, included in graph backups and excluded from shared
+law packages. Reviewer names are self-reported. The dates in **Ιστορικό**
+describe publication and storage. Use **Κωδικοποίηση** for reviewed periods.
+
 ### Windows control panel
 
 On 64-bit Windows, run `npm run desktop:install` from the project folder to

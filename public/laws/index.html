@@ -127,7 +127,18 @@
       <section id="stats" class="stats" aria-label="Στοιχεία βιβλιοθήκης" hidden></section>
       <section id="library-view" hidden>
         <div class="library-toolbar"><div class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="Αναζήτηση στη βιβλιοθήκη" placeholder="Λέξη στο κείμενο, τίτλος ή αριθμός νόμου" autocomplete="off"><kbd>/</kbd></div><button id="open-text" class="button secondary">Προσθήκη κειμένου</button></div>
-        <details id="library-filters" class="filter-drawer"><summary id="filter-title">Φίλτρα και ταξινόμηση</summary>
+        <details id="library-filters" class="filter-drawer"><summary id="filter-title">Σύνθετη αναζήτηση και φίλτρα</summary>
+        <form id="advanced-search">
+          <label>Ακριβής φράση<input name="phrase" maxlength="180" placeholder="π.χ. σπουδαίος λόγος"></label>
+          <label>Χωρίς τις λέξεις<input name="exclude" maxlength="180" placeholder="Χώρισε με κενά"></label>
+          <label>Από έτος<input name="yearFrom" type="number" min="1000" max="9998" placeholder="2000"></label>
+          <label>Έως έτος<input name="yearTo" type="number" min="1000" max="9998" placeholder="2026"></label>
+          <label>Παραπέμπει σε<input name="cites" maxlength="100" placeholder="Άρθρο 5 ν. 4808/2021"></label>
+          <label>Σχέση με τη διάταξη<select name="relation"><option value="">Όλες οι σχέσεις</option><option value="mentions">Απλή αναφορά</option><option value="amends">Τροποποίηση</option><option value="replaces">Αντικατάσταση</option><option value="repeals">Κατάργηση</option><option value="applies">Εφαρμογή</option><option value="authorized_by">Εξουσιοδότηση</option><option value="interprets">Ερμηνεία</option></select></label>
+          <label><input type="checkbox" name="scope" value="source"> Χωρίς σημειώσεις</label>
+          <div><button class="button primary small">Εφαρμογή</button> <button type="button" class="text-link" id="clear-advanced">Καθαρισμός</button></div>
+          <small>Η κύρια αναζήτηση συνδυάζει όλες τις λέξεις. Οι σχέσεις προκύπτουν αυτόματα από τις αποθηκευμένες παραπομπές και χρειάζονται έλεγχο.</small>
+        </form>
         <div class="mobile-import">
           <button type="button" class="button secondary" data-open-import>Εισαγωγή από τη Βουλή</button>
           <button type="button" class="button secondary" data-new-text>Προσθήκη κειμένου</button>

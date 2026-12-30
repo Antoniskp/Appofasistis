@@ -8,6 +8,12 @@ const {
   resolveGreekLegalReferences,
 } = require('../src/legal/citations');
 
+test('separates delegated authority, interpretation and neighbouring change clauses', () => {
+  const text = 'Κατ’ εξουσιοδότηση του άρθρου 3 του ν. 100/2020. Το άρθρο 5 του ν. 200/2020 καταργείται.';
+  assert.deepEqual(parseGreekLegalCitations(text).map(r => r.relation_type), ['authorized_by', 'repeals']);
+  assert.equal(parseGreekLegalCitations('Ερμηνεύεται αυθεντικά το άρθρο 8 του ν. 300/2021.')[0].relation_type, 'interprets');
+});
+
 test('parseGreekLegalCitations extracts law references with article and paragraph context', () => {
   const text = 'Η παρ. 2 του άρθρου 5 του ν. 2690/1999 αντικαθίσταται ως εξής.';
   const citations = parseGreekLegalCitations(text);

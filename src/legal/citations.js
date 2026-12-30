@@ -118,15 +118,23 @@ function extractArticleList(text, start) {
 }
 
 function inferRelationType(text, start, end) {
-  const windowText = text.slice(Math.max(0, start - 90), Math.min(text.length, end + 90));
+  // Avoid carrying a change verb across sentences or a neighbouring law citation.
+  const boundary = /(?:\d+\s*\/\s*\d{4}|[;·\n]|[.](?=\s+\p{Lu}))/u;
+  const before = text.slice(Math.max(0, start - 90), start).split(boundary).at(-1);
+  const after = text.slice(end, end + 90).split(boundary)[0];
+  const windowText = before + ' ' + after;
 
-  if (/καταργ(?:είται|ούνται|ηση)|παύει\s+να\s+ισχύει/iu.test(windowText)) {
+  if (/κατ[’'΄άα]?\s+εξουσιοδότηση|δυνάμει\s+της\s+εξουσιοδότησης/iu.test(before)) return 'authorized_by';
+  if (/ερμηνεύεται\s+(?:αυθεντικά\s+)?(?:το|η|ο)\s+|ερμηνεία\s+του\s+άρθρου/iu.test(before) ||
+      /^\s*ερμηνεύεται\s+αυθεντικά/iu.test(after)) return 'interprets';
+
+  if (/καταργ(?:είται|ούνται|ηση)|παύ(?:ει|ουν)\s+να\s+ισχύ(?:ει|ουν)/iu.test(windowText)) {
     return 'repeals';
   }
   if (/αντικαθ(?:ίσταται|ίστανται|ίσταται|ιστάται)|αντικατάσταση/iu.test(windowText)) {
     return 'replaces';
   }
-  if (/τροποποι(?:είται|ούνται)|προστίθεται|συμπληρώνεται|αναριθμείται/iu.test(windowText)) {
+  if (/τροποποι(?:είται|ούνται)|προστίθε(?:ται|νται)|συμπληρών(?:εται|ονται)|αναριθμ(?:είται|ούνται)|διαγράφ(?:εται|ονται)|αναδιατυπών(?:εται|ονται)/iu.test(windowText)) {
     return 'amends';
   }
   if (/σύμφωνα\s+με|κατ[άα]\s+την\s+έννοια|εφαρμογ(?:ή|η)/iu.test(windowText)) {
@@ -282,6 +290,7 @@ function resolveGreekLegalReferences(citations, knownDocuments = []) {
 }
 
 module.exports = {
+  inferRelationType,
   parseGreekLegalCitations,
   resolveGreekLegalReferences,
   canonicalDocumentId,

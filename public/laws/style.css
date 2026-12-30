@@ -352,3 +352,65 @@ label{font-size:14px}label input,label textarea{font-size:15px}dialog p,.dialog-
 @media(max-width:1050px){.progress-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.progress-card{padding:12px}.progress-card strong{font-size:25px}.progress-card span{font-size:12px}.progress-cards{gap:7px}.gazette-year-progress .progress-card{padding:9px}}
 .progress-cards.year-coverage{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* Search controls and the provision workspace */
+#advanced-search {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));
+  align-items:end; gap:16px; padding:18px; margin-bottom:16px;
+  background:white; border:1px solid var(--line); border-radius:8px;
+}
+#advanced-search label { margin:0; font-size:13px; }
+#advanced-search input:not([type=checkbox]), #advanced-search select { width:100%; min-width:0; margin-top:6px; font-size:14px; }
+#advanced-search input[type=checkbox] { width:auto; accent-color:var(--green); }
+#advanced-search small { grid-column:1/-1; line-height:1.55; color:#526459; }
+#library-layout:has(.research-reader) { display:block; }
+#library-layout:has(.research-reader) .list-panel { display:none; }
+.research-reader { display:grid; gap:24px; align-items:start; grid-template-columns:minmax(0,1fr); }
+.research-reader > * { min-width:0; }
+.research-reader nav { display:none; }
+.provision-links, .research-reader nav { background:#f6f8f3; padding:16px; border:1px solid var(--line); border-radius:8px; font-size:14px; }
+#doc-body .research-reader :is(nav,aside) h3 { font:600 16px/1.35 "Segoe UI",sans-serif; margin:0 0 12px; }
+.provision-links h4 { border-top:1px solid #d4dfd4; margin:16px 0 8px; padding-top:12px; }
+.provision-links p, .research-reader small { display:block; font-size:13px; color:#536655; line-height:1.5; margin:4px 0; }
+.provision-links summary { cursor:pointer; padding:6px 0; font-size:13px; font-weight:600; }
+.provision-links > button { margin-top:15px; text-align:left; }
+.relation-entry { padding:6px 9px; margin:5px 0; background:white; border-left:2px solid var(--gold); }
+.provision-tools { display:flex; flex-wrap:wrap; gap:8px 16px; font-size:13px; margin:0 0 16px; align-items:center; }
+.research-reader nav button { display:block; text-align:left; padding:10px; font:inherit; color:inherit; border:0; background:none; cursor:pointer; width:100%; border-radius:5px; }
+.research-reader nav button:hover { background:#e4ecdf; }
+.research-reader nav [aria-current] { color:white; background:var(--green); }
+.research-reader nav [aria-current] small { color:inherit; }
+#advanced-search[hidden] { display:none; }
+.provision-links { scroll-margin-top:145px; }
+#reader { container-type:inline-size; }
+@container (min-width: 760px) {
+  [data-jump-links] { display:none; }
+  .research-reader { grid-template-columns:minmax(0,1fr) 215px; }
+  .research-reader nav, .provision-links { position:sticky; top:100px; max-height:calc(100vh - 120px); overflow:auto; }
+}
+@container (min-width: 1000px) {
+  .research-reader { grid-template-columns:minmax(170px,19%) minmax(0,1fr) minmax(215px,21%); }
+  .research-reader nav { display:block; padding:12px; }
+  .research-reader .article-jump { display:none; }
+}
+
+/* Locally reviewed editions */
+.study-tools [data-study=edition] { background:#e2edde; border-color:#a9bfa2; font-weight:600; }
+.edition-controls { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+.edition-controls label { flex:1 1 190px; min-width:0; margin:0; }
+.edition-controls select,.edition-controls input { width:100%; }
+.edition-stats { font-size:14px; color:var(--green); font-weight:600; }
+.law-edition { padding:18px 0; border-top:1px solid var(--line); }
+.law-edition h3 { margin:0 12px 8px 0; display:inline-block; }
+.edition-state { display:inline-block; background:#f7efdf; color:#775526; padding:4px 10px; border-radius:4px; font-size:13px; font-weight:600; }
+.edition-state.reviewed { background:#e3efdf; color:var(--green); }
+.edition-state.repealed,.edition-state.stale { background:#fbe4df; color:#813322; }
+.edition-body { white-space:pre-wrap; font:18px/1.85 Georgia,serif; max-width:76ch; margin:20px auto; }
+.review-record { padding:12px 0; border-top:1px solid var(--line); }
+.review-record summary,#edition-review summary { cursor:pointer; font-weight:600; color:var(--green); }
+#edition-review label { margin:12px 0; }
+#edition-review input[type=checkbox] { width:auto; }
+#edition-review [role=alert] { color:#9b3627; }
+#edition-review [hidden] { display:none; }
+#edition-review textarea { width:100%; resize:vertical; }
+#edition-review .study-row { position:sticky; bottom:0; background:white; padding:10px 0; }

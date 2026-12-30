@@ -144,7 +144,7 @@ window.study = (() => {
     body.insertAdjacentHTML('afterbegin', '<div class="study-tools">' +
       action('results', '← Αποτελέσματα') + action('focus', focused ? 'Έξοδος από ανάγνωση' : 'Συγκέντρωση') +
       (reading ? action('highlight', 'Επισήμανση') : '') +
-      action('compare', 'Σύγκριση') + action('timeline', 'Ιστορικό', reading ? current()?.id : '') + '</div>');
+      (state.consolidation && data.units.length ? action('edition', 'Κωδικοποίηση', current()?.id) : '') + action('compare', 'Σύγκριση') + action('timeline', 'Ιστορικό', reading ? current()?.id : '') + '</div>');
     if (reading) {
       const jump = $('#article-jump');
       if (jump) {
@@ -283,7 +283,7 @@ window.study = (() => {
   function changeList(events) {
     const unique = new Map(events.map(e => [JSON.stringify([e.id,e.unit,e.target,e.relation,e.status]),e]));
     return [...unique.values()].map(event => '<div class="study-item"><strong>' + esc(event.label || event.published || 'Χωρίς ημερομηνία') +
-      ' · ' + esc(changes[event.relation]) + '</strong> · ' + (event.status === 'verified' ? 'Ελεγμένο' : 'Προς έλεγχο') +
+      ' · ' + esc(changes[event.relation]) + '</strong> · ' + (event.status === 'verified' ? 'Ελεγμένο' : 'Αυτόματη παραπομπή') +
       '<p><a href="' + esc(linkFor(event.id, event.unit)) + '">' + esc([docName(event.id), provisionLabel(event.unit)].filter(Boolean).join(' · ')) +
       '</a> → ' + esc([event.evidence, provisionLabel(event.target)].filter(Boolean).join(' · ')) +
       '</p>' + sourceLink(event.url, 'Πηγή ↗') + '</div>').join('') ||
@@ -291,7 +291,7 @@ window.study = (() => {
   }
 
   // Bound comparison work even for book-length texts. Align unchanged edges before the changed passage.
-  function diff(oldText, newText) {
+  function diff(oldText, newText, oldLabel = 'Αποθηκευμένη έκδοση', newLabel = 'Τρέχον αντίγραφο') {
     if (oldText === newText) return '<p>Τα κείμενα είναι ίδια.</p>';
     const a = oldText.split(/(\s+)/u), b = newText.split(/(\s+)/u);
     let left = 0, right = 0;
@@ -300,7 +300,150 @@ window.study = (() => {
     const column = (words, tag, heading) => '<section><h3>' + heading + '</h3><div class="study-text">' +
       esc(words.slice(0, left).join('')) + '<' + tag + '>' + esc(words.slice(left, words.length - right).join('')) +
       '</' + tag + '>' + esc(words.slice(words.length - right).join('')) + '</div></section>';
-    return '<div class="comparison">' + column(a, 'del', 'Αποθηκευμένη έκδοση') + column(b, 'ins', 'Τρέχον αντίγραφο') + '</div>';
+    return '<div class="comparison">' + column(a, 'del', oldLabel) + column(b, 'ins', newLabel) + '</div>';
+  }
+
+  const reviewNames = {
+    original: 'Αρχικό κείμενο', consolidate: 'Ενοποιημένο κείμενο', repeal: 'Κατάργηση',
+    reject: 'Απόρριψη ένδειξης', withdraw: 'Ανάκληση ελέγχου'
+  };
+  const coverageNames = {
+    reviewed: 'Ελεγμένο τοπικά', repealed: 'Κατάργηση ελεγμένη τοπικά',
+    pending: 'Εκκρεμεί έλεγχος αλλαγών', unknown: 'Χωρίς ελεγμένη έκδοση', stale: 'Άλλαξε η πηγή · απαιτείται νέος έλεγχος'
+  };
+  const dayLabel = day => day.split('-').reverse().join('/');
+  const effective = v => dayLabel(v.from) + ' – ' + dayLabel(v.until || v.through);
+  const reviewSource = c => '<div class="study-item"><strong>' + esc(changes[c.kind]) + '</strong> · <a href="' +
+    esc(linkFor(c.source,c.unit)) + '">' + esc([docName(c.source),provisionLabel(c.unit)].filter(Boolean).join(' · ')) +
+    '</a> → ' + esc(provisionLabel(c.target) || 'Ολόκληρος νόμος') + ' · ' + sourceLink(c.url,'Πρωτότυπο ↗') +
+    '<div class="study-text">' + esc(c.evidence || c.quote) + '</div></div>';
+
+  async function codification(unit, day = athensDay(), all = false) {
+    const key = ++request;
+    const id = docId();
+    const heading = 'Κωδικοποίηση · ' + citation(state.selected.document);
+    open(heading, 'Έλεγχος εκδόσεων…', true);
+    const data = await api('consolidation?' + new URLSearchParams({ id, date: day }));
+    if (key !== request || id !== docId()) return;
+    const articles = data.articles;
+    const article = articles.find(a => a.id === (unit?.parent_id || unit?.id)) || articles[0];
+    const valid = a => ['reviewed','repealed'].includes(a.status);
+    const pending = articles.reduce((n,a) => n + a.pending,0);
+    const jump = (a, label, date = day) => '<button class="study-action" data-edition="' + esc(a.id) +
+      '" data-day="' + esc(date) + '">' + esc(label) + '</button>';
+    const version = a => a.log.find(e => e.id === a.selected);
+    const result = a => {
+      const v = version(a);
+      return '<section class="law-edition"><h3>' + esc(a.label) + '</h3><span class="edition-state ' + a.status + '">' +
+        esc(coverageNames[a.status]) + '</span>' + (valid(a) ?
+        '<p>' + effective(v) + ' · ' + sourceLink(v.url,'Πηγή ↗') + ' · ' + esc(v.reviewer) + '</p>' +
+        '<p>' + esc(v.reason) + '</p>' + (v.text ? '<div class="edition-body">' + esc(v.text) + '</div>' : '') :
+        '<p>Δεν τεκμηριώνεται κείμενο για την επιλεγμένη ημέρα.</p>') +
+        (all ? jump(a, 'Έλεγχος διάταξης' + (a.pending ? ' (' + a.pending + ')' : '')) : '') + '</section>';
+    };
+    const audit = e => '<details class="review-record"><summary>' + esc(reviewNames[e.action]) +
+      (e.from ? ' · ' + effective(e) : '') + (e.withdrawn ? ' · Ανακλήθηκε' : e.stale ? ' · Παλαιά πηγή' : '') +
+      '</summary><p>' + esc(e.reviewer) + ' · ' + date(e.saved) + '</p><p>' + esc(e.reason) + '</p>' +
+      (e.url ? sourceLink(e.url,'Τεκμηρίωση ↗') : '') + (e.evidence || []).map(reviewSource).join('') +
+      (e.text ? '<div class="study-text">' + esc(e.text) + '</div>' : '') +
+      (e.from ? jump(article,'Προβολή στην έναρξη',e.from) : '') +
+      (!e.withdraw && !e.withdrawn ? ' <button class="study-action" data-withdraw="' + esc(e.id) + '">Ανάκληση</button>' : '') + '</details>';
+    const selected = article && version(article);
+    content.innerHTML = '<div class="edition-controls"><label>Ημερομηνία ισχύος<input id="edition-date" type="date" value="' + esc(day) +
+      '"></label><label>Διάταξη<select id="edition-unit"><option value="">Όλες οι διαθέσιμες διατάξεις</option>' +
+      articles.map(a => '<option value="' + esc(a.id) + '"' + (!all && a === article ? ' selected' : '') + '>' +
+        esc(a.label) + (a.pending ? ' · ' + a.pending + ' προς έλεγχο' : '') + '</option>').join('') +
+      '</select></label><button class="study-action" id="edition-today">Σήμερα</button></div>' +
+      '<p class="edition-stats">' + dayLabel(day) + ' · ' + articles.filter(valid).length + ' από ' + articles.length +
+      ' με τοπικό έλεγχο · ' + pending + (pending === 1 ? ' ένδειξη' : ' ενδείξεις') + ' προς έλεγχο</p>' +
+      '<p class="study-warning">Η κάλυψη αφορά μόνο το αποθηκευμένο υλικό. Ο τοπικός έλεγχος δεν πιστοποιεί πληρότητα ούτε υποκαθιστά το ΦΕΚ. ' +
+      sourceLink(data.url,'Πηγή νόμου ↗') + '</p>' +
+      (data.unassigned.length ? '<details class="review-record"><summary>Χωρίς ακριβή στόχο · ' + data.unassigned.length +
+        ' — έλεγξε αν επηρεάζουν τη διάταξη</summary>' + data.unassigned.map(reviewSource).join('') + '</details>' : '') +
+      (data.orphaned.length ? '<details><summary>Έλεγχοι διατάξεων που λείπουν</summary>' + data.orphaned.map(e =>
+        '<p>' + esc([e.article,reviewNames[e.action],e.reviewer,e.reason].join(' · ')) + '</p>').join('') + '</details>' : '') +
+      (!article ? '<p>Δεν υπάρχουν αριθμημένες διατάξεις με κείμενο.</p>' : all ? articles.map(result).join('') :
+        result(article) + (valid(article) && selected.text && selected.text !== article.text ?
+          '<details class="review-record"><summary>Σύγκριση με το πρωτότυπο</summary>' +
+          diff(article.text,selected.text,'Κείμενο πηγής','Ενοποιημένο κείμενο') + '</details>' : '') +
+        '<div class="study-row"><button class="study-action" data-review="">Καταχώριση έκδοσης</button>' +
+        '<button class="study-action" id="edition-all">Όλες οι διατάξεις</button></div>' +
+        '<h3>Ενδείξεις μεταβολών · ' + article.pending + '</h3>' +
+        article.candidates.filter(c => !c.decision).map(c => reviewSource(c) +
+          '<button class="study-action" data-review="' + esc(c.key) + '">Έλεγχος ένδειξης</button>').join('') +
+        '<h3>Αρχείο ελέγχων · ' + article.log.length + '</h3>' + [...article.log].reverse().map(audit).join(''));
+    const reload = (a, d, list) => codification(a,d,list).catch(error => open(heading,esc(error.message)));
+    $('#edition-date').onchange = e => { if (e.target.value) reload(article,e.target.value,all); };
+    $('#edition-today').onclick = () => reload(article,athensDay(),all);
+    $('#edition-unit').onchange = e => reload({ id: e.target.value },day,!e.target.value);
+    if ($('#edition-all')) $('#edition-all').onclick = () => reload(article,day,true);
+    for (const b of content.querySelectorAll('[data-edition]')) b.onclick = () => reload({ id:b.dataset.edition },b.dataset.day,false);
+    for (const b of content.querySelectorAll('[data-review],[data-withdraw]')) b.onclick = () =>
+      reviewForm(data,article,article.candidates.find(c => c.key === b.dataset.review),b.dataset.withdraw,reload);
+  }
+
+  function reviewForm(data, article, candidate, withdraw, reload) {
+    const prior = article.log.find(e => e.id === article.prior);
+    const base = prior?.text && !prior.stale ? prior.text : article.text;
+    const actions = withdraw ? ['withdraw'] : candidate ? ['consolidate','repeal','reject'] : ['original','consolidate','repeal'];
+    if (candidate && candidate.target !== article.id) actions.splice(1,1);
+    const previous = article.log.find(e => e.id === withdraw);
+    const additional = candidate ? article.candidates.filter(c => !c.decision && c !== candidate) : [];
+    open(article.label + ' · Έλεγχος', '<form id="edition-review">' +
+      (previous ? '<p>' + esc(reviewNames[previous.action] + ' · ' + (previous.from ? effective(previous) : previous.reason)) + '</p>' : '') +
+      (candidate ? reviewSource(candidate) : '') +
+      (data.unassigned.length && !withdraw ? '<details><summary>Έλεγξε και τις ενδείξεις χωρίς στόχο</summary>' +
+        data.unassigned.map(reviewSource).join('') + '</details>' : '') +
+      '<label>Απόφαση<select name="action">' + actions.map(a => '<option value="' + a + '">' + reviewNames[a] + '</option>').join('') +
+      '</select></label><section class="edition-period"><p>Η νέα έναρξη τερματίζει την προηγούμενη περίοδο. Δεν γίνεται αυτόματη επαναφορά μετά τη λήξη ή την ανάκληση.</p>' +
+      '<div class="edition-controls"><label>Έναρξη ισχύος<input name="from" type="date" required></label>' +
+      '<label>Ελεγμένο έως και<input name="through" type="date" required></label></div></section>' +
+      '<div class="study-text original-preview">' + esc(article.text) + '</div>' +
+      '<section class="edition-editor">' + (additional.length ?
+        '<details><summary>Άλλες αλλαγές με την ίδια έναρξη ισχύος</summary><p>Επίλεξε μόνο όσα ενσωμάτωσες χειροκίνητα στο ίδιο κείμενο.</p>' +
+        additional.map(c => reviewSource(c) + '<label><input type="checkbox" name="additional" value="' + esc(c.key) + '"> Συμπεριλαμβάνεται</label>').join('') + '</details>' : '') +
+      '<label>Πλήρες κείμενο διάταξης μετά την αλλαγή<textarea name="text" rows="9" maxlength="500000">' +
+      esc(candidate?.proposal || base) + '</textarea></label><p>' +
+      (candidate?.proposal ? 'Αυτόματη πρόταση από το παράθεμα. Έλεγξε ολόκληρη τη διάταξη.' : 'Επεξεργάσου το πλήρες κείμενο και έλεγξε τις υπόλοιπες παραγράφους.') +
+      '</p><div class="edition-diff"></div></section>' +
+      (!withdraw ? '<label>Πηγή τεκμηρίωσης (ΦΕΚ)<input type="url" required name="url" value="' +
+        esc(safeUrl(candidate ? candidate.url : data.url)) + '"></label>' : '') +
+      '<label>Ελεγκτής<input name="reviewer" required maxlength="120"></label>' +
+      '<label>Αιτιολογία και τεκμηρίωση ημερομηνιών<textarea name="reason" required rows="3" maxlength="4000" placeholder="ΦΕΚ, άρθρο, έναρξη ισχύος, μεταβατικές διατάξεις"></textarea></label>' +
+      '<label><input type="checkbox" required name="confirmed"> Έλεγξα τις πηγές, το πεδίο εφαρμογής και την απόφαση.</label>' +
+      '<p role="alert"></p><div class="study-row"><button class="button primary">Αποθήκευση ελέγχου</button>' +
+      '<button class="study-action" type="button">Πίσω</button></div></form>',true);
+    const form = $('#edition-review');
+    const fields = form.elements;
+    const update = () => {
+      const mode = fields.namedItem('action').value;
+      const dated = !['reject','withdraw'].includes(mode);
+      form.querySelector('.edition-period').hidden = !dated;
+      fields.from.disabled = fields.through.disabled = !dated;
+      form.querySelector('.edition-editor').hidden = mode !== 'consolidate';
+      form.querySelector('.original-preview').hidden = mode !== 'original';
+      fields.text.required = mode === 'consolidate';
+      if (mode === 'consolidate') form.querySelector('.edition-diff').innerHTML = diff(base,fields.text.value,'Βάση σύγκρισης','Πρόταση');
+    };
+    form.oninput = event => {
+      if (event.target !== fields.confirmed) fields.confirmed.checked = false;
+      if (['action','text'].includes(event.target.name)) update();
+    };
+    update();
+    form.querySelector('[type=button]').onclick = () => reload(article,data.date,false);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const inputs = new FormData(form);
+      const values = Object.fromEntries(inputs);
+      values.additional = values.action === 'consolidate' ? inputs.getAll('additional') : [];
+      const submit = form.querySelector('.primary');
+      submit.disabled = true;
+      try {
+        await api('consolidation', { method:'POST', body:JSON.stringify({ ...values, id:data.id, date:data.date,
+          revision:data.revision, article:article.id, candidate:candidate?.key, withdraw, confirmed:fields.confirmed.checked }) });
+        if (form.isConnected && dialog.open) await reload(article,values.from || data.date,false);
+      } catch (error) { form.querySelector('[role=alert]').textContent = error.message; submit.disabled = false; }
+    };
   }
 
   async function timeline(unit) {
@@ -315,6 +458,7 @@ window.study = (() => {
       '<h3>' + esc(citation(doc)) + ' · ' + esc(doc.publication_label || doc.fek_raw || 'Αρχική πηγή') + '</h3>' +
       sourceLink(doc.source_url, 'Άνοιγμα πηγής ↗') +
       '<div class="study-row"><label>Δημοσιεύσεις έως <input type="date"></label>' + (unit ? action('timeline', 'Ολόκληρος ο νόμος') : '') + '</div>' +
+      (state.consolidation ? action('edition','Έλεγχοι και κείμενο ανά ημερομηνία',unit?.id) : '') +
       '<div class="changes"></div><h3>Τοπικές εκδόσεις κειμένου</h3>' +
       '<p>Οι χρόνοι αποθήκευσης αφορούν τη βιβλιοθήκη σου. Οι διαφορές μπορεί να οφείλονται σε διορθώσεις μεταγραφής.</p>' +
       versions.map((v, i) => action('version', 'Έκδοση ' + (versions.length - i) + ' · ' + date(v.saved) + ' · Σύγκριση', v.id)).join('') +
@@ -453,6 +597,7 @@ window.study = (() => {
         editMark({ ...savedSelection, label: labelFor(unitById(savedSelection.unit)), note: '', kind: 'highlight' }, -1);
       } else if (name === 'edit') editMark(marks[value], Number(value));
       else if (name === 'compare') compare();
+      else if (name === 'edition') await codification(unitById(value));
       else if (name === 'timeline') await timeline(unitById(value));
       else if (name === 'ask') ask(unitById(value));
     } catch (error) {

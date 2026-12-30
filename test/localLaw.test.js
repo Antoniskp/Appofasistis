@@ -580,3 +580,104 @@ graphTest('graph backups retain every node and edge across keyset page boundarie
   await withStore(async restored=>{assert.deepEqual(await restored.restore(filename),{nodes:405,relationships:404});const saved=await restored.read(tx=>tx.run('MATCH (a:LegalEntity {namespace:$ns})-[:CONTAINS]->(b:LegalEntity {namespace:$ns}) RETURN count(*) AS count'));assert.equal(saved.records[0].get('count'),404);});
  } finally {if(fs.existsSync(filename))fs.unlinkSync(filename);fs.rmdirSync(directory);}
 }));
+
+graphTest('research filters combine citation target, relationship, phrase, exclusion and dates', async () => withStore(async store => {
+  await store.saveGraphs([
+    graph('101', 'Άρθρο 1\n1. Το άρθρο 5 του ν. 200/2020 καταργείται. Σπουδαίος λόγος.'),
+    graph('102', 'Άρθρο 1\n1. Το άρθρο 6 του ν. 200/2020 καταργείται. Σπουδαίος άλλος λόγος.'),
+    graph('200', 'Άρθρο 5\n1. Δοκιμή.')
+  ], 'source_text');
+  const filters = { cites: 'άρθρο 5 ν. 200/2020', relation: 'repeals', yearFrom: '2020', yearTo: '2020' };
+  assert.equal((await store.list(filters)).total, 1);
+  assert.equal((await store.list({ ...filters, relation: 'amends' })).total, 0);
+  assert.equal((await store.list({ ...filters, yearFrom: '2010', yearTo: '2019' })).total, 0);
+  assert.equal((await store.list({ phrase: 'σπουδαιος λογος' })).total, 1);
+  assert.equal((await store.list({ q: '"σπουδαιος λογος"' })).total, 1);
+  await assert.rejects(store.list({ cites: 'άρθρο 5' }), { statusCode: 400 });
+  await assert.rejects(store.list({ yearFrom: '2021', yearTo: '2019' }), { statusCode: 400 });
+  await assert.rejects(store.list({ relation: 'invalid' }), { statusCode: 400 });
+  await store.write(tx => tx.run('MATCH (r:LegalReference {namespace:$ns}) REMOVE r.relation_type'));
+  assert.equal((await store.list(filters)).total, 1);
+  assert.equal((await store.list({ q: 'σπουδαιος AND λόγος', exclude: 'άλλος' })).total, 1);
+  assert.equal((await store.list({ exclude: 'λόγος' })).total, 1);
+  const links = (await store.get('law:200:2020')).incoming[0].links;
+  assert.equal(links[0].from_unit_id, 'law:101:2020:article:1:paragraph:1');
+  assert.equal(links[0].target_canonical_id, 'law:200:2020:article:5');
+  assert.equal(links[0].relation_type, 'repeals');
+}));
+
+graphTest('article consolidation respects review boundaries, source changes, audit and stale writers', async () => withStore(async store => {
+  const id = 'law:200:2020';
+  const date = '2021-06-01';
+  const original = 'Άρθρο 5\n1. Παλαιό.\n2. Άθικτο.';
+  const source = 'Άρθρο 1\n1. Η παρ. 1 του άρθρου 5 του ν. 200/2020 αντικαθίσταται ως εξής: «1. Νέο.»';
+  await store.saveGraphs([graph('200',original),graph('100',source)],'source_text');
+  const read = async (day = date) => (await store.consolidation(id,day)).articles[0];
+  const submit = async fields => store.reviewAmendment({ id,date,article:id+':article:5',
+    reviewer:'Δοκιμή',reason:'Έλεγχος πρωτοτύπου και ημερομηνιών',url:'https://example.org/fek',
+    confirmed:true, revision:(await store.consolidation(id,date)).revision, ...fields });
+  const first = await read();
+  assert.equal(first.status,'unknown');
+  assert.equal(first.pending,1);
+  const c = first.candidates[0];
+  assert.equal(c.proposal,'1. Νέο.\n2. Άθικτο.');
+  const baseline = {action:'original',from:'2020-01-01',through:'2023-12-31'};
+  const revision = (await store.consolidation(id,date)).revision;
+  await assert.rejects(submit({...baseline,confirmed:false}),{statusCode:400});
+  await assert.rejects(submit({...baseline,through:'2021-02-29'}),{statusCode:400});
+  await submit(baseline);
+  assert.equal((await read()).status,'pending');
+  await assert.rejects(submit({...baseline,revision}),{statusCode:409});
+  const update = {action:'consolidate',candidate:c.key,text:c.proposal,from:date,through:'2022-01-31'};
+  await assert.rejects(submit({...update,action:'repeal'}),{statusCode:400});
+  const change = await submit(update);
+  assert.equal((await read('2019-12-31')).status,'unknown');
+  assert.equal((await read('2021-05-31')).status,'reviewed');
+  assert.equal((await read()).selected,change.id);
+  assert.equal((await read('2022-01-31')).status,'reviewed');
+  assert.equal((await read('2022-02-01')).status,'unknown');
+  assert.equal((await store.get(id)).units[0].text,'1. Παλαιό.\n2. Άθικτο.');
+  const repeal = await submit({action:'repeal',from:'2022-02-01',through:'2022-05-31'});
+  assert.equal((await read('2022-02-01')).status,'repealed');
+  await submit({action:'withdraw',withdraw:repeal.id});
+  assert.equal((await read('2022-02-01')).status,'unknown');
+  await store.saveGraphs([graph('100',source)],'source_text');
+  assert.equal((await read()).status,'reviewed');
+  await store.saveGraphs([graph('100',source+'\nΆρθρο 2\nΑλλαγή έναρξης ισχύος.')],'source_text');
+  assert.equal((await read()).status,'stale');
+  await submit({action:'withdraw',withdraw:change.id});
+  await submit({action:'reject',candidate:(await read()).candidates[0].key});
+  assert.equal((await read()).pending,0);
+  assert.equal((await read()).log.length,6);
+  await store.saveGraphs([graph('200',original.replace('Παλαιό','Αρχικό'))],'source_text');
+  assert.equal((await read('2020-01-01')).status,'stale');
+}));
+
+graphTest('legacy amendment hints can share a reviewed effective date and survive backup', async () => withStore(async store => {
+  const id = 'law:200:2020';
+  const date = '2024-01-01';
+  const legacy = graph('101','Άρθρο 1\n1. Στο άρθρο 5 του ν. 200/2020 προστίθενται δύο εδάφια.');
+  assert.equal(legacy.references[0].relation_type,'amends');
+  legacy.references[0].relation_type = 'mentions';
+  await store.saveGraphs([graph('200','Άρθρο 5\nΠρώτο.'),legacy,
+    graph('102','Άρθρο 1\n1. Το άρθρο 5 του ν. 200/2020 τροποποιείται.')],'source_text');
+  const data = await store.consolidation(id,date);
+  const a = data.articles[0];
+  assert.equal(a.pending,2);
+  const input = { id, date, revision:data.revision, article:a.id, candidate:a.candidates[0].key,
+    additional:[a.candidates[1].key], action:'consolidate', from:date, through:'2025-01-01',
+    reviewer:'Editor',reason:'Two sources',url:'https://example.org/fek',confirmed:true,text:'Ενιαίο.' };
+  await assert.rejects(store.reviewAmendment({...input,additional:['missing']}),{statusCode:400});
+  await store.reviewAmendment(input);
+  const filename = path.join(os.tmpdir(),crypto.randomUUID()+'.json');
+  try {
+    await store.backup(filename);
+    await withStore(async restored => {
+      await restored.restore(filename);
+      const article = (await restored.consolidation(id,date)).articles[0];
+      assert.equal(article.status,'reviewed');
+      assert.equal(article.log[0].evidence.length,2);
+      assert.equal(article.pending,0);
+    });
+  } finally { fs.rmSync(filename,{force:true}); }
+}));

@@ -118,9 +118,9 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
         const type = pathname.endsWith('.svg') ? 'image/svg+xml' : pathname.endsWith('.gif') ? 'image/gif' : 'image/png';
         sendFile(res, path.join(assets, 'logos', path.basename(pathname)), type, { 'cache-control': 'public, max-age=86400' });
       } else if (req.method === 'GET' && pathname === '/api/laws/status') {
-        const status = { stats: await store.cachedStats(), sourceSearch: true, storageEngine: 'Neo4j' };
+        const status = { stats: await store.cachedStats(), sourceSearch: true, researchFilters: true, storageEngine: 'Neo4j' };
         if (url.searchParams.get('scope') !== 'source') {
-          Object.assign(status, { databasePath: store.filename, dataDirectory: dataDir, worker: getWorkerStatus(), importing, readerTools: true });
+          Object.assign(status, { databasePath: store.filename, dataDirectory: dataDir, worker: getWorkerStatus(), importing, readerTools: true, consolidation: true });
         }
         json(res, 200, status);
       } else if (req.method === 'GET' && pathname === '/api/laws/guides') {
@@ -142,6 +142,9 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
         json(res, 200, await store.list({
           q: url.searchParams.get('q'), page: url.searchParams.get('page'), category: url.searchParams.get('category'),
           sort: url.searchParams.get('sort'), type: url.searchParams.get('type') || '',
+          phrase: url.searchParams.get('phrase'), exclude: url.searchParams.get('exclude'),
+          yearFrom: url.searchParams.get('yearFrom'), yearTo: url.searchParams.get('yearTo'),
+          relation: url.searchParams.get('relation'), cites: url.searchParams.get('cites'),
           sourceOnly: url.searchParams.get('scope') === 'source',
         }));
       } else if (req.method === 'GET' && pathname === '/api/laws/passages') {
@@ -150,6 +153,10 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
         const id = url.searchParams.get('id');
         const version = url.searchParams.get('version');
         json(res, 200, version ? await store.savedText(id, version, url.searchParams.get('unit')) : await store.history(id));
+      } else if (pathname === '/api/laws/consolidation' && url.searchParams.get('scope') !== 'source' && req.method === 'GET') {
+        json(res, 200, await store.consolidation(url.searchParams.get('id'), url.searchParams.get('date')));
+      } else if (pathname === '/api/laws/consolidation' && url.searchParams.get('scope') !== 'source' && req.method === 'POST') {
+        json(res, 201, await store.reviewAmendment(await readBody(req)));
       } else if (req.method === 'GET' && pathname === '/api/laws/bookmarks' && url.searchParams.get('scope') !== 'source') {
         json(res, 200, await store.bookmarks());
       } else if (req.method === 'GET' && pathname === '/api/laws/document') {

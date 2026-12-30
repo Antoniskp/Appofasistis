@@ -7,6 +7,7 @@ const neo4j = require('neo4j-driver');
 const { parseGreekLegalCitations, scopeNumberedCodeCitation } = require('../legal/citations');
 const { parseCodeReferences } = require('../legal/codeReferences');
 const { lawTarget, checkMarks, historyFor, savedText } = require('./reading');
+const consolidation = require('./consolidation');
 
 const fold = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ');
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -20,8 +21,10 @@ function reviewKind(kind, metadata) {
     ['excerpt', 'partial', 'pdf_only', 'scan_only'].includes(doc?.text_coverage) ? 'source_excerpt' : kind;
 }
 const fail = (message, statusCode) => Object.assign(new Error(message), { statusCode });
-const labels = new Set(['LegalEntity', 'LegalDocument', 'LegalUnit', 'Source', 'Annotation', 'Revision', 'LegalReference', 'ImportJob', 'TextVersion']);
-const relationships = new Set(['HAS_UNIT', 'CONTAINS', 'HAS_SOURCE', 'HAS_REFERENCE', 'TARGETS', 'FROM_UNIT', 'CITES', 'AMENDS', 'REPEALS', 'REPLACES', 'APPLIES', 'HAS_ANNOTATION', 'HAS_REVISION', 'HAS_TEXT_VERSION']);
+const labels = new Set(['LegalEntity', 'LegalDocument', 'LegalUnit', 'Source', 'Annotation', 'Revision', 'LegalReference', 'ImportJob', 'TextVersion', 'ProvisionReview']);
+const relationships = new Set(['HAS_UNIT', 'CONTAINS', 'HAS_SOURCE', 'HAS_REFERENCE', 'TARGETS', 'FROM_UNIT', 'CITES', 'AMENDS', 'REPEALS', 'REPLACES', 'APPLIES', 'AUTHORIZED_BY', 'INTERPRETS', 'HAS_ANNOTATION', 'HAS_REVISION', 'HAS_TEXT_VERSION']);
+
+relationships.add('HAS_REVIEW');
 
 async function supplementIndexedCitations(tx, units, references, document) {
   const relocated = [];
@@ -262,15 +265,17 @@ class LawStore {
         const now = new Date().toISOString();
         await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id}) SET d.imported=true, d.placeholder=false,
           d.title=$title, d.text_kind=$kind, d.metadata=$metadata, d.updated_at=$now, d.imported_at=coalesce(d.imported_at,$now),
+          d.edition_hash=CASE WHEN $keepSource THEN d.edition_hash ELSE $editionHash END,
           d.release_owner=CASE WHEN $keepSource THEN d.release_owner ELSE $owner END`,
-        { id, title: doc.title, kind: keepSource ? existing.text_kind : sourceKind, metadata: JSON.stringify(metadata), now, keepSource, owner: releaseKey ?? null });
+        { id, title: doc.title, kind: keepSource ? existing.text_kind : sourceKind, metadata: JSON.stringify(metadata), now, keepSource, owner: releaseKey ?? null,
+          editionHash: hash(JSON.stringify([doc.source_text,doc.published_at,(graph.units || []).filter(u => !u.parent_id).map(u => u.text)])) });
         if (!keepSource) {
           // Retain referenced unit identities and source versions when a text is refreshed.
           await tx.run('MATCH (d:LegalEntity {namespace:$ns,id:$id})-[:HAS_UNIT]->(u:LegalUnit) SET u.active=false', { id });
           await tx.run('MATCH (d:LegalEntity {namespace:$ns,id:$id})-[:HAS_REFERENCE]->(r:LegalReference) DETACH DELETE r', { id });
           await tx.run(`MATCH (s:LegalEntity {namespace:$ns}) WHERE s.id=$id OR EXISTS {
             MATCH (:LegalEntity {namespace:$ns,id:$id})-[:HAS_UNIT]->(s) }
-            MATCH (s)-[r]->() WHERE r.owner_id=$id AND type(r) IN ['CITES','AMENDS','REPEALS','REPLACES','APPLIES'] DELETE r`, { id });
+            MATCH (s)-[r]->() WHERE r.owner_id=$id AND type(r) IN ['CITES','AMENDS','REPEALS','REPLACES','APPLIES','AUTHORIZED_BY','INTERPRETS'] DELETE r`, { id });
           const units = (graph.units || []).map(unit => ({ id: unit.id, position: unit.position || 0, parent: unit.parent_id || null, payload: JSON.stringify(unit) }));
           if (units.length) {
             await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id}) UNWIND $units AS item
@@ -289,9 +294,9 @@ class LawStore {
             await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id})
               MERGE (t:LegalEntity {namespace:$ns,id:$targetId}) ON CREATE SET t.placeholder=true
               SET t:LegalDocument
-              CREATE (r:LegalEntity:LegalReference {namespace:$ns,id:$refId,payload:$payload,review_status:'unreviewed',confidence:$confidence})
+              CREATE (r:LegalEntity:LegalReference {namespace:$ns,id:$refId,payload:$payload,relation_type:$relation,review_status:'unreviewed',confidence:$confidence})
               MERGE (d)-[:HAS_REFERENCE]->(r) MERGE (r)-[:TARGETS]->(t)`,
-            { id, targetId, refId, payload: JSON.stringify(ref), confidence: ref.confidence || 0 });
+            { id, targetId, refId, payload: JSON.stringify(ref), relation: ref.relation_type || 'mentions', confidence: ref.confidence || 0 });
             let to = targetId;
             if (targetUnitId !== targetId) {
               await tx.run(`MATCH (t:LegalEntity {namespace:$ns,id:$targetId})
@@ -305,7 +310,7 @@ class LawStore {
               MERGE (s)-[c:CITES {reference_id:$refId}]->(t)
               SET c.owner_id=$id,c.namespace=$ns,c.review_status='unreviewed',c.confidence=$confidence`,
             { id, refId, from, to, confidence: ref.confidence || 0 });
-            const relation = { amends: 'AMENDS', repeals: 'REPEALS', replaces: 'REPLACES', applies: 'APPLIES' }[ref.relation_type];
+            const relation = { amends: 'AMENDS', repeals: 'REPEALS', replaces: 'REPLACES', applies: 'APPLIES', authorized_by: 'AUTHORIZED_BY', interprets: 'INTERPRETS' }[ref.relation_type];
             if (relation) await tx.run(`MATCH (s:LegalEntity {namespace:$ns,id:$from}), (t:LegalEntity {namespace:$ns,id:$to})
               MERGE (s)-[r:${relation} {reference_id:$refId}]->(t)
               SET r.owner_id=$id,r.namespace=$ns,r.review_status='unreviewed',r.confidence=$confidence`,
@@ -384,11 +389,25 @@ class LawStore {
     });
   }
 
-  async list({ q = '', page = 1, category = '', sort = 'recent', type = '', sourceOnly = false } = {}) {
+  async list({ q = '', page = 1, category = '', sort = 'recent', type = '', sourceOnly = false,
+    phrase, exclude, yearFrom, yearTo, relation, cites } = {}) {
     if (!['', 'law'].includes(type)) throw fail('Unknown document type.', 400);
+    if ([yearFrom, yearTo].some(y => y && !/^[1-9]\d{3}$/.test(y)) || (yearFrom && yearTo && yearFrom > yearTo))
+      throw fail('Έλεγξε το εύρος των ετών.', 400);
+    const cited = lawTarget(cites);
+    if (cites && !cited) throw fail('Δώσε παραπομπή όπως άρθρο 5 ν. 4808/2021.', 400);
+    if (relation && !['mentions','amends','replaces','repeals','applies','authorized_by','interprets'].includes(relation))
+      throw fail('Unknown relationship.', 400);
     const target = lawTarget(q);
-    const tokens = target ? [target.number, target.year] : fold(q).match(/[\p{L}\p{N}]+/gu)?.slice(0, 20) || [];
-    const match = tokens.map(token => token + '*').join(' AND ');
+    const words = value => fold(value).match(/[\p{L}\p{N}]+/gu) || [];
+    const terms = target ? [target.number, target.year] : words(String(q || '').replace(/"([^"]+)"/g, ' ').replace(/\bAND\b/g, ' '));
+    const clauses = terms.slice(0, 20).map(token => token + '*');
+    for (const part of [phrase, ...Array.from(String(q || '').matchAll(/"([^"]+)"/g), m => m[1])]) {
+      if (part && words(part).length) clauses.push('"' + words(part).join(' ') + '"');
+    }
+    const excluded = words(exclude);
+    if (excluded.length && !clauses.length) clauses.push('*:*');
+    const match = clauses.concat(excluded.map(word => 'NOT ' + word + '*')).join(' AND ');
     const offset = (Math.max(1, parseInt(page, 10) || 1) - 1) * 30;
     const index = sourceOnly ? 'law_source_search' : 'law_search';
     let start = match ? 'CALL db.index.fulltext.queryNodes($index,$match) YIELD node AS d, score WHERE d.namespace=$ns AND d.imported=true' : 'MATCH (d:LegalDocument {namespace:$ns,imported:true})';
@@ -396,8 +415,23 @@ class LawStore {
     const categoryIds = Object.entries(require('../../config/law-collection.json')).filter(([, guide]) => guide.category === category).map(([id]) => id);
     if (category) start += (match ? ' AND' : ' WHERE') + ' d.id IN $categoryIds';
     if (type === 'law') start += (match || category ? ' AND' : ' WHERE') + " d.id STARTS WITH 'law:'";
+    const filters = [];
+    if (yearFrom || yearTo) filters.push("left(d.chronology_key,4) >= $yearFrom AND left(d.chronology_key,4) <= $yearTo AND d.chronology_key <> '9999'");
+    if (relation || cited) {
+      const conditions = [];
+      if (relation) conditions.push('r.relation_type=$relation OR (r.relation_type IS NULL AND r.payload CONTAINS $legacyRelation)');
+      if (cited) conditions.push('t.id=$cited');
+      if (cited?.article) conditions.push('u.id=$unit OR u.id STARTS WITH $child');
+      filters.push('EXISTS { MATCH (d)-[:HAS_REFERENCE]->(r:LegalReference)-[:TARGETS]->(t)' +
+        (cited?.article ? ' MATCH (r)-[:FROM_UNIT]->()-[c:CITES]->(u) WHERE c.reference_id=r.id AND ' : ' WHERE ') +
+        conditions.map(condition => '(' + condition + ')').join(' AND ') + ' }');
+    }
+    if (filters.length) start += (match || category || type ? ' AND ' : ' WHERE ') + filters.join(' AND ');
+    const unit = cited?.id + ':article:' + cited?.article + (cited?.paragraph ? ':paragraph:' + cited.paragraph : '');
     return this.read(async tx => {
       const params = { index, match, categoryIds, exact: target?.id || '', offset: neo4j.int(offset),
+        yearFrom: String(yearFrom || '1000'), yearTo: String(yearTo || '9998'),
+        relation, legacyRelation: '"relation_type":"' + relation + '"', cited: cited?.id, unit, child: unit + ':paragraph:',
         citation: target ? '(?s).*?(?<![0-9])' + target.number + '\\s*/\\s*' + target.year + '(?![0-9]).*' : '' };
       const total = (await tx.run(start + ' RETURN count(d) AS n', params)).records[0].get('n');
       const ordering = (target ? 'CASE WHEN d.id=$exact THEN 0 ELSE 1 END,' : '') +
@@ -422,8 +456,8 @@ class LawStore {
         RETURN r.payload AS payload, coalesce(t.imported,false) AS resolved,
           CASE WHEN u.id=t.id THEN coalesce(t.imported,false) ELSE coalesce(u.active,false) END AS target_resolved,
           coalesce(a.active,false) AS article_resolved ORDER BY r.id`, { id });
-      const incoming = await tx.run(`MATCH (d:LegalDocument {namespace:$ns,imported:true})-[:HAS_REFERENCE]->(:LegalReference)-[:TARGETS]->(:LegalEntity {namespace:$ns,id:$id})
-        RETURN DISTINCT d.id AS id,d.title AS title ORDER BY d.id`, { id });
+      const incoming = await tx.run(`MATCH (d:LegalDocument {namespace:$ns,imported:true})-[:HAS_REFERENCE]->(r:LegalReference)-[:TARGETS]->(:LegalEntity {namespace:$ns,id:$id})
+        RETURN d.id AS id,d.title AS title,collect(r.payload) AS links ORDER BY id`, { id });
       const sources = await tx.run('MATCH (:LegalEntity {namespace:$ns,id:$id})-[:HAS_SOURCE]->(s:Source) RETURN s ORDER BY s.id', { id });
       const annotations = sourceOnly ? null : await tx.run('MATCH (:LegalEntity {namespace:$ns,id:$id})-[:HAS_ANNOTATION]->(a:Annotation) RETURN a', { id });
       const revisions = sourceOnly ? null : await tx.run('MATCH (:LegalEntity {namespace:$ns,id:$id})-[:HAS_REVISION]->(r:Revision) RETURN r ORDER BY r.revision DESC', { id });
@@ -432,7 +466,11 @@ class LawStore {
       const document = this.summary(doc);
       return { document, sourceText: parse(doc.metadata).source_text || null, units,
         references: await supplementIndexedCitations(tx, units, references, document),
-        incoming: incoming.records.map(r => r.toObject()),
+        incoming: incoming.records.map(r => ({ id: r.get('id'), title: r.get('title'),
+          links: r.get('links').map(payload => {
+            const { from_unit_id, target_canonical_id, relation_type, raw_text } = parse(payload);
+            return { from_unit_id, target_canonical_id, relation_type, raw_text };
+          }) })),
         attachments: sources.records.map(r => { const p = r.get('s').properties; return { ...parse(p.payload), id: p.id, local_file: sourceOnly ? Boolean(p.local_file) : p.local_file || null }; }),
         annotation: annotations?.records.length ? this.annotationValue(annotations.records[0].get('a').properties) : { summary: '', notes: '', tags: [], revision: 0, marks: [] },
         revisions: (revisions?.records || []).map(r => { const p = r.get('r').properties; return { ...parse(p.payload), revision: p.revision, created_at: p.created_at }; }) };
@@ -440,6 +478,8 @@ class LawStore {
   }
 
   history(id) { return this.read(tx => historyFor(tx, id)); }
+  consolidation(id, date) { return this.read(tx => consolidation.dossier(tx, id, date)); }
+  reviewAmendment(input) { return this.write(tx => consolidation.review(tx, input)); }
   savedText(id, version, unit) { return this.read(tx => savedText(tx, id, version, unit)); }
   async passages(ids, query) {
     const phrase = fold(query).trim().replace(/\s+/gu, ' ').slice(0, 180);

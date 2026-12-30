@@ -13,19 +13,48 @@ function harness() {
   vm.runInContext(source.slice(source.indexOf('const gazetteDate ='),source.indexOf('function allowNavigation()')),context);
   return {$,state,context};
 }
-test('Gazette dashboard shows retained records independently of the local PDF archive',()=>{
-  const {$,context}=harness();
-  const data={summary:{saved:0,registered:2,withText:1,catalogued:3,complete:0},categories:[],
-    years:[{year:1833,series:'Α',total:3,saved:0,registered:2,withText:1,complete:false,percent:0,missing:[1,2,3],unexpected:[],sourceUrl:'https://example.org'}],
-    issues:[]};
-  context.data=data;
-  vm.runInContext('renderGazetteIndex(data)',context);
-  assert.match($('#gazette-stats').innerHTML,/ΦΕΚ καταχωρισμένα στη LawDB<\/span><strong class="stat-value">2/);
-  assert.match($('#gazette-stats').innerHTML,/ΦΕΚ με τοπικό αντίγραφο PDF<\/span><strong class="stat-value">0/);
-  assert.match($('#gazette-home-progress').textContent,/2 ΦΕΚ καταχωρισμένα στη LawDB · 1 με κείμενο πράξεων · 0 με τοπικό/);
-  assert.match($('#gazette-years').innerHTML,/2 καταχωρισμένα στη LawDB · 1 με κείμενο/);
-  assert.match($('#gazette-year-progress').innerHTML,/2 καταχωρισμένα στη LawDB · 1 με κείμενο πράξεων/);
-  assert.match($('#gazette-year-progress').innerHTML,/0 από 3 PDF/);
+test('Gazette progress uses catalogued issues, regardless of PDF availability and list filters', () => {
+  const { $, context } = harness();
+  const issue = { year: 1833, series: 'Α', inCatalogue: true, saved: false, documents: [] };
+  context.data = {
+    summary: { registered: 3, withText: 2 }, categories: [],
+    years: [{ year: 1833, series: 'Α', total: 3, openYear: true }],
+    issues: [
+      { ...issue, issue: 1, documents: [{ hasText: true, excerpt: true }, { hasText: false }] },
+      { ...issue, issue: 2, documentId: 'fek:Α:2:1833' },
+      { ...issue, issue: 4, saved: true },
+      { ...issue, issue: 5, inCatalogue: false, documents: [{ hasText: true }] },
+    ],
+  };
+  vm.runInContext('renderGazetteIndex(data)', context);
+  const progress = $('#gazette-year-progress').innerHTML;
+  assert.match(progress, /2 από 3 · 66,7%/);
+  assert.match(progress, /1 από 3 · 33,3%/);
+  assert.match(progress, /ανοιχτός/);
+  assert.match(progress, /Εκτός καταλόγου και ποσοστών · 1 φύλλο/);
+  assert.match($('#gazette-years').innerHTML, /2 \/ 3/);
+  assert.match($('#gazette-home-progress').textContent, /3 ΦΕΚ στη βιβλιοθήκη · 2 με κείμενο πράξεων/);
+  for (const id of ['stats', 'years', 'year-progress', 'issues']) {
+    assert.doesNotMatch($('#gazette-' + id).innerHTML, /PDF|NaN/);
+  }
+  for (const [status, numbers] of [['metadata', [2]], ['missing', [4]], ['text', [1, 5]]]) {
+    $('#gazette-status').value = status;
+    vm.runInContext('renderGazettes()', context);
+    assert.deepEqual([...$('#gazette-issues').innerHTML.matchAll(/ΦΕΚ Α (\d+)\/1833/g)].map(m => +m[1]), numbers);
+    assert.equal($('#gazette-year-progress').innerHTML, progress);
+  }
+});
+
+test('An unverified year shows counts without guessing catalogue coverage', () => {
+  const { $, context } = harness();
+  context.data = {
+    summary: { registered: 1, withText: 0 }, categories: [],
+    years: [{ year: 1900, series: 'Β', total: null }],
+    issues: [{ year: 1900, series: 'Β', issue: 70, documentId: 'scan', documents: [] }],
+  };
+  vm.runInContext('renderGazetteIndex(data)', context);
+  assert.match($('#gazette-year-progress').innerHTML, /Στη βιβλιοθήκη · <strong>1/);
+  assert.doesNotMatch($('#gazette-year-progress').innerHTML, /<progress|%/);
 });
 test('OCR progress shows the actual page being read and does not invent completed pages',()=>{
   const {$,context}=harness();

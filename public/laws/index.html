@@ -59,7 +59,7 @@
           <article id="topic-guide-detail" class="topic-guide-detail" aria-labelledby="topic-guide-title" hidden></article>
         </section>
         <section class="picks-home" aria-labelledby="picks-home-title"><div><p class="eyebrow">ΕΠΙΛΕΓΜΕΝΑ ΑΠΟ ΤΟ CODEX</p><h2 id="picks-home-title">Παράλογα, εξουσία και χρήσιμοι νόμοι.</h2><p>Εννέα αφορμές για διάβασμα, με εξήγηση και σύνδεση στην ίδια τη διάταξη.</p></div><a class="button primary" href="#picks" data-view="picks">Δες τις επιλογές →</a></section>
-        <section class="gazette-home" aria-labelledby="gazette-home-title"><div><p class="eyebrow">ΕΝΑ ΕΤΟΣ ΤΗ ΦΟΡΑ</p><h2 id="gazette-home-title">Πόσα ΦΕΚ έχουμε; Ποια λείπουν;</h2><p id="gazette-home-progress">Ευρετήριο ανά έτος και τεύχος, κατηγορίες και οδηγός αρίθμησης.</p></div><a class="button primary" href="#gazettes" data-view="gazettes">Ευρετήριο & πρόοδος →</a></section>
+        <section class="gazette-home" aria-labelledby="gazette-home-title"><div><p class="eyebrow">ΕΝΑ ΕΤΟΣ ΤΗ ΦΟΡΑ</p><h2 id="gazette-home-title">Πρόοδος συλλογής και εκκρεμότητες</h2><p id="gazette-home-progress">Ευρετήριο ανά έτος και τεύχος, κατηγορίες και οδηγός αρίθμησης.</p></div><a class="button primary" href="#gazettes" data-view="gazettes">Πρόοδος συλλογής →</a></section>
         <section class="home-statistics" aria-labelledby="home-stats-title">
           <div class="home-section-heading"><div><p class="eyebrow">Η ΣΥΛΛΟΓΗ ΣΕ ΑΡΙΘΜΟΥΣ</p><h2 id="home-stats-title">Τι υπάρχει στη βιβλιοθήκη σου;</h2></div><button class="text-link" type="button" data-home-query="">Άνοιγμα βιβλιοθήκης →</button></div>
           <p class="home-stats-description">Οι μετρήσεις ανανεώνονται αυτόματα. Νέο κείμενο σε υπάρχον τεκμήριο αυξάνει τα άρθρα ή τις παραγράφους· ο αριθμός των τεκμηρίων αυξάνει όταν προστίθεται νέο έγγραφο.</p>
@@ -152,9 +152,16 @@
           <p id="gazette-ai-review-status" role="status"></p>
           <progress id="gazette-ai-review-bar" max="100" aria-label="Πρόοδος Local AI"></progress>
         </section>
-        <div id="gazette-stats" class="stats" aria-label="Μοναδικά φύλλα ΦΕΚ"></div><p id="gazette-scope" class="gazette-scope">Τα συνολικά στοιχεία αφορούν τα έτη και τα τεύχη του ευρετηρίου.</p>
+        <div class="progress-refresh">
+          <span id="gazette-updated"></span>
+          <span id="gazette-loading" role="status">Φόρτωση στοιχείων…</span>
+          <button type="button" class="button secondary" id="gazette-refresh" data-retry-gazettes>Ανανέωση στοιχείων</button>
+        </div>
+        <div id="gazette-error" class="notice error" role="alert" hidden><span id="gazette-error-message"></span> <button type="button" class="text-link" data-retry-gazettes>Δοκίμασε ξανά</button></div>
+        <div id="gazette-stats" aria-label="Πρόοδος συλλογής"></div>
+        <p id="gazette-scope" class="gazette-scope">Τα συνολικά στοιχεία αφορούν τα έτη και τα τεύχη του ευρετηρίου.</p>
         <section class="gazette-section" aria-labelledby="gazette-years-title"><div class="home-section-heading"><div><p class="eyebrow">Ο ΣΤΟΧΟΣ ΜΑΣ</p><h2 id="gazette-years-title">Να συγκεντρώνουμε όλα τα ΦΕΚ, ένα έτος τη φορά</h2></div><a href="#gazette-numbering">Πώς διαβάζεται η αρίθμηση ↓</a></div><p>Επίλεξε έτος και τεύχος. Όπου υπάρχει ελεγμένος κατάλογος, οι αριθμοί δείχνουν πόσα από τα φύλλα του βρίσκονται στη βιβλιοθήκη και πόσα έχουν κείμενο πράξεων.</p><div id="gazette-years" class="gazette-years"></div></section>
-        <section class="gazette-section" aria-labelledby="gazette-index-title"><h2 id="gazette-index-title">Ευρετήριο φύλλων</h2><div class="gazette-filters"><label>Έτος<select id="gazette-year"></select></label><label>Τεύχος<select id="gazette-series"></select></label><label>Κατηγορία πράξεων<select id="gazette-category"><option value="">Όλες οι κατηγορίες</option></select></label><label>Διαθεσιμότητα<select id="gazette-status"><option value="">Όλα τα φύλλα</option><option value="missing">Χωρίς καταχώριση</option><option value="metadata">Καταχωρισμένα χωρίς κείμενο πράξεων</option><option value="text">Με κείμενο πράξεων</option></select></label><label>Αριθμός ή τίτλος<input id="gazette-search" type="search" placeholder="π.χ. 19 ή στρατός"></label></div>
+        <section class="gazette-section" aria-labelledby="gazette-index-title"><h2 id="gazette-index-title">Ευρετήριο φύλλων</h2><div class="gazette-filters"><label>Έτος<select id="gazette-year"></select></label><label>Τεύχος<select id="gazette-series"></select></label><label>Κατηγορία πράξεων<select id="gazette-category"><option value="">Όλες οι κατηγορίες</option></select></label><label>Διαθεσιμότητα<select id="gazette-status"><option value="">Όλα τα φύλλα</option><option value="missing">Χωρίς καταχώριση</option><option value="metadata">Καταχωρισμένα χωρίς κείμενο πράξεων</option><option value="text">Με κείμενο πράξεων</option><option value="mixed">Με μερική μεταγραφή πράξεων</option><option value="excerpt">Με αποσπάσματα</option></select></label><label>Αριθμός ή τίτλος<input id="gazette-search" type="search" placeholder="π.χ. 19 ή στρατός"></label></div>
           <div id="gazette-year-progress" class="gazette-year-progress" aria-live="polite"></div>
           <p id="gazette-result-count" role="status"></p><div id="gazette-issues" class="gazette-issues"></div><div id="gazette-pagination" class="gazette-pagination" aria-label="Σελίδες ευρετηρίου"></div>
         </section>
@@ -204,7 +211,7 @@
       </section>
 
       <section id="jobs-view" class="surface" hidden><div class="panel-heading"><h2>Ιστορικό εισαγωγών</h2><span>Αποθηκεύεται τοπικά</span></div><p class="page-help">Εδώ βλέπεις τι προστέθηκε στη βιβλιοθήκη και αν η εισαγωγή ολοκληρώθηκε. «Ενημερωμένα» σημαίνει ανανέωση αποθηκευμένων στοιχείων, όχι επιβεβαίωση ότι ο νόμος ισχύει σήμερα.</p><div id="job-list"></div></section>
-      <section id="settings-view" class="surface settings" hidden><p class="eyebrow">ΤΑ ΔΕΔΟΜΕΝΑ ΣΟΥ</p><h2>Μία εφαρμογή. Στον δικό σου υπολογιστή.</h2><p>Η αναζήτηση, τα αποθηκευμένα κείμενα, οι συνδέσεις και οι σημειώσεις λειτουργούν χωρίς σύνδεση με το Appofa.</p><dl><dt>Τοπική βάση Neo4j</dt><dd id="database-path"></dd><dt>Προαιρετική σύνδεση Appofa</dt><dd id="worker-status"></dd></dl><div class="backup-card"><div><h3>Κράτησε ένα αντίγραφο</h3><p>Το αντίγραφο γράφου JSON περιέχει τη βιβλιοθήκη, τις σημειώσεις και το ιστορικό σου. Τα αποθηκευμένα PDF βρίσκονται στον φάκελο files δίπλα στη βάση· κράτησε αντίγραφο και αυτού.</p></div><button id="backup" class="button primary">Λήψη αντιγράφου βάσης ↓</button></div>
+      <section id="settings-view" class="surface settings" hidden><p class="eyebrow">ΤΑ ΔΕΔΟΜΕΝΑ ΣΟΥ</p><h2>Μία εφαρμογή. Στον δικό σου υπολογιστή.</h2><p>Η αναζήτηση, τα αποθηκευμένα κείμενα, οι συνδέσεις και οι σημειώσεις λειτουργούν χωρίς σύνδεση με το Appofa.</p><dl><dt>Τοπική βάση Neo4j</dt><dd id="database-path"></dd><dt>Προαιρετική σύνδεση Appofa</dt><dd id="worker-status"></dd></dl><div class="backup-card"><div><h3>Κράτησε ένα αντίγραφο</h3><p>Το αντίγραφο γράφου JSON περιέχει τη βιβλιοθήκη, τις σημειώσεις και το ιστορικό σου. Οι σύνδεσμοι προς τα πρωτότυπα περιλαμβάνονται στο αντίγραφο. Αν διατηρείς παλιά τοπικά αρχεία στον φάκελο files, αντέγραψέ τα χωριστά.</p></div><button id="backup" class="button primary">Λήψη αντιγράφου βάσης ↓</button></div>
         <section id="release-panel" class="release-panel" aria-labelledby="release-heading" hidden>
           <h3 id="release-heading">Κοινόχρηστες συλλογές LawDB</h3>
           <p>Άνοιξε το αρχείο συνδρομής ενός εκδότη που εμπιστεύεσαι και επίλεξε έτος για λήψη και ανάγνωση χωρίς σύνδεση.</p>
@@ -268,6 +275,10 @@
   <dialog id="study-dialog" aria-labelledby="study-title">
     <div class="dialog-heading"><h2 id="study-title"></h2><button class="text-link" data-close="study-dialog" aria-label="Κλείσιμο">Κλείσιμο ×</button></div>
     <div id="study-content"></div>
+  </dialog>
+  <dialog id="progress-dialog" aria-labelledby="progress-title">
+    <div class="dialog-heading"><h2 id="progress-title"></h2><button class="text-link" type="button" data-close="progress-dialog">Κλείσιμο ×</button></div>
+    <div id="progress-list"></div><div class="pagination" id="progress-pages"></div>
   </dialog>
 </body>
 </html>

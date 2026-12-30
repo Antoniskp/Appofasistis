@@ -111,14 +111,20 @@ function renderCollectionProgress(stats) {
   // Older relays may provide just the total or combine excerpts with other text.
   const metadata = lawsMetadataOnly ?? (laws - text - scans);
   if (![text, scans, metadata].every(count) || text + scans + metadata !== laws) {
-    detail.textContent += ' · Δεν υπάρχουν αναλυτικά στοιχεία για το διαθέσιμο κείμενο.';
+    detail.textContent += state.gazetteRequest ? ' · Φόρτωση αναλυτικών στοιχείων…' : ' · Δεν υπάρχουν αναλυτικά στοιχεία για το διαθέσιμο κείμενο.';
     return;
   }
   const groups = count(limited) && limited <= text
-    ? [['Κείμενο χωρίς καταγεγραμμένες ελλείψεις', text - limited], ['Απόσπασμα ή κείμενο με περιορισμούς', limited]]
+    ? [['Κείμενο χωρίς καταγεγραμμένες ελλείψεις', text - limited, 'standard'], ['Απόσπασμα ή κείμενο με περιορισμούς', limited, 'limited']]
     : [['Κείμενο ή απόσπασμα', text]];
-  groups.push(['Μόνο σάρωση ΦΕΚ', scans], ['Μόνο στοιχεία πηγής', metadata]);
-  list.innerHTML = groups.map(([label, total]) => '<div><dt>' + label + '</dt><dd>' + number(total) + '</dd></div>').join('');
+  groups.push(['Μόνο σάρωση ΦΕΚ', scans, 'scan'], ['Μόνο στοιχεία πηγής', metadata, 'info']);
+  const html = groups.map(([label, total, key]) => {
+    const value = state.progressLists?.get(key)?.rows.length === total
+      ? '<button class="text-link" data-progress="' + key + '" aria-label="' + label + ' ' + total + '">' + number(total) + ' ↗</button>'
+      : number(total);
+    return '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>';
+  }).join('');
+  if (state.availabilityHtml !== html) list.innerHTML = state.availabilityHtml = html;
   list.hidden = false;
 }
 
@@ -136,11 +142,13 @@ async function refreshStatus() {
     notice('Για την αναβαθμισμένη αναζήτηση και τις επισημάνσεις, επανεκκίνησε την εφαρμογή αφού ολοκληρωθούν οι εργασίες εισαγωγής.');
   }
   const gazetteSignature = JSON.stringify([result.stats.lastUpdated, result.stats.textDocuments, result.stats.units, result.stats.documents]);
-  if ((!$('#sources-view').hidden || !$('#gazettes-view').hidden) && (state.gazetteSignature !== gazetteSignature || Date.now() - (state.gazetteLoadedAt || 0) > 60000)) {
-    void loadGazettes().catch(() => { state.gazetteSignature = null; });
+  const age = Date.now() - (state.gazetteLoadedAt || 0);
+  if ((!$('#sources-view').hidden || !$('#gazettes-view').hidden) && !state.gazetteRequest &&
+      (age > 60000 || (state.gazetteSignature !== gazetteSignature && age > 10000))) {
+    void loadGazettes();
     state.gazetteSignature = gazetteSignature;
   }
-  renderCollectionProgress(result.stats);
+  renderCollectionProgress(state.lawCoverage || result.stats);
   const labels = [['documents', 'Έγγραφα', 'στη βιβλιοθήκη'], ['units', 'Ενότητες κειμένου', 'άρθρα, παράγραφοι & λοιπό κείμενο'], ['references', 'Παραπομπές', 'μεταξύ διατάξεων'], ['attachments', 'Σύνδεσμοι πηγών', 'ΦΕΚ & συνοδευτικά']];
   $('#stats').innerHTML = labels.map(([key, title, caption]) => '<div class="stat" data-stat="' + key + '"><span class="stat-label">' + title + '</span><span class="stat-value">' + number(result.stats[key]) + '</span><span class="stat-caption">' + caption + '</span></div>').join('');
   const homeLabels = [
@@ -213,7 +221,7 @@ function switchView(view, updateUrl = true) {
   document.body.dataset.view = view;
   if (view !== 'library') document.body.classList.remove('reading-mode');
   $('#stats').hidden = true;
-  if (view === 'gazettes' && !state.gazettes) void loadGazettes().catch(error => notice(error.message, true));
+  if (view === 'gazettes' && !state.gazettes) void loadGazettes();
   if (view === 'sources') {
     window.study?.shelf();
     if (state.toolsLoading) window.dispatchEvent(new Event('collection-change'));
@@ -223,7 +231,7 @@ function switchView(view, updateUrl = true) {
   $('#page-title').textContent = { sources: 'Η νομοθεσία, βήμα βήμα.', library: 'Βιβλιοθήκη νομοθεσίας', justice: 'Η δικαιοσύνη, με απλά λόγια.', jobs: 'Ιστορικό εισαγωγών', settings: 'Τα δεδομένα στον υπολογιστή σου' }[view];
   $('#page-description').textContent = { sources: 'Μάθε πώς διαβάζεται ένας νόμος και βρες το κείμενο που σε ενδιαφέρει.', library: 'Νόμοι ανά θέμα, σύντομες εξηγήσεις και πρόσβαση στα πρωτότυπα κείμενα.', justice: 'Πώς λειτουργεί το σύστημα, τι μπορείς να κάνεις και πού θα βρεις βοήθεια.', jobs: 'Δες ποια έγγραφα προστέθηκαν και ποιες εισαγωγές χρειάζονται έλεγχο.', settings: 'Δες πού αποθηκεύονται τα δεδομένα σου και κράτησε αντίγραφο.' }[view];
   if (view === 'gazettes') {
-    $('#page-title').textContent = 'Ευρετήριο ΦΕΚ & πρόοδος';
+    $('#page-title').textContent = 'Πρόοδος συλλογής & ευρετήριο ΦΕΚ';
     $('#page-description').textContent = 'Τι έχουμε, τι λείπει και πώς διαβάζεται η αρίθμηση — ανά έτος και τεύχος.';
     renderGazettes();
     void loadGazetteReview();
@@ -260,13 +268,6 @@ function gazetteCoverage(group, issues) {
     extra: issues.length - inventory.length };
 }
 
-function gazetteMetric(label, count, total) {
-  if (!total) return '<p>' + label + ' · <strong>' + number(count) + '</strong></p>';
-  const percent = (100 * count / total).toLocaleString('el-GR', { maximumFractionDigits: 1 });
-  return '<label class="gazette-metric">' + label + '<strong>' + number(count) + ' από ' + number(total) +
-    ' · ' + percent + '%</strong><progress max="' + total + '" value="' + count + '"></progress></label>';
-}
-
 function gazetteGaps(label, rows) {
   if (!rows.length) return '';
   const next = rows[0];
@@ -276,8 +277,155 @@ function gazetteGaps(label, rows) {
     '</details>';
 }
 
+function athensDay(now = new Date()) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Athens' }).format(now);
+}
+
+function progressPeriods(today) {
+  const monday = new Date(today + 'T00:00:00Z');
+  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+  return [
+    ['today', 'Σήμερα', today],
+    ['week', 'Από Δευτέρα', monday.toISOString().slice(0, 10)],
+    ['month', 'Αυτόν τον μήνα', today.slice(0, 8) + '01'],
+  ];
+}
+
+const mixedIssue = row => issueState(row) === 'text' && row.documents.some(doc => !doc.hasText);
+const excerptIssue = row => row.documents.some(doc => doc.hasText && doc.excerpt);
+const issueTitle = row => 'ΦΕΚ ' + row.series + ' ' + row.issue + '/' + row.year;
+
+function progressCard(key, label, rows, total) {
+  state.progressLists.set(key, { label, rows });
+  const ratio = total ? (100 * rows.length / total).toLocaleString('el-GR', { maximumFractionDigits: 1 }) + '%' : '';
+  return '<button type="button" class="progress-card" data-progress="' + key + '">' +
+    '<span>' + esc(label) + '</span><strong>' + number(rows.length) + '</strong>' +
+    (ratio ? '<small>από ' + number(total) + ' · ' + ratio + '</small><progress aria-hidden="true" max="' +
+      total + '" value="' + rows.length + '"></progress>' : '') + '</button>';
+}
+
+function progressSection(title, cards, note = '') {
+  return '<section class="progress-section"><h2>' + title + '</h2><div class="progress-cards">' + cards +
+    '</div>' + (note ? '<p>' + note + '</p>' : '') + '</section>';
+}
+
+function actCards(issues, prefix) {
+  const acts = issues.flatMap(row => row.documents);
+  const text = acts.filter(doc => doc.hasText);
+  return progressCard(prefix + 'acts', 'Καταχωρισμένες πράξεις', acts) +
+    progressCard(prefix + 'transcribed', 'Πράξεις με κείμενο', text, acts.length) +
+    progressCard(prefix + 'pending', 'Πράξεις χωρίς κείμενο', acts.filter(doc => !doc.hasText)) +
+    progressCard(prefix + 'excerpts', 'Αποσπάσματα στις πράξεις με κείμενο', text.filter(doc => doc.excerpt));
+}
+
+function renderProgress(data, today) {
+  state.progressLists = new Map();
+  state.lawCoverage = null;
+  const catalogue = data.issues.filter(row => row.inCatalogue);
+  const registered = catalogue.filter(row => issueState(row) !== 'missing');
+  const text = registered.filter(row => issueState(row) === 'text');
+  const missing = catalogue.filter(row => issueState(row) === 'missing');
+  const extra = data.issues.filter(row => !row.inCatalogue);
+  const mixed = data.issues.filter(mixedIssue);
+  const checked = data.years.filter(group => group.total !== null);
+  const unchecked = data.years.filter(group => group.total === null);
+  let html = progressSection('Κάλυψη ελεγμένων καταλόγων',
+    progressCard('registered', 'ΦΕΚ στη βιβλιοθήκη', registered, catalogue.length) +
+    progressCard('text', 'ΦΕΚ με κείμενο πράξεων', text, catalogue.length) +
+    progressCard('missing', 'ΦΕΚ χωρίς καταχώριση', missing) +
+    progressCard('metadata', 'Καταχωρισμένα ΦΕΚ χωρίς κείμενο', registered.filter(row => issueState(row) === 'metadata')),
+    'Κάθε φύλλο μετρά μία φορά. Αρκεί κείμενο ή απόσπασμα μίας πράξης. Επίλεξε αριθμό για να δεις τις εγγραφές.') +
+    progressSection('Μεταγραφή πράξεων', actCards(data.issues, ''),
+      'Μετράμε μόνο τις γνωστές πράξεις της βιβλιοθήκης. Τα αποσπάσματα περιλαμβάνονται στις πράξεις με κείμενο.');
+  if (data.collection) {
+    const laws = data.collection.filter(doc => doc.id.startsWith('law:'));
+    const dated = data.collection.filter(doc => doc.firstTextDay && doc.firstTextDay <= today)
+      .sort((a, b) => b.firstTextDay.localeCompare(a.firstTextDay));
+    const unknown = data.collection.filter(doc => ['source_text', 'source_excerpt'].includes(doc.kind) && !doc.firstTextDay);
+    html += progressSection('Διαθεσιμότητα νόμων',
+      progressCard('standard', 'Κείμενο χωρίς γνωστούς περιορισμούς', laws.filter(doc => doc.kind === 'source_text')) +
+      progressCard('limited', 'Απόσπασμα ή περιορισμοί', laws.filter(doc => doc.kind === 'source_excerpt')) +
+      progressCard('scan', 'Σάρωση χωρίς μεταγραφή', laws.filter(doc => doc.kind === 'archival_scan')) +
+      progressCard('info', 'Μόνο στοιχεία νόμου', laws.filter(doc => ['parliament_metadata', 'gazette_metadata'].includes(doc.kind))),
+      'Η απουσία γνωστών περιορισμών δεν πιστοποιεί την ακρίβεια του κειμένου.') +
+      progressSection('Νέα κείμενα στη βιβλιοθήκη',
+        progressPeriods(today).map(([key, label, from]) =>
+          progressCard(key, label, dated.filter(doc => doc.firstTextDay >= from))).join('') +
+        progressCard('history', 'Όλο το ιστορικό', dated) +
+        (unknown.length ? progressCard('undated', 'Χωρίς ημερομηνία', unknown) : ''),
+        'Πρώτη αποθήκευση κειμένου ανά τεκμήριο που έχει σήμερα κείμενο, με ώρα Αθήνας. Οι διορθώσεις δεν μετρούν ξανά.');
+    // The homepage and drilldowns must describe the same snapshot, even behind an older relay.
+    const size = key => state.progressLists.get(key).rows.length;
+    state.lawCoverage = { laws: laws.length, lawsWithText: size('standard') + size('limited'),
+      lawsWithLimits: size('limited'), lawsWithScan: size('scan'), lawsMetadataOnly: size('info') };
+    renderCollectionProgress(state.lawCoverage);
+  } else {
+    html += '<p class="notice">Για ιστορικό και ανάλυση νόμων χρειάζεται επανεκκίνηση της ενημερωμένης εφαρμογής Appofasistis.</p>';
+  }
+  html += progressSection('Έλεγχος καταλόγων και εκκρεμότητες',
+    progressCard('checked', 'Έτη και τεύχη με ελεγμένο κατάλογο', checked) +
+    progressCard('unchecked', 'Έτη και τεύχη προς έλεγχο', unchecked) +
+    progressCard('extra', 'ΦΕΚ εκτός ελεγμένων καταλόγων', extra) +
+    progressCard('mixed', 'ΦΕΚ με μερική μεταγραφή πράξεων', mixed),
+    'Ο έλεγχος αφορά τους αριθμούς φύλλων του Εθνικού Τυπογραφείου. Μερική μεταγραφή σημαίνει ότι κάποιες γνωστές πράξεις έχουν κείμενο και άλλες όχι.');
+  $('#gazette-stats').innerHTML = html;
+  $('#gazette-home-progress').textContent = number(data.summary.registered) + ' ΦΕΚ στη βιβλιοθήκη · ' +
+    number(data.summary.withText) + ' με κείμενο πράξεων · ' + number(missing.length) + ' χωρίς καταχώριση στους ελεγμένους καταλόγους.';
+}
+
+function openProgress(key, page = 1) {
+  const list = state.progressLists.get(key);
+  if (!list) return;
+  const { label, rows } = list;
+  const size = 20;
+  const pages = Math.ceil(rows.length / size);
+  page = Math.max(1, Math.min(page, pages));
+  state.progressKey = key;
+  state.progressPage = page;
+  $('#progress-title').textContent = label + ' · ' + number(rows.length);
+  $('#progress-list').innerHTML = rows.slice((page - 1) * size, page * size).map(row => {
+    if (row.year) {
+      const title = row.issue ? issueTitle(row) : row.year + ' · Τεύχος ' + gazetteSeriesLabel(row.series);
+      const detail = row.issue ? (mixedIssue(row) ? 'Μερική μεταγραφή πράξεων' : issueLabels[issueState(row)]) :
+        row.verifiedAt ? 'Έλεγχος ' + gazetteDate(row.verifiedAt) : 'Χωρίς έλεγχο';
+      return '<button type="button" data-gazette-year="' + row.year + '" data-gazette-series="' + esc(row.series) +
+        '" data-issue="' + (row.issue || '') + '">' + esc(title) + '<small>' + esc(detail) + '</small></button>';
+    }
+    const detail = row.firstTextDay ? gazetteDate(row.firstTextDay) : row.category || '';
+    return '<button type="button" data-doc="' + esc(row.id) + '">' + esc(row.title || row.id) +
+      (detail ? '<small>' + esc(detail) + '</small>' : '') + '</button>';
+  }).join('') || '<p>Δεν υπάρχουν εγγραφές σε αυτή την ομάδα.</p>';
+  const move = (n, text) => '<button type="button" class="button secondary" data-progress-page="' + n + '">' + text + '</button>';
+  $('#progress-pages').innerHTML = pages > 1 ? (page > 1 ? move(page - 1, '← Πίσω') : '') +
+    '<span>' + page + ' / ' + pages + '</span>' + (page < pages ? move(page + 1, 'Επόμενα →') : '') : '';
+  const dialog = $('#progress-dialog');
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+}
+
 function loadGazettes() {
-  state.gazetteRequest ||= api('gazettes').then(result => { renderGazetteIndex(result); state.gazetteLoadedAt = Date.now(); }).finally(() => { state.gazetteRequest = null; });
+  if (state.gazetteRequest) return state.gazetteRequest;
+  const started = new Date();
+  $('#gazette-loading').hidden = false;
+  $('#gazette-refresh').disabled = true;
+  state.gazetteRequest = api('gazettes').then(result => {
+    renderGazetteIndex(result);
+    state.gazetteLoadedAt = Date.now();
+    $('#gazette-updated').textContent = 'Λήψη στοιχείων · ' +
+      started.toLocaleString('el-GR', { timeZone: 'Europe/Athens' }) + ' (Αθήνα)';
+    $('#gazette-error').hidden = true;
+  }).catch(() => {
+    const message = 'Δεν φορτώθηκε το ευρετήριο ΦΕΚ.' + (state.gazettes ? ' Εμφανίζονται τα προηγούμενα στοιχεία.' : '');
+    $('#gazette-error-message').textContent = message;
+    $('#gazette-error').hidden = false;
+    $('#gazette-home-progress').textContent = message;
+    state.gazetteLoadedAt = Date.now() - 30000;
+    state.gazetteFailed = true;
+  }).finally(() => {
+    $('#gazette-loading').hidden = true;
+    $('#gazette-refresh').disabled = false;
+    state.gazetteRequest = null;
+  });
   return state.gazetteRequest;
 }
 
@@ -329,7 +477,10 @@ function loadGazetteReview() {
 }
 
 function renderGazetteIndex(result) {
-  if (JSON.stringify(state.gazettes) === JSON.stringify(result)) return;
+  const today = athensDay();
+  if (!state.gazetteFailed && state.progressDay === today && JSON.stringify(state.gazettes) === JSON.stringify(result)) return;
+  state.gazetteFailed = false;
+  state.progressDay = today;
   state.gazettes = result;
   const years = [...new Set(result.years.map(group => group.year))];
   const selected = $('#gazette-year').value;
@@ -340,23 +491,15 @@ function renderGazetteIndex(result) {
   $('#gazette-category').value = result.categories.includes(category) ? category : '';
   renderGazetteSeries();
   const latestCheck = result.years.map(group => group.verifiedAt).filter(Boolean).sort().at(-1);
-  $('#gazette-scope').textContent = 'Κάθε φύλλο μετρά μία φορά. Αρκεί κείμενο ή απόσπασμα μίας πράξης για να μετρηθεί στα φύλλα με κείμενο.' +
-    (latestCheck ? ' Πιο πρόσφατος έλεγχος καταλόγου στις ' + gazetteDate(latestCheck) + '.' : '');
+  $('#gazette-scope').textContent = latestCheck ? 'Πιο πρόσφατος έλεγχος καταλόγου στις ' + gazetteDate(latestCheck) + '.' : '';
   const byYear = new Map();
-  let missing = 0;
   for (const row of result.issues) {
     const key = row.year + ':' + row.series;
     if (!byYear.has(key)) byYear.set(key, []);
     byYear.get(key).push(row);
-    if (row.inCatalogue && issueState(row) === 'missing') missing++;
   }
   state.gazetteGroups = byYear;
-  const { registered, withText } = result.summary;
-  $('#gazette-stats').innerHTML = [
-    ['ΦΕΚ στη βιβλιοθήκη', registered], ['Με κείμενο πράξεων', withText],
-    ['Καταχωρισμένα χωρίς κείμενο πράξεων', registered - withText], ['Χωρίς καταχώριση στους ελεγμένους καταλόγους', missing],
-  ].map(([label, count]) => '<div class="stat"><span class="stat-label">' + label +
-    '</span><strong class="stat-value">' + number(count) + '</strong></div>').join('');
+  renderProgress(result, today);
   $('#gazette-years').innerHTML = result.years.map(group => {
     const coverage = gazetteCoverage(group, byYear.get(group.year + ':' + group.series) || []);
     const total = coverage.total ? ' / ' + number(coverage.total) : '';
@@ -366,9 +509,8 @@ function renderGazetteIndex(result) {
       '<span>Με κείμενο <b>' + number(coverage.text) + total + '</b></span>' +
       (!total ? '<small>Άγνωστο σύνολο</small>' : group.openYear ? '<small>Ανοιχτός κατάλογος</small>' : '') + '</button>';
   }).join('');
-  $('#gazette-home-progress').textContent = number(registered) + ' ΦΕΚ στη βιβλιοθήκη · ' + number(withText) +
-    ' με κείμενο πράξεων · ' + number(missing) + ' ΦΕΚ των ελεγμένων καταλόγων λείπουν από τη βιβλιοθήκη.';
   renderGazettes(false);
+  if ($('#progress-dialog').open) openProgress(state.progressKey, state.progressPage);
 }
 
 function renderGazetteSeries() {
@@ -391,9 +533,13 @@ function renderGazettes(resetPage = true) {
   if (!group) { $('#gazette-year-progress').textContent = 'Δεν υπάρχουν διαθέσιμα στοιχεία.'; $('#gazette-issues').innerHTML = ''; return; }
   const issues = state.gazetteGroups.get(year + ':' + series) || [];
   const coverage = gazetteCoverage(group, issues);
+  const catalogue = group.total === null ? issues : issues.filter(row => row.inCatalogue);
+  const registered = catalogue.filter(row => issueState(row) !== 'missing');
   $('#gazette-year-progress').innerHTML = '<h3>' + year + ' · Τεύχος ' + esc(gazetteSeriesLabel(series)) + '</h3>' +
-    gazetteMetric('Στη βιβλιοθήκη', coverage.registered, coverage.total) +
-    gazetteMetric('Με κείμενο πράξεων', coverage.text, coverage.total) +
+    '<div class="progress-cards year-coverage">' +
+    progressCard('year-registered', 'Στη βιβλιοθήκη', registered, coverage.total) +
+    progressCard('year-text', 'Με κείμενο πράξεων', registered.filter(row => issueState(row) === 'text'), coverage.total) +
+    '</div>' +
     (!coverage.total ? '<p>Δεν υπάρχει επαληθευμένο σύνολο φύλλων για υπολογισμό ποσοστού.</p>' : '') +
     gazetteGaps('Χωρίς καταχώριση', coverage.missing) +
     gazetteGaps('Καταχωρισμένα χωρίς κείμενο πράξεων', coverage.metadata) +
@@ -401,16 +547,17 @@ function renderGazettes(resetPage = true) {
     (coverage.extra ? '<p>Εκτός καταλόγου και ποσοστών · ' + gazetteIssueCount(coverage.extra) + '.</p>' : '') +
     (group.sourceUrl ? '<p class="gazette-sources">' + sourceLink(group.sourceUrl, 'Κατάλογος Εθνικού Τυπογραφείου ↗') +
       (group.verifiedAt ? ' · Έλεγχος στις ' + gazetteDate(group.verifiedAt) : '') + '</p>' : '') +
-    '<p class="gazette-scope">Τα φίλτρα αλλάζουν μόνο τη λίστα. Το κείμενο μπορεί να είναι απόσπασμα μίας πράξης.</p>';
+    '<div class="progress-cards">' + actCards(issues, 'year-') + '</div>' +
+    '<p class="gazette-scope">Οι πράξεις αφορούν όλα τα γνωστά φύλλα του έτους και τεύχους. Τα φίλτρα αλλάζουν μόνο τη λίστα. Το κείμενο μπορεί να είναι απόσπασμα μίας πράξης.</p>';
   const rows = issues.filter(row => (!category || row.documents.some(doc => doc.category === category)) &&
-    (!status || issueState(row) === status) &&
+    (!status || (status === 'mixed' ? mixedIssue(row) : status === 'excerpt' ? excerptIssue(row) : issueState(row) === status)) &&
     (!query || (/^\d+$/.test(query) ? row.issue === Number(query) : foldQuery(row.documents.map(doc => doc.title).join(' ')).includes(query))));
   $('#gazette-result-count').textContent = gazetteIssueCount(rows.length) + ' στην προβολή' + (category ? ' · Κατηγορία: ' + category + '. Τα φύλλα χωρίς καταχωρισμένες πράξεις δεν ταξινομούνται ακόμη.' : ' · Κάθε φύλλο μετρά μία φορά.');
   const pageSize = 24;
   state.gazettePage = Math.max(1, Math.min(state.gazettePage || 1, Math.ceil(rows.length / pageSize) || 1));
   const offset = (state.gazettePage - 1) * pageSize;
   $('#gazette-pagination').innerHTML = rows.length > pageSize ? '<button class="button secondary" type="button" data-gazette-page="' + (state.gazettePage - 1) + '" ' + (state.gazettePage === 1 ? 'disabled' : '') + '>← Προηγούμενα</button><span>' + (offset + 1) + '–' + Math.min(offset + pageSize, rows.length) + ' / ' + rows.length + '</span><button class="button secondary" type="button" data-gazette-page="' + (state.gazettePage + 1) + '" ' + (offset + pageSize >= rows.length ? 'disabled' : '') + '>Επόμενα →</button>' : '';
-  $('#gazette-issues').innerHTML = rows.length ? rows.slice(offset, offset + pageSize).map(row => '<article class="gazette-issue is-' + issueState(row) + '"><div class="gazette-issue-heading"><h3>ΦΕΚ ' + esc(row.series) + ' ' + row.issue + '/' + row.year + '</h3><span class="gazette-badge">' + issueLabels[issueState(row)] + '</span></div><p>' + number(row.documents.length) + ' πράξεις στη βιβλιοθήκη · ' + number(row.documents.filter(doc => doc.hasText).length) + ' με κείμενο</p><div class="gazette-issue-actions">' + (row.documentId ? '<button class="text-link" type="button" data-doc="' + esc(row.documentId) + '">Άνοιγμα φύλλου →</button>' : '') + (row.sourceUrl ? sourceLink(row.sourceUrl, 'Επίσημο PDF ↗') : '') + '</div>' + (row.documents.length ? '<details><summary>Περιεχόμενα στη βιβλιοθήκη (' + row.documents.length + ')</summary><ul>' + row.documents.map(doc => '<li><button class="text-link" type="button" data-doc="' + esc(doc.id) + '">' + esc(doc.title) + '</button><small>' + esc(doc.category) + ' · ' + (doc.hasText ? doc.excerpt ? 'Απόσπασμα' : 'Κείμενο πράξης' : 'Χωρίς μεταγραφή') + '</small></li>').join('') + '</ul><p class="gazette-scope">Οι καταχωρισμένες πράξεις δεν αποτελούν πλήρη απογραφή περιεχομένων του φύλλου.</p></details>' : '<p class="gazette-scope">Δεν έχουν καταχωριστεί χωριστές πράξεις.</p>') + '</article>').join('') : '<p class="empty-list">Δεν βρέθηκαν φύλλα με αυτά τα φίλτρα. Διάλεξε «Όλα τα φύλλα» ή αφαίρεσε την κατηγορία / αναζήτηση.</p>';
+  $('#gazette-issues').innerHTML = rows.length ? rows.slice(offset, offset + pageSize).map(row => '<article class="gazette-issue is-' + issueState(row) + '"><div class="gazette-issue-heading"><h3>ΦΕΚ ' + esc(row.series) + ' ' + row.issue + '/' + row.year + '</h3><span class="gazette-badge">' + (mixedIssue(row) ? 'Μερική μεταγραφή πράξεων' : issueLabels[issueState(row)]) + '</span></div><p>' + number(row.documents.length) + ' πράξεις στη βιβλιοθήκη · ' + number(row.documents.filter(doc => doc.hasText).length) + ' με κείμενο</p><div class="gazette-issue-actions">' + (row.documentId ? '<button class="text-link" type="button" data-doc="' + esc(row.documentId) + '">Άνοιγμα φύλλου →</button>' : '') + (row.sourceUrl ? sourceLink(row.sourceUrl, 'Επίσημο PDF ↗') : '') + '</div>' + (row.documents.length ? '<details><summary>Περιεχόμενα στη βιβλιοθήκη (' + row.documents.length + ')</summary><ul>' + row.documents.map(doc => '<li><button class="text-link" type="button" data-doc="' + esc(doc.id) + '">' + esc(doc.title) + '</button><small>' + esc(doc.category) + ' · ' + (doc.hasText ? doc.excerpt ? 'Απόσπασμα' : 'Κείμενο πράξης' : 'Χωρίς μεταγραφή') + '</small></li>').join('') + '</ul><p class="gazette-scope">Οι καταχωρισμένες πράξεις δεν αποτελούν πλήρη απογραφή περιεχομένων του φύλλου.</p></details>' : '<p class="gazette-scope">Δεν έχουν καταχωριστεί χωριστές πράξεις.</p>') + '</article>').join('') : '<p class="empty-list">Δεν βρέθηκαν φύλλα με αυτά τα φίλτρα. Διάλεξε «Όλα τα φύλλα» ή αφαίρεσε την κατηγορία / αναζήτηση.</p>';
 }
 
 function allowNavigation() {
@@ -1086,6 +1233,10 @@ document.addEventListener('click', async event => {
       return;
     }
     if (button.hasAttribute('data-picks-category')) { renderEditorPicks(button.dataset.picksCategory); return; }
+    if (button.hasAttribute('data-retry-gazettes')) { await loadGazettes(); return; }
+    if (button.dataset.progress) { openProgress(button.dataset.progress); return; }
+    if (button.dataset.progressPage) { openProgress(state.progressKey, Number(button.dataset.progressPage)); return; }
+    if (button.closest('#progress-dialog') && (button.dataset.doc || button.dataset.gazetteYear)) $('#progress-dialog').close();
     if (button.hasAttribute('data-gazette-page')) {
       state.gazettePage = Number(button.dataset.gazettePage);
       renderGazettes(false);
@@ -1097,9 +1248,9 @@ document.addEventListener('click', async event => {
       $('#gazette-year').value = button.dataset.gazetteYear;
       renderGazetteSeries();
       $('#gazette-series').value = button.dataset.gazetteSeries;
-      $('#gazette-category').value = ''; $('#gazette-status').value = ''; $('#gazette-search').value = '';
+      $('#gazette-category').value = ''; $('#gazette-status').value = ''; $('#gazette-search').value = button.dataset.issue || '';
       renderGazettes();
-      $('#gazette-index-title').scrollIntoView({ block: 'start' });
+      $(button.dataset.issue ? '#gazette-result-count' : '#gazette-index-title').scrollIntoView({ block: 'start' });
       return;
     }
     if (button.dataset.justiceTarget) {
@@ -1308,7 +1459,7 @@ $('#backup').addEventListener('click', async event => {
     document.body.append(link);
     link.click();
     link.remove();
-    notice('Το αντίγραφο βάσης δημιουργήθηκε. Κράτησε και τον φάκελο files αν έχεις αποθηκεύσει PDF.');
+    notice('Το αντίγραφο βάσης δημιουργήθηκε. Το αντίγραφο περιλαμβάνει τα κείμενα, τις σημειώσεις και το ιστορικό.');
   } catch (error) { notice(error.message, true); }
   finally { button.disabled = false; }
 });

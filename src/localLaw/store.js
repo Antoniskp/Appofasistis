@@ -15,7 +15,7 @@ const parse = text => text ? JSON.parse(text) : null;
 const catalogueMetadata = text => { const { source_text, ...metadata } = parse(text) || {}; return JSON.stringify(metadata); };
 function reviewKind(kind, metadata) {
   if (kind !== 'source_text') return kind;
-  const doc = parse(metadata);
+  const doc = typeof metadata === 'string' ? parse(metadata) : metadata;
   return doc?.coverage_note || doc?.pdf_only_pages?.length ||
     ['excerpt', 'partial', 'pdf_only', 'scan_only'].includes(doc?.text_coverage) ? 'source_excerpt' : kind;
 }
@@ -314,7 +314,8 @@ class LawStore {
           const snapshot = JSON.stringify({ document: metadata, units: graph.units || [], references: graph.references || [], text_kind: sourceKind });
           await tx.run(`MATCH (d:LegalEntity {namespace:$ns,id:$id})
             MERGE (v:LegalEntity {namespace:$ns,id:$versionId}) ON CREATE SET v:TextVersion,v.payload=$payload,v.created_at=$now
-            MERGE (d)-[:HAS_TEXT_VERSION]->(v)`, { id, versionId: 'text-version:' + hash(id + snapshot), payload: snapshot, now });
+            SET v.text_kind=$kind
+            MERGE (d)-[:HAS_TEXT_VERSION]->(v)`, { id, versionId: 'text-version:' + hash(id + snapshot), payload: snapshot, now, kind: sourceKind });
         }
         await this.saveAttachments(tx, id, graph.attachments);
         await this.indexDocument(tx, id);
@@ -529,19 +530,37 @@ class LawStore {
   async knownDocuments() { return this.read(async tx => (await tx.run('MATCH (d:LegalDocument {namespace:$ns,imported:true}) RETURN coalesce(d.catalogue_metadata,d.metadata) AS metadata')).records.map(r => parse(r.get('metadata')))); }
   async gazetteIndex(inventories) {
     const { buildGazetteIndex } = require('./gazetteIndex');
+    // Older immutable snapshots end with text_kind. Read their large payloads only once.
+    this.versionKinds ||= {};
     const records = await this.read(async tx => (await tx.run(`MATCH (d:LegalDocument {namespace:$ns,imported:true})
+      OPTIONAL MATCH (d)-[:HAS_TEXT_VERSION]->(v:TextVersion)
+      WHERE d.text_kind='source_text'
+      WITH d, collect(CASE WHEN v IS NOT NULL THEN {id:v.id, created:v.created_at,
+        isText:coalesce(v.text_kind='source_text', $known[v.id], v.payload ENDS WITH '"text_kind":"source_text"}')} END) AS versions
       OPTIONAL MATCH (d)-[:HAS_UNIT]->(u:LegalUnit {active:true})
-      WITH d, count(u) AS units
+      WITH d, versions, count(u) AS units
       OPTIONAL MATCH (d)-[:HAS_SOURCE]->(s:Source)
-      RETURN d { .id,.title,.text_kind,.imported_at,.updated_at,metadata:d.catalogue_metadata } AS document, units, collect(s) AS sources`)).records.map(row => ({
+      RETURN d { .id,.title,.text_kind,.imported_at,.updated_at,metadata:d.catalogue_metadata } AS document, units, versions, collect(s) AS sources`,
+    { known: this.versionKinds })).records.map(row => ({
       document: this.summary(row.get('document')), units: row.get('units'),
+      firstText: row.get('versions').filter(version => {
+        this.versionKinds[version.id] = version.isText;
+        return version.isText && version.created;
+      }).map(version => version.created).sort()[0],
       sources: row.get('sources').map(source => {
         const p = source.properties;
         const name = p.local_file;
         return { ...parse(p.payload), available: Boolean(name && path.basename(name) === name && fs.existsSync(path.join(this.dataDirectory, 'files', name))) };
       }),
     })));
-    return buildGazetteIndex(records, inventories);
+    const index = buildGazetteIndex(records, inventories);
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Athens' });
+    // Public reader projection. Never include graph payloads, local paths or personal annotations.
+    index.collection = records.map(({ document: doc, firstText }) => ({
+      id: doc.canonical_id, title: doc.title, kind: reviewKind(doc.text_kind, doc),
+      ...(Number.isFinite(Date.parse(firstText)) && { firstTextDay: day.format(new Date(firstText)) }),
+    })).sort((a, b) => a.id.localeCompare(b.id));
+    return index;
   }
   async attachment(id) { return this.read(async tx => (await tx.run('MATCH (s:Source {namespace:$ns,id:$id}) RETURN s', { id })).records[0]?.get('s').properties || null); }
   async markDownloaded(id, name) { return this.write(tx => tx.run('MATCH (s:Source {namespace:$ns,id:$id}) SET s.local_file=$name', { id, name })); }

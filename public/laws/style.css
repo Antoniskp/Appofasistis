@@ -322,10 +322,33 @@ label{font-size:14px}label input,label textarea{font-size:15px}dialog p,.dialog-
   .law-finder h2 { font-size: 24px; }
 }
 
-.gazette-metric{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;font-size:14px}
-.gazette-metric strong{font-variant-numeric:tabular-nums;color:var(--green)}
-.gazette-metric progress{flex-basis:100%;height:14px;accent-color:var(--green)}
-.gazette-metric:first-of-type progress{accent-color:#537994}
 .gazette-year-progress details{margin-top:10px}
 .gazette-year-card>span{display:flex;width:100%;flex-wrap:wrap;justify-content:space-between;gap:4px;font-size:13px}
 .gazette-issue.is-metadata{border-top:3px solid #537994}
+
+/* Collection progress and record lists */
+.progress-refresh{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-bottom:20px;color:#51665a;font-size:13px}
+.progress-refresh button{margin-left:auto}
+.progress-section{margin:0 0 24px}
+.progress-section h2{margin:0 0 12px;font:23px/1.35 Georgia,serif;color:var(--ink)}
+.progress-section p{font-size:13px;line-height:1.55;color:#54685e;margin:9px 0 0}
+.progress-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.progress-card{font:inherit;text-align:left;background:#fff;color:var(--ink);border:1px solid #d6dfd5;border-radius:6px;display:flex;flex-direction:column;align-items:stretch;gap:7px;position:relative;padding:16px;min-width:0}
+.progress-card::after{content:'↗';position:absolute;top:12px;right:12px;color:#57735f}
+.progress-card:hover,.progress-card:focus-visible,#progress-list button:hover{background:#edf4e9;border-color:#759371}
+.progress-card span{font-size:13px;line-height:1.45;padding-right:15px;overflow-wrap:anywhere;min-height:2.9em}
+.progress-card strong{font:30px/1.1 Georgia,serif;font-variant-numeric:tabular-nums;color:var(--green)}
+.progress-card small{margin-top:auto;font-size:13px;color:#445f50}
+.progress-card progress{accent-color:var(--green);width:100%;height:11px}
+.progress-card[data-progress=missing] strong,.progress-card[data-progress$=pending] strong{color:#905419}
+.gazette-year-progress .progress-cards{margin:18px 0}
+#progress-dialog{width:min(720px,94vw);padding:22px}
+#progress-dialog .dialog-heading{position:sticky;top:-22px;background:#fff;gap:15px;padding:12px 0;align-items:baseline}
+#progress-dialog .dialog-heading h2{font-size:23px;line-height:1.35}
+#progress-dialog .dialog-heading button{flex:none}
+#progress-list button{display:block;width:100%;text-align:left;color:var(--ink);font:inherit;line-height:1.55;overflow-wrap:anywhere;padding:12px;border:0;border-top:1px solid var(--line);background:#fff}
+#progress-list small{display:block;color:#56705c;margin-top:3px}
+#progress-pages{align-items:center}
+@media(max-width:1050px){.progress-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.progress-card{padding:12px}.progress-card strong{font-size:25px}.progress-card span{font-size:12px}.progress-cards{gap:7px}.gazette-year-progress .progress-card{padding:9px}}
+.progress-cards.year-coverage{grid-template-columns:repeat(2,minmax(0,1fr))}

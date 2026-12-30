@@ -3191,6 +3191,28 @@
           "insertions": []
         }
       ]
+    },
+    {
+      "number": "5370",
+      "year": "2026",
+      "pdf_sha256": "ecbafbb966a4647d6245ee01cf7ae05a2f235c795a26c99d8f7c4660e545d943",
+      "review_basis": "Rendered PDF pages 31 and 32 show native Myriad article text and road-sign graphics. Embedded GrHelvetica/Calibri contains duplicate earlier typesetting, including extra article headings. Retain the native body only and preserve the original road-sign graphics in the PDF.",
+      "pages": [
+        {
+          "page": 31,
+          "native_fonts": [
+            "/JRKWCL+MyriadPro-Regular",
+            "/JRKWCL+MyriadPro-Semibold"
+          ]
+        },
+        {
+          "page": 32,
+          "native_fonts": [
+            "/JRKWCL+MyriadPro-Regular",
+            "/JRKWCL+MyriadPro-Semibold"
+          ]
+        }
+      ]
     }
   ]
 }

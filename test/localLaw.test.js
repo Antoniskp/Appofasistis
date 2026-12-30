@@ -51,7 +51,14 @@ graphTest('Gazette metadata is searchable, cannot overwrite text, and upgrades i
   assert.equal(counts.lawsWithText, 0);
   assert.equal(counts.lawsMetadataOnly, 1);
   assert.equal(counts.metadataDocuments, 1);
+  assert.equal((await store.gazetteIndex([])).collection[0].firstTextDay, undefined);
+  await store.write(tx => tx.run("MATCH (v:TextVersion {namespace:$ns}) SET v.created_at='2020-01-01T00:00:00Z' REMOVE v.text_kind"));
   await store.saveGraphs([graph()], 'source_text', { requireMissingSource: true });
+  await store.write(tx => tx.run("MATCH (v:TextVersion {namespace:$ns,text_kind:'source_text'}) SET v.created_at='2025-12-31T23:00:00Z' REMOVE v.text_kind"));
+  const first = (await store.gazetteIndex([])).collection[0];
+  assert.equal(first.firstTextDay, '2026-01-01');
+  assert.deepEqual(Object.keys(first).sort(), ['firstTextDay', 'id', 'kind', 'title']);
+  assert.deepEqual((await store.gazetteIndex([])).collection[0], first);
   assert.equal((await save()).created, 0);
   assert.equal((await store.get(id)).document.text_kind, 'source_text');
   assert.equal((await store.cachedStats()).lawsWithText, 1);

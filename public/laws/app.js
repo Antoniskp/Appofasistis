@@ -285,8 +285,8 @@ function switchView(view, updateUrl = true) {
   $('#page-title').textContent = { sources: 'Η νομοθεσία, βήμα βήμα.', library: 'Βιβλιοθήκη νομοθεσίας', justice: 'Η δικαιοσύνη, με απλά λόγια.', jobs: 'Ιστορικό εισαγωγών', settings: 'Τα δεδομένα στον υπολογιστή σου' }[view];
   $('#page-description').textContent = { sources: 'Μάθε πώς διαβάζεται ένας νόμος και βρες το κείμενο που σε ενδιαφέρει.', library: 'Νόμοι ανά θέμα, σύντομες εξηγήσεις και πρόσβαση στα πρωτότυπα κείμενα.', justice: 'Πώς λειτουργεί το σύστημα, τι μπορείς να κάνεις και πού θα βρεις βοήθεια.', jobs: 'Δες ποια έγγραφα προστέθηκαν και ποιες εισαγωγές χρειάζονται έλεγχο.', settings: 'Δες πού αποθηκεύονται τα δεδομένα σου και κράτησε αντίγραφο.' }[view];
   if (view === 'gazettes') {
-    $('#page-title').textContent = 'Πρόοδος συλλογής & ευρετήριο ΦΕΚ';
-    $('#page-description').textContent = 'Τι έχουμε, τι λείπει και πώς διαβάζεται η αρίθμηση — ανά έτος και τεύχος.';
+    $('#page-title').textContent = 'Ευρετήριο ΦΕΚ';
+    $('#page-description').textContent = 'Διάλεξε έτος και τεύχος. Για το ΦΕΚ Α 184/2020, επίλεξε 2020 και Α και γράψε 184.';
     renderGazettes();
     void loadGazetteReview();
   }
@@ -554,15 +554,20 @@ function renderGazetteIndex(result) {
   }
   state.gazetteGroups = byYear;
   renderProgress(result, today);
-  $('#gazette-years').innerHTML = result.years.map(group => {
+  const seriesGroups = new Map();
+  for (const group of result.years) {
+    if (!seriesGroups.has(group.series)) seriesGroups.set(group.series, []);
     const coverage = gazetteCoverage(group, byYear.get(group.year + ':' + group.series) || []);
     const total = coverage.total ? ' / ' + number(coverage.total) : '';
-    return '<button type="button" class="gazette-year-card" data-gazette-year="' + group.year + '" data-gazette-series="' + esc(group.series) +
-      '"><strong>' + group.year + ' <small>· Τεύχος ' + esc(gazetteSeriesLabel(group.series)) + '</small></strong>' +
-      '<span>Στη βιβλιοθήκη <b>' + number(coverage.registered) + total + '</b></span>' +
-      '<span>Με κείμενο <b>' + number(coverage.text) + total + '</b></span>' +
-      (!total ? '<small>Άγνωστο σύνολο</small>' : group.openYear ? '<small>Ανοιχτός κατάλογος</small>' : '') + '</button>';
-  }).join('');
+    const label = group.year + ' · Τεύχος ' + gazetteSeriesLabel(group.series) +
+      ' · Στη βιβλιοθήκη ' + number(coverage.registered) + total + ' · Με κείμενο ' + number(coverage.text) + total +
+      (!total ? ' · Άγνωστο σύνολο' : group.openYear ? ' · Ανοιχτός κατάλογος' : '');
+    seriesGroups.get(group.series).push('<button type="button" data-gazette-year="' + group.year +
+      '" data-gazette-series="' + esc(group.series) + '" aria-label="' + esc(label) + '" title="' + esc(label) +
+      '">' + group.year + '</button>');
+  }
+  $('#gazette-years').innerHTML = Array.from(seriesGroups, ([series, buttons]) =>
+    '<h3>Τεύχος ' + esc(gazetteSeriesLabel(series)) + '</h3><div class="year-options">' + buttons.join('') + '</div>').join('');
   renderGazettes(false);
   if ($('#progress-dialog').open) openProgress(state.progressKey, state.progressPage);
 }
@@ -584,6 +589,7 @@ function renderGazettes(resetPage = true) {
   const query = foldQuery($('#gazette-search').value.trim());
   const group = data.years.find(group => group.year === year && group.series === series);
   document.querySelectorAll('[data-gazette-year]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.gazetteYear) === year && button.dataset.gazetteSeries === series)));
+  $('#gazette-selection').textContent = group ? 'Κάλυψη για το ' + year + ' · Τεύχος ' + gazetteSeriesLabel(series) : 'Στοιχεία έτους';
   if (!group) { $('#gazette-year-progress').textContent = 'Δεν υπάρχουν διαθέσιμα στοιχεία.'; $('#gazette-issues').innerHTML = ''; return; }
   const issues = state.gazetteGroups.get(year + ':' + series) || [];
   const coverage = gazetteCoverage(group, issues);
@@ -606,12 +612,32 @@ function renderGazettes(resetPage = true) {
   const rows = issues.filter(row => (!category || row.documents.some(doc => doc.category === category)) &&
     (!status || (status === 'mixed' ? mixedIssue(row) : status === 'excerpt' ? excerptIssue(row) : issueState(row) === status)) &&
     (!query || (/^\d+$/.test(query) ? row.issue === Number(query) : foldQuery(row.documents.map(doc => doc.title).join(' ')).includes(query))));
-  $('#gazette-result-count').textContent = gazetteIssueCount(rows.length) + ' στην προβολή' + (category ? ' · Κατηγορία: ' + category + '. Τα φύλλα χωρίς καταχωρισμένες πράξεις δεν ταξινομούνται ακόμη.' : ' · Κάθε φύλλο μετρά μία φορά.');
+  $('#gazette-result-count').textContent = gazetteIssueCount(rows.length) + ' · Τεύχος ' + gazetteSeriesLabel(series) + ' · ' + year +
+    (category ? ' · ' + category + ' (μόνο ταξινομημένες πράξεις)' : '');
   const pageSize = 24;
   state.gazettePage = Math.max(1, Math.min(state.gazettePage || 1, Math.ceil(rows.length / pageSize) || 1));
   const offset = (state.gazettePage - 1) * pageSize;
   $('#gazette-pagination').innerHTML = rows.length > pageSize ? '<button class="button secondary" type="button" data-gazette-page="' + (state.gazettePage - 1) + '" ' + (state.gazettePage === 1 ? 'disabled' : '') + '>← Προηγούμενα</button><span>' + (offset + 1) + '–' + Math.min(offset + pageSize, rows.length) + ' / ' + rows.length + '</span><button class="button secondary" type="button" data-gazette-page="' + (state.gazettePage + 1) + '" ' + (offset + pageSize >= rows.length ? 'disabled' : '') + '>Επόμενα →</button>' : '';
-  $('#gazette-issues').innerHTML = rows.length ? rows.slice(offset, offset + pageSize).map(row => '<article class="gazette-issue is-' + issueState(row) + '"><div class="gazette-issue-heading"><h3>ΦΕΚ ' + esc(row.series) + ' ' + row.issue + '/' + row.year + '</h3><span class="gazette-badge">' + (mixedIssue(row) ? 'Μερική μεταγραφή πράξεων' : issueLabels[issueState(row)]) + '</span></div><p>' + number(row.documents.length) + ' πράξεις στη βιβλιοθήκη · ' + number(row.documents.filter(doc => doc.hasText).length) + ' με κείμενο</p><div class="gazette-issue-actions">' + (row.documentId ? '<button class="text-link" type="button" data-doc="' + esc(row.documentId) + '">Άνοιγμα φύλλου →</button>' : '') + (row.sourceUrl ? sourceLink(row.sourceUrl, 'Επίσημο PDF ↗') : '') + '</div>' + (row.documents.length ? '<details><summary>Περιεχόμενα στη βιβλιοθήκη (' + row.documents.length + ')</summary><ul>' + row.documents.map(doc => '<li><button class="text-link" type="button" data-doc="' + esc(doc.id) + '">' + esc(doc.title) + '</button><small>' + esc(doc.category) + ' · ' + (doc.hasText ? doc.excerpt ? 'Απόσπασμα' : 'Κείμενο πράξης' : 'Χωρίς μεταγραφή') + '</small></li>').join('') + '</ul><p class="gazette-scope">Οι καταχωρισμένες πράξεις δεν αποτελούν πλήρη απογραφή περιεχομένων του φύλλου.</p></details>' : '<p class="gazette-scope">Δεν έχουν καταχωριστεί χωριστές πράξεις.</p>') + '</article>').join('') : '<p class="empty-list">Δεν βρέθηκαν φύλλα με αυτά τα φίλτρα. Διάλεξε «Όλα τα φύλλα» ή αφαίρεσε την κατηγορία / αναζήτηση.</p>';
+  const titleSearch = query && !/^\d+$/.test(query);
+  $('#gazette-issues').innerHTML = rows.length ? rows.slice(offset, offset + pageSize).map(row => renderGazetteIssue(row, titleSearch)).join('') :
+    '<p class="empty-list">Δεν βρέθηκαν φύλλα. Έλεγξε το έτος και το τεύχος ή αφαίρεσε κάποιο φίλτρο.</p>';
+}
+
+function renderGazetteIssue(row, showTitles) {
+  const status = issueState(row);
+  const label = mixedIssue(row) ? 'Μερική μεταγραφή' : excerptIssue(row) ? 'Περιλαμβάνει απόσπασμα' : issueLabels[status];
+  const actions = (row.documentId ? '<button class="text-link" type="button" data-doc="' + esc(row.documentId) + '">Άνοιγμα φύλλου →</button>' : '') +
+    (row.sourceUrl ? sourceLink(row.sourceUrl, 'Επίσημο PDF ↗') : '');
+  const documents = row.documents.map(doc => {
+    const kind = doc.hasText ? doc.excerpt ? 'Απόσπασμα' : 'Κείμενο πράξης' : 'Χωρίς μεταγραφή';
+    return '<li><button class="text-link" type="button" data-doc="' + esc(doc.id) + '">' + esc(doc.title) +
+      '</button><small>' + esc(doc.category) + ' · ' + kind + '</small></li>';
+  }).join('');
+  return '<article class="gazette-issue is-' + status + '"><div class="gazette-issue-heading"><h3>' +
+    esc(issueTitle(row)) + '</h3><span class="gazette-badge">' + esc(label) + '</span></div>' +
+    (actions ? '<div class="gazette-issue-actions">' + actions + '</div>' : '') +
+    (documents ? '<details' + (showTitles ? ' open' : '') + '><summary>Πράξεις στη βιβλιοθήκη (' + number(row.documents.length) + ')</summary><ul>' +
+      documents + '</ul></details>' : '') + '</article>';
 }
 
 function allowNavigation() {
@@ -1381,7 +1407,13 @@ document.addEventListener('click', async event => {
       $('#gazette-year').value = button.dataset.gazetteYear;
       renderGazetteSeries();
       $('#gazette-series').value = button.dataset.gazetteSeries;
-      $('#gazette-category').value = ''; $('#gazette-status').value = ''; $('#gazette-search').value = button.dataset.issue || '';
+      const picker = button.closest('.gazette-picker');
+      if (picker) {
+        picker.open = false;
+        picker.querySelector('summary').focus({ preventScroll: true });
+      } else {
+        $('#gazette-category').value = ''; $('#gazette-status').value = ''; $('#gazette-search').value = button.dataset.issue || '';
+      }
       renderGazettes();
       $(button.dataset.issue ? '#gazette-result-count' : '#gazette-index-title').scrollIntoView({ block: 'start' });
       return;

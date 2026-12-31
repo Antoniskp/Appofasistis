@@ -169,14 +169,34 @@
           <button type="button" class="button secondary" id="gazette-refresh" data-retry-gazettes>Ανανέωση στοιχείων</button>
         </div>
         <div id="gazette-error" class="notice error" role="alert" hidden><span id="gazette-error-message"></span> <button type="button" class="text-link" data-retry-gazettes>Δοκίμασε ξανά</button></div>
-        <div id="gazette-stats" aria-label="Πρόοδος συλλογής"></div>
-        <p id="gazette-scope" class="gazette-scope">Τα συνολικά στοιχεία αφορούν τα έτη και τα τεύχη του ευρετηρίου.</p>
-        <section class="gazette-section" aria-labelledby="gazette-years-title"><div class="home-section-heading"><div><p class="eyebrow">Ο ΣΤΟΧΟΣ ΜΑΣ</p><h2 id="gazette-years-title">Να συγκεντρώνουμε όλα τα ΦΕΚ, ένα έτος τη φορά</h2></div><a href="#gazette-numbering">Πώς διαβάζεται η αρίθμηση ↓</a></div><p>Επίλεξε έτος και τεύχος. Όπου υπάρχει ελεγμένος κατάλογος, οι αριθμοί δείχνουν πόσα από τα φύλλα του βρίσκονται στη βιβλιοθήκη και πόσα έχουν κείμενο πράξεων.</p><div id="gazette-years" class="gazette-years"></div></section>
-        <section class="gazette-section" aria-labelledby="gazette-index-title"><h2 id="gazette-index-title">Ευρετήριο φύλλων</h2><div class="gazette-filters"><label>Έτος<select id="gazette-year"></select></label><label>Τεύχος<select id="gazette-series"></select></label><label>Κατηγορία πράξεων<select id="gazette-category"><option value="">Όλες οι κατηγορίες</option></select></label><label>Διαθεσιμότητα<select id="gazette-status"><option value="">Όλα τα φύλλα</option><option value="missing">Χωρίς καταχώριση</option><option value="metadata">Καταχωρισμένα χωρίς κείμενο πράξεων</option><option value="text">Με κείμενο πράξεων</option><option value="mixed">Με μερική μεταγραφή πράξεων</option><option value="excerpt">Με αποσπάσματα</option></select></label><label>Αριθμός ή τίτλος<input id="gazette-search" type="search" placeholder="π.χ. 19 ή στρατός"></label></div>
-          <div id="gazette-year-progress" class="gazette-year-progress" aria-live="polite"></div>
+        <section class="gazette-section gazette-browser" aria-labelledby="gazette-index-title">
+          <div class="home-section-heading">
+            <h2 id="gazette-index-title">Αναζήτηση φύλλου</h2>
+            <a href="#gazette-numbering">Πώς διαβάζω έναν αριθμό ΦΕΚ;</a>
+          </div>
+          <div class="gazette-filters">
+            <label>Έτος<select id="gazette-year"></select></label>
+            <label>Τεύχος<select id="gazette-series"></select></label>
+            <label>Κατηγορία πράξης<select id="gazette-category"><option value="">Όλες οι κατηγορίες</option></select></label>
+            <label>Διαθεσιμότητα<select id="gazette-status"><option value="">Όλα τα φύλλα</option><option value="missing">Χωρίς καταχώριση</option><option value="metadata">Μόνο στοιχεία φύλλου ή πράξεων</option><option value="text">Με κείμενο πράξεων</option><option value="mixed">Με μερική μεταγραφή πράξεων</option><option value="excerpt">Με αποσπάσματα</option></select></label>
+            <label>Αριθμός φύλλου ή λέξεις από τον τίτλο πράξης<input id="gazette-search" type="search" placeholder="π.χ. 19 ή στρατός"></label>
+          </div>
+          <details class="gazette-picker">
+            <summary>Όλα τα έτη ανά τεύχος</summary>
+            <div id="gazette-years"></div>
+          </details>
+          <details class="gazette-breakdown">
+            <summary id="gazette-selection">Στοιχεία επιλεγμένου έτους</summary>
+            <div id="gazette-year-progress" class="gazette-year-progress"></div>
+          </details>
           <p id="gazette-result-count" role="status"></p><div id="gazette-issues" class="gazette-issues"></div><div id="gazette-pagination" class="gazette-pagination" aria-label="Σελίδες ευρετηρίου"></div>
         </section>
-        <section id="gazette-numbering" class="gazette-section" aria-labelledby="gazette-numbering-title"><p class="eyebrow">ΟΔΗΓΟΣ ΑΡΙΘΜΗΣΗΣ</p><h2 id="gazette-numbering-title">Τρεις διαφορετικοί αριθμοί.</h2><div class="gazette-numbering">
+        <details class="gazette-totals gazette-section">
+          <summary>Στατιστικά για ολόκληρη τη συλλογή</summary>
+        <div id="gazette-stats" aria-label="Πρόοδος συλλογής"></div>
+        <p id="gazette-scope" class="gazette-scope">Τα συνολικά στοιχεία αφορούν τα έτη και τα τεύχη του ευρετηρίου.</p>
+        </details>
+        <section id="gazette-numbering" class="gazette-section" aria-labelledby="gazette-numbering-title"><p class="eyebrow">ΟΔΗΓΟΣ ΑΡΙΘΜΗΣΗΣ</p><h2 id="gazette-numbering-title">Τι σημαίνει ΦΕΚ Α 184/2020;</h2><div class="gazette-numbering">
           <article><span class="structure-example">Ν. 4727/2020</span><h3>Ο νόμος</h3><p>4727 είναι ο αριθμός του νόμου και 2020 το έτος του. Η αρίθμηση των νόμων συνεχίζεται μεταξύ ετών μέσα στην ίδια περίοδο αρίθμησης· δεν ξαναρχίζει κάθε Ιανουάριο. Ιστορικά άλλαξε σύστημα και περιλαμβάνει ελληνικά αριθμητικά σύμβολα και αναριθμήσεις.</p></article>
           <article><span class="structure-example">ΦΕΚ Α 184/2020</span><h3>Το φύλλο δημοσίευσης</h3><p>Α είναι το τεύχος, 184 ο αριθμός φύλλου, 2020 το έτος. Κάθε τεύχος έχει δική του αρίθμηση που αρχίζει από 1 κάθε έτος. Ένα φύλλο μπορεί να περιέχει πολλές πράξεις. Ο Ν. 4727/2020 δημοσιεύθηκε στο ΦΕΚ Α 184/2020.</p></article>
           <article><span class="structure-example">Άρθρο 27 · παρ. 1 · περ. α΄</span><h3>Η διάταξη μέσα στο κείμενο</h3><p>Τα άρθρα, οι παράγραφοι και οι περιπτώσεις σε οδηγούν σε συγκεκριμένο σημείο μιας πράξης. Δεν είναι αριθμοί ΦΕΚ. Στα παλιά κείμενα διατηρούμε την αρχική αρίθμηση και τα §, χωρίς να επινοούμε άρθρα.</p></article>

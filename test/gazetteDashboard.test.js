@@ -14,6 +14,26 @@ function harness() {
   vm.runInContext(source.slice(source.indexOf('const gazetteDate ='),source.indexOf('function allowNavigation()')),context);
   return {$,state,context};
 }
+test('Year choices are grouped by series and title searches reveal the matching issue contents', () => {
+  const { $, context } = harness();
+  context.data = {
+    summary: { registered: 1, withText: 1 }, categories: [],
+    years: ['Α', 'Β'].map(series => ({ year: 2020, series, total: 1 })),
+    issues: [{ year: 2020, series: 'Α', issue: 184, inCatalogue: true,
+      documents: [{ id: 'a', title: 'Ψηφιακή διακυβέρνηση', hasText: true }] }],
+  };
+  vm.runInContext('renderGazetteIndex(data)', context);
+  assert.match($('#gazette-years').innerHTML, /Τεύχος Α΄.*data-gazette-series="Α".*Τεύχος Β΄.*data-gazette-series="Β"/);
+  assert.doesNotMatch($('#gazette-issues').innerHTML, /<details open/);
+  $('#gazette-search').value = 'Ψηφιακή';
+  vm.runInContext('renderGazettes()', context);
+  assert.match($('#gazette-issues').innerHTML, /<details open>.*Ψηφιακή διακυβέρνηση/);
+  assert.match($('#gazette-result-count').textContent, /Τεύχος Α΄ · 2020/);
+  $('#gazette-series').value = 'Β';
+  vm.runInContext('renderGazettes()', context);
+  assert.match($('#gazette-issues').innerHTML, /Δεν βρέθηκαν/);
+});
+
 test('Gazette progress uses catalogued issues, regardless of PDF availability and list filters', () => {
   const { $, context } = harness();
   const issue = { year: 1833, series: 'Α', inCatalogue: true, saved: false, documents: [] };

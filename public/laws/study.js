@@ -91,21 +91,13 @@ window.study = (() => {
     button.textContent = savedSelection ? 'Επισήμανση επιλογής' : 'Επίλεξε έως 5.000 χαρακτήρες';
   });
 
+  const unplacedHighlights = new Set();
   function paintMarks() {
     savedSelection = null;
+    unplacedHighlights.clear();
     const marks = state.selected.annotation.marks;
     for (const block of document.querySelectorAll('#doc-body .numbered-paragraph,#doc-body .legal-article')) {
       const id = block.id.slice(5);
-      const unit = unitById(id);
-      const saved = marks.find(m => m.kind === 'bookmark' && m.unit === id);
-      const controls = document.createElement('div');
-      controls.className = 'unit-tools';
-      controls.innerHTML = action('bookmark', saved ? '★ Αποθηκευμένο' : '☆ Σελιδοδείκτης', id) +
-        action('comment', saved?.note ? 'Σημείωση ✎' : '+ Σημείωση', id) +
-        (!unit.parent_id ? action('ask', 'Ρώτησε το AI', id) + action('timeline', 'Ιστορικό', id) : '');
-      const anchor = block.querySelector(':scope > .article-title,:scope > .legal-paragraph');
-      if (anchor) anchor.after(controls);
-      else block.prepend(controls);
       for (const [index, mark] of marks.entries()) {
         if (mark.unit !== id || mark.kind !== 'highlight') continue;
         const { text, nodes } = textStream(block);
@@ -113,7 +105,7 @@ window.study = (() => {
         if (!text.startsWith(mark.quote, offset)) {
           offset = text.indexOf(mark.quote);
           if (offset < 0 || text.lastIndexOf(mark.quote) !== offset) {
-            controls.insertAdjacentHTML('beforeend', action('edit', 'Η θέση της επισήμανσης άλλαξε', index));
+            unplacedHighlights.add(index);
             continue;
           }
         }
@@ -129,9 +121,26 @@ window.study = (() => {
           highlight.title = mark.note || 'Επισήμανση';
           range.surroundContents(highlight);
         }
-        controls.insertAdjacentHTML('beforeend', action('edit', mark.note ? '✎ ' + mark.note.slice(0, 42) : 'Επισήμανση ✎', index));
       }
     }
+  }
+
+  function attachProvisionActions() {
+    const select = $('#reader-action-unit');
+    const panel = $('#reader [data-reader-study]');
+    if (!select || !panel) return;
+    const update = () => {
+      const unit = unitById(select.value);
+      if (!unit) { panel.replaceChildren(); return; }
+      const marks = state.selected.annotation.marks;
+      const saved = marks.find(m => m.kind === 'bookmark' && m.unit === unit.id);
+      panel.innerHTML = action('bookmark', saved ? '★ Αποθηκευμένο' : '☆ Σελιδοδείκτης', unit.id) +
+        action('comment', saved?.note ? 'Σημείωση ✎' : '+ Σημείωση', unit.id) +
+        action('ask', 'Ρώτησε το AI', unit.id) + action('timeline', 'Ιστορικό', unit.id) +
+        marks.map((mark,index) => mark.unit === unit.id && mark.kind === 'highlight' ? action('edit', unplacedHighlights.has(index) ? 'Η θέση της επισήμανσης άλλαξε' : mark.note ? '✎ ' + mark.note.slice(0,42) : 'Επισήμανση ✎', index) : '').join('');
+    };
+    select.addEventListener('change', update);
+    update();
   }
 
   function attach() {
@@ -142,7 +151,7 @@ window.study = (() => {
     const reading = state.tab === 'text' && data.units.length > 0;
     const focused = document.body.classList.contains('reading-mode');
     body.insertAdjacentHTML('afterbegin', '<div class="study-tools">' +
-      action('results', '← Αποτελέσματα') + action('focus', focused ? 'Έξοδος από ανάγνωση' : 'Συγκέντρωση') +
+      action('focus', focused ? 'Έξοδος από ανάγνωση' : 'Συγκέντρωση') + (reading && current() ? action('ask', 'Με απλά λόγια · AI', current().id) : '') +
       (reading ? action('highlight', 'Επισήμανση') : '') +
       (state.consolidation && data.units.length ? action('edition', 'Κωδικοποίηση', current()?.id) : '') + action('compare', 'Σύγκριση') + action('timeline', 'Ιστορικό', reading ? current()?.id : '') + '</div>');
     if (reading) {
@@ -156,6 +165,7 @@ window.study = (() => {
         $('.study-tools').prepend(index);
       }
       paintMarks();
+      attachProvisionActions();
     }
     if (state.tab === 'notes' && data.annotation.marks.length) {
       body.querySelector('.study-tools').insertAdjacentHTML('afterend', '<h3>Αποθηκευμένα σημεία</h3>' +

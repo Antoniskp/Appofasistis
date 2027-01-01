@@ -141,3 +141,23 @@ test('OCR progress shows the actual page being read and does not invent complete
   vm.runInContext('renderGazetteReview(null)',context);
   assert.equal($('#gazette-ai-review').hidden,true);
 });
+
+
+test('Homepage completion uses weighted verified inventories and excludes unknown or out-of-catalogue issues', () => {
+  const { $, context } = harness();
+  context.data = { years: [{year:2026,series:'Α',total:2},{year:2025,series:'Α',total:3},{year:2024,series:'Α',total:null}], issues: [
+    {year:2026,series:'Α',inCatalogue:true,documents:[{hasText:true}]},
+    {year:2026,series:'Α',inCatalogue:true,documents:[{hasText:true}]},
+    {year:2025,series:'Α',inCatalogue:true,documents:[{hasText:true}]},
+    {year:2025,series:'Α',inCatalogue:true,documents:[{hasText:false}]},
+    {year:2025,series:'Α',inCatalogue:true,documents:[]},
+    {year:2025,series:'Α',inCatalogue:false,documents:[{hasText:true}]},
+    {year:2024,series:'Α',inCatalogue:false,documents:[{hasText:true}]},
+  ] };
+  vm.runInContext('renderHomeGazetteCompletion(data)',context);
+  assert.match($('#gazette-home-overall').innerHTML,/60%/);
+  assert.match($('#gazette-home-overall').innerHTML,/80%/);
+  assert.match($('#gazette-home-annual').innerHTML,/100%/);
+  assert.match($('#gazette-home-annual').innerHTML,/Άγνωστο σύνολο/);
+  assert.equal(vm.runInContext('homeGazettePercent(99999,100000)',context),'99,9%');
+});

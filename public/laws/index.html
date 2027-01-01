@@ -13,25 +13,42 @@
 <body>
   <aside class="sidebar">
     <a class="brand" href="/" aria-label="Appofasistis αρχική"><span class="brand-mark">Α.</span><span>Appofasistis<small>ΕΛΛΗΝΙΚΗ ΝΟΜΟΘΕΣΙΑ</small></span></a>
-    <div class="nav-label">Ο ΧΩΡΟΣ ΣΟΥ</div>
+    <div class="nav-label">ΝΟΜΟΘΕΣΙΑ &amp; ΜΕΤΑΡΡΥΘΜΙΣΗ</div>
     <nav aria-label="Κύρια πλοήγηση">
       <a class="nav-item active" href="#sources" data-view="sources" aria-current="page"><span aria-hidden="true">◈</span> Αρχική</a>
-      <a class="nav-item local-ai-link" href="/laws/ai/" data-local-ai hidden><span aria-hidden="true">◉</span> Local AI</a>
-      <a class="nav-item" href="/laws/ai/#scans" data-local-ai hidden><span aria-hidden="true">▧</span> Έλεγχος σαρώσεων</a>
-      <a class="nav-item" href="#library" data-view="library"><span aria-hidden="true">▤</span> Βιβλιοθήκη <span id="nav-count" class="count">0</span></a>
+      <a class="nav-item" href="#library" data-view="library"><span aria-hidden="true">▤</span> Νόμοι &amp; βιβλιοθήκη <span id="nav-count" class="count">0</span></a>
       <a class="nav-item" href="#gazettes" data-view="gazettes"><span aria-hidden="true">▦</span> Ευρετήριο ΦΕΚ</a>
-      <a class="nav-item" href="#picks" data-view="picks"><span aria-hidden="true">✦</span> Επιλογές για διάβασμα</a>
-      <a class="nav-item" href="#justice" data-view="justice"><span aria-hidden="true">⚖</span> Δικαιοσύνη</a>
+      <a class="nav-item" href="#analysis" data-view="analysis"><span aria-hidden="true">✦</span> Ανάλυση AI</a>
+      <a class="nav-item" href="#proposals" data-view="proposals"><span aria-hidden="true">⇄</span> Προτάσεις αλλαγών</a>
+      <a class="nav-item" href="#picks" data-view="picks"><span aria-hidden="true">✧</span> Επιλογές για διάβασμα</a>
+      <a class="nav-item" href="#justice" data-view="justice"><span aria-hidden="true">⚖</span> Οδηγοί &amp; δικαιοσύνη</a>
+      <a class="nav-item local-ai-link" href="/laws/ai/" data-local-ai hidden><span aria-hidden="true">◉</span> Επαλήθευση κειμένων (τοπικά)</a>
+      <a class="nav-item" href="/laws/ai/#scans" data-local-ai hidden><span aria-hidden="true">▧</span> Έλεγχος σαρώσεων</a>
       <a class="nav-item" href="#jobs" data-view="jobs"><span aria-hidden="true">↧</span> Ιστορικό εισαγωγών</a>
       <a class="nav-item" href="#settings" data-view="settings"><span aria-hidden="true">⚙</span> Τοπικά δεδομένα</a>
     </nav>
     <div class="sidebar-bottom"><span class="online-dot"></span> Στον υπολογιστή σου<p>Η βιβλιοθήκη και οι σημειώσεις σου αποθηκεύονται εδώ.</p><a href="/health" target="_blank" rel="noopener">Κατάσταση υπηρεσίας ↗</a></div>
   </aside>
   <main>
-    <header class="topbar"><span>Ο προσωπικός σου χώρος νομοθεσίας</span><span class="local-badge"><span class="online-dot"></span> ΤΟΠΙΚΗ ΕΦΑΡΜΟΓΗ</span></header>
+    <header class="topbar"><span>Ανοιχτή γνώση · Τεκμηριωμένη νομοθετική βελτίωση</span><span class="local-badge"><span class="online-dot"></span> ΤΟΠΙΚΗ ΕΦΑΡΜΟΓΗ</span></header>
     <div class="content">
-      <section class="page-heading"><div><p class="eyebrow">APPOFASISTIS / ΝΟΜΟΘΕΣΙΑ</p><h1 id="page-title">Η νομοθεσία, βήμα βήμα.</h1><p id="page-description">Μάθε πώς διαβάζεται ένας νόμος και βρες το κείμενο που σε ενδιαφέρει.</p></div><button id="open-import" class="button secondary"><span aria-hidden="true">＋</span> Εισαγωγή από τη Βουλή</button></section>
+      <section class="page-heading"><div><p class="eyebrow">APPOFASISTIS / ΝΟΜΟΘΕΣΙΑ</p><h1 id="page-title">Κατανοούμε τους νόμους. Βελτιώνουμε τη νομοθεσία.</h1><p id="page-description">Η Νομική Βιβλιοθήκη της Απόφασης συγκεντρώνει και οργανώνει την ελληνική νομοθεσία, με πρόσβαση στα επίσημα ΦΕΚ. Η τεχνητή νοημοσύνη αναλύει τους νόμους, εντοπίζει ασάφειες, αντιφάσεις ή περιττές διατάξεις και προτείνει τροποποιήσεις, καταργήσεις ή νέες διατάξεις προς αξιολόγηση. Στόχος είναι μια πιο απλή, κατανοητή, συνεκτική και δίκαιη νομοθεσία, με διαφάνεια και συμμετοχή των πολιτών.</p></div><button id="open-import" class="button secondary"><span aria-hidden="true">＋</span> Εισαγωγή από τη Βουλή</button></section>
       <div id="notice" role="status" class="notice" hidden></div>
+      <section id="analysis-view" class="reform-workspace" aria-labelledby="analysis-heading" hidden>
+        <section class="reform-panel"><p class="eyebrow">ΤΕΚΜΗΡΙΩΜΕΝΗ ΑΝΑΛΥΣΗ</p><h2 id="analysis-heading">Επίλεξε διάταξη για ανάλυση</h2><p>Η AI αξιολογεί συγκεκριμένο άρθρο ή παράγραφο, προτείνει αλλαγή μόνο εφόσον υπάρχει αιτιολογία και δεν τροποποιεί τη βιβλιοθήκη.</p>
+          <p id="analysis-public-note" class="reform-note">Η παραγωγή αναλύσεων γίνεται στην τοπική εγκατάσταση του LawDB. Εδώ μπορείς να μελετήσεις τις δημοσιευμένες προτάσεις και να αναζητήσεις νόμους. <a href="#proposals">Δες τις δημοσιευμένες προτάσεις →</a></p>
+          <div id="analysis-local" hidden>
+            <form id="reform-law-form" class="reform-form"><label for="reform-law">Αριθμός / έτος νόμου</label><div class="reform-inline"><input id="reform-law" placeholder="π.χ. 4727/2020" required autocomplete="off" pattern="[0-9]{1,6}/[0-9]{4}"><button type="submit" class="button primary">Φόρτωση άρθρων</button></div></form>
+            <div id="reform-select" hidden><p id="reform-doc-label" class="reform-note"></p><label for="reform-unit">Άρθρο ή παράγραφος</label><select id="reform-unit"></select><p class="reform-note" id="reform-source"></p><details class="reform-preview"><summary>Προεπισκόπηση κειμένου πηγής</summary><pre id="reform-original"></pre></details><form id="reform-generate"><label for="reform-focus">Τι θέλεις να εξετάσει η AI; (προαιρετικό)</label><textarea id="reform-focus" maxlength="300" rows="2" placeholder="π.χ. ασάφειες, δυσανάλογη επιβάρυνση, απλούστευση"></textarea><button type="submit" class="button primary" id="reform-run">Ανάλυση με Qwen ✦</button></form></div>
+          </div>
+          <p id="reform-status" role="status" aria-live="polite"></p>
+        </section>
+        <section id="reform-output" class="reform-results" aria-live="polite" hidden></section>
+      </section>
+      <section id="proposals-view" class="reform-workspace" aria-label="Προτάσεις αλλαγών" hidden>
+        <div class="reform-panel"><p class="eyebrow">ΤΡΟΠΟΠΟΙΗΣΗ · ΚΑΤΑΡΓΗΣΗ · ΠΡΟΣΘΗΚΗ</p><h2>Από τη διάταξη στην πρόταση</h2><p>Κάθε πρόταση εμφανίζει το κείμενο πηγής, τη νέα διατύπωση ή την προτεινόμενη κατάργηση, το σκεπτικό και όσα χρειάζονται επιβεβαίωση. Δεν είναι ψηφισμένος νόμος.</p><div class="reform-filter" role="group" aria-label="Είδος πρότασης"><button type="button" data-reform-filter="" aria-pressed="true">Όλες</button><button type="button" data-reform-filter="modify" aria-pressed="false">Τροποποιήσεις</button><button type="button" data-reform-filter="repeal" aria-pressed="false">Καταργήσεις</button><button type="button" data-reform-filter="add" aria-pressed="false">Προσθήκες</button></div><p id="reform-list-scope" class="reform-note"></p></div>
+        <div id="reform-list" class="reform-results" aria-live="polite"></div>
+      </section>
       <section id="picks-view" class="picks-page" aria-label="Επιλογές για διάβασμα" hidden>
         <div class="picks-intro"><p class="eyebrow">ΕΠΙΛΕΓΜΕΝΑ ΑΠΟ ΤΟ CODEX</p><h2>Νόμοι που αξίζουν μια δεύτερη ματιά.</h2><p>Τρεις διαδρομές: όσα φαίνονται παράλογα σήμερα, όσα δίνουν χώρο στην κατάχρηση εξουσίας και όσα βοηθούν στην καθημερινότητα.</p><p class="picks-scope">Προσωπική εκδοτική επιλογή από τη διαθέσιμη συλλογή, όχι κατάταξη όλων των ελληνικών νόμων. Οι χαρακτηρισμοί εκφράζουν κρίση· κάθε επιλογή εξηγεί το σκεπτικό της και παραπέμπει στο κείμενο.</p></div>
         <p class="picks-scope"><a href="#topic=property-auctions" data-topic-link="property-auctions">Πλειστηριασμός ακινήτου: προθεσμίες και τι μπορείς να κάνεις →</a></p>
@@ -42,24 +59,37 @@
       <section id="sources-view" aria-label="Οδηγός και αναζήτηση νομοθεσίας">
         <section class="law-finder" aria-labelledby="finder-title">
           <p class="eyebrow">ΞΕΚΙΝΑ ΑΠΟ ΑΥΤΟ ΠΟΥ ΨΑΧΝΕΙΣ</p>
-          <h2 id="finder-title">Ποιον νόμο θέλεις να βρεις;</h2>
+          <h2 id="finder-title">Βρες τον νόμο που σε αφορά.</h2>
           <form id="home-search-form" class="home-search" role="search" aria-label="Αναζήτηση αποθηκευμένων νόμων">
             <label class="visually-hidden" for="home-search">Αναζήτηση στο κείμενο, στον τίτλο ή στον αριθμό νόμου</label>
             <div class="search-box"><span aria-hidden="true">⌕</span><input id="home-search" name="q" type="search" placeholder="Λέξη, τίτλος ή άρθρο 27 ν. 4727/2020" aria-describedby="home-search-help" autocomplete="off"></div>
             <button class="button primary" type="submit">Αναζήτηση <span aria-hidden="true">→</span></button>
           </form>
-          <p id="home-search-help" class="finder-help">Αναζήτηση στη δική σου βιβλιοθήκη, στο αποθηκευμένο κείμενο και στις σημειώσεις σου.</p>
+          <p id="home-search-help" class="finder-help">Αναζήτηση στο διαθέσιμο κείμενο, στον τίτλο και στον αριθμό του νόμου. Δες την επίσημη πηγή πριν αξιολογήσεις μια αλλαγή.</p>
+          <div class="reform-entry"><a href="#analysis" class="button secondary">✦ Ανάλυσε με AI</a><a href="#gazettes" class="text-link">Αναζήτησε ΦΕΚ →</a></div>
           <div class="search-examples"><span>Δοκίμασε:</span><button type="button" data-home-query="κλοπή">κλοπή</button><button type="button" data-home-query="4727/2020">4727/2020</button><button type="button" data-home-query="προσωπικά δεδομένα">προσωπικά δεδομένα</button><button class="text-link" type="button" data-home-query="">Όλοι οι νόμοι →</button></div>
+
         </section>
         <div id="home-suggestions" class="suggestions" aria-live="polite" hidden></div>
         <section class="shelf" id="reading-shelf" hidden aria-label="Η ανάγνωσή μου"></section>
-        <section class="home-topics" aria-labelledby="home-topics-title">
-          <div class="home-section-heading"><div><h2 id="home-topics-title">Βρες νόμους ανά θέμα</h2><p class="topic-intro">Σύντομοι οδηγοί για χόμπι, επαγγέλματα και καθημερινές δραστηριότητες στην Ελλάδα.</p></div></div>
-          <div id="topic-guide-cards" class="topic-guide-cards"></div>
-          <article id="topic-guide-detail" class="topic-guide-detail" aria-labelledby="topic-guide-title" hidden></article>
+        <section class="gazette-home-dashboard" id="gazette-home-dashboard" aria-labelledby="gazette-home-title">
+          <div class="home-section-heading"><div><p class="eyebrow">ΖΩΝΤΑΝΗ ΠΡΟΟΔΟΣ ΣΥΛΛΟΓΗΣ</p><h2 id="gazette-home-title">Πόση νομοθεσία έχουμε συγκεντρώσει;</h2><p id="gazette-home-progress" class="gazette-home-caption" role="status">Φόρτωση της κάλυψης ΦΕΚ…</p></div><a class="button secondary" href="#gazettes" data-view="gazettes">Ευρετήριο ΦΕΚ →</a></div>
+          <div id="gazette-home-overall" class="gazette-home-overall" aria-live="polite"></div>
+          <div id="gazette-home-annual" class="gazette-home-annual"></div>
+          <details id="gazette-home-more" class="gazette-home-more" hidden><summary id="gazette-home-more-label">Όλα τα προηγούμενα έτη</summary><div id="gazette-home-older" class="gazette-home-annual"></div></details>
+          <p class="gazette-home-caption">Ποσοστά επί των ελεγμένων καταλόγων του Εθνικού Τυπογραφείου, όχι επί όλων των ΦΕΚ της Ελλάδας. «Με κείμενο πράξεων» σημαίνει ότι τουλάχιστον μία πράξη του φύλλου έχει αναζητήσιμο κείμενο ή απόσπασμα, όχι ότι έχει επαληθευτεί κάθε σελίδα.</p>
         </section>
-        <section class="picks-home" aria-labelledby="picks-home-title"><div><p class="eyebrow">ΕΠΙΛΕΓΜΕΝΑ ΑΠΟ ΤΟ CODEX</p><h2 id="picks-home-title">Παράλογα, εξουσία και χρήσιμοι νόμοι.</h2><p>Εννέα αφορμές για διάβασμα, με εξήγηση και σύνδεση στην ίδια τη διάταξη.</p></div><a class="button primary" href="#picks" data-view="picks">Δες τις επιλογές →</a></section>
-        <section class="gazette-home" aria-labelledby="gazette-home-title"><div><p class="eyebrow">ΕΝΑ ΕΤΟΣ ΤΗ ΦΟΡΑ</p><h2 id="gazette-home-title">Πρόοδος συλλογής και εκκρεμότητες</h2><p id="gazette-home-progress">Ευρετήριο ανά έτος και τεύχος, κατηγορίες και οδηγός αρίθμησης.</p></div><a class="button primary" href="#gazettes" data-view="gazettes">Πρόοδος συλλογής →</a></section>
+        <section class="reform-home" aria-labelledby="reform-home-title">
+          <div class="home-section-heading"><div><p class="eyebrow">ΑΠΟ ΤΗΝ ΑΝΑΓΝΩΣΗ ΣΤΗ ΒΕΛΤΙΩΣΗ</p><h2 id="reform-home-title">Πώς μπορεί να βελτιωθεί ένας νόμος;</h2><p>Διερεύνησε προτάσεις, την αιτιολόγησή τους και το επίσημο κείμενο. Οι προτάσεις δεν αποτελούν ισχύον δίκαιο.</p></div><a href="#proposals" data-reform-filter="">Όλες οι προτάσεις →</a></div>
+          <div class="reform-categories">
+            <a class="reform-card" href="#proposals" data-reform-filter="modify"><span class="reform-symbol">≈</span><strong>Τροποποιήσεις</strong><span>Σαφέστερες, συνεπέστερες διατυπώσεις.</span><small data-reform-count="modify">—</small></a>
+            <a class="reform-card" href="#proposals" data-reform-filter="repeal"><span class="reform-symbol repeal">−</span><strong>Καταργήσεις</strong><span>Έλεγχος περιττών ή παρωχημένων διατάξεων.</span><small data-reform-count="repeal">—</small></a>
+            <a class="reform-card" href="#proposals" data-reform-filter="add"><span class="reform-symbol add">+</span><strong>Προσθήκες</strong><span>Προτάσεις που καλύπτουν τεκμηριωμένα κενά.</span><small data-reform-count="add">—</small></a>
+          </div>
+          <div class="home-section-heading reform-recent-heading"><div><h3>Πρόσφατες προτάσεις</h3></div><a href="#proposals" data-reform-filter="">Προβολή όλων →</a></div>
+          <div id="reform-recent" class="reform-results" aria-live="polite"></div>
+        </section>
+
         <section class="home-statistics" aria-labelledby="home-stats-title">
           <div class="home-section-heading"><div><p class="eyebrow">Η ΣΥΛΛΟΓΗ ΣΕ ΑΡΙΘΜΟΥΣ</p><h2 id="home-stats-title">Τι υπάρχει στη βιβλιοθήκη σου;</h2></div><button class="text-link" type="button" data-home-query="">Άνοιγμα βιβλιοθήκης →</button></div>
           <p class="home-stats-description">Οι μετρήσεις ανανεώνονται αυτόματα. Νέο κείμενο σε υπάρχον τεκμήριο αυξάνει τα άρθρα ή τις παραγράφους· ο αριθμός των τεκμηρίων αυξάνει όταν προστίθεται νέο έγγραφο.</p>
@@ -77,6 +107,12 @@
           <p id="home-stats-latest-import" class="home-stats-latest-import" hidden></p>
           <p id="home-stats-updated" class="home-stats-updated"></p>
         </section>
+        <section class="home-topics" aria-labelledby="home-topics-title">
+          <div class="home-section-heading"><div><h2 id="home-topics-title">Βρες νόμους ανά θέμα</h2><p class="topic-intro">Σύντομοι οδηγοί για χόμπι, επαγγέλματα και καθημερινές δραστηριότητες στην Ελλάδα.</p></div></div>
+          <div id="topic-guide-cards" class="topic-guide-cards"></div>
+          <article id="topic-guide-detail" class="topic-guide-detail" aria-labelledby="topic-guide-title" hidden></article>
+        </section>
+        <section class="picks-home" aria-labelledby="picks-home-title"><div><p class="eyebrow">ΕΠΙΛΕΓΜΕΝΑ ΑΠΟ ΤΟ CODEX</p><h2 id="picks-home-title">Παράλογα, εξουσία και χρήσιμοι νόμοι.</h2><p>Εννέα αφορμές για διάβασμα, με εξήγηση και σύνδεση στην ίδια τη διάταξη.</p></div><a class="button primary" href="#picks" data-view="picks">Δες τις επιλογές →</a></section>
         <section class="history-intro" aria-labelledby="history-title">
           <div class="home-section-heading"><div><p class="eyebrow">ΑΠΟ ΤΗΝ ΑΡΧΗ</p><h2 id="history-title">Πού ξεκινά η νομοθεσία του νεότερου ελληνικού κράτους;</h2></div></div>
           <p>Ξεκίνα με τοπικά πολιτειακά τεκμήρια του 1821, το πρώτο εθνικό Σύνταγμα του 1822 και το πρώτο ΦΕΚ του 1833. Είναι διαφορετικές αφετηρίες: το πρώτο φύλλο της επίσημης εφημερίδας δεν είναι ο πρώτος ελληνικός νόμος.</p>

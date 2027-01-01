@@ -109,7 +109,7 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
         sendFile(res, path.join(assets, 'favicon.svg'), 'image/svg+xml', { 'cache-control': 'public, max-age=86400' });
       } else if (req.method === 'GET' && pathname === '/laws/app.js') {
         // Keep the reader and its citation renderer in one response, including for older open pages.
-        const script = fs.readFileSync(path.join(assets, 'citationText.js'), 'utf8') + '\n' + fs.readFileSync(path.join(assets, 'app.js'), 'utf8');
+        const script = ['citationText.js', 'topicTaxonomy.js', 'app.js'].map(file => fs.readFileSync(path.join(assets, file), 'utf8')).join('\n');
         res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
         res.end(script);
       } else if (req.method === 'GET' && ['/laws/citationText.js', '/laws/topicGuides.js', '/laws/study.js', '/laws/style.css'].includes(pathname)) {

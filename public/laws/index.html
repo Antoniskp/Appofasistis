@@ -66,6 +66,12 @@
             <button class="button primary" type="submit">Αναζήτηση <span aria-hidden="true">→</span></button>
           </form>
           <p id="home-search-help" class="finder-help">Αναζήτηση στο διαθέσιμο κείμενο, στον τίτλο και στον αριθμό του νόμου. Δες την επίσημη πηγή πριν αξιολογήσεις μια αλλαγή.</p>
+          <section class="topic-navigation home-topic-navigation" aria-labelledby="home-library-topics-title">
+            <h3 id="home-library-topics-title">Περιήγηση ανά θέμα</h3>
+            <div id="home-topic-filters" class="topic-filters" role="group" aria-label="Βασικές θεματικές ενότητες"></div>
+            <details id="home-all-topics" class="topic-more" hidden><summary>Όλα τα θέματα <span aria-hidden="true">+</span></summary><div id="home-extra-topics" class="topic-filters" role="group" aria-label="Περισσότερες θεματικές ενότητες"></div></details>
+            <p class="topic-navigation-note">Επιλεγμένα θεματικά τεκμήρια. Η αναζήτηση καλύπτει ολόκληρη τη βιβλιοθήκη.</p>
+          </section>
           <div class="reform-entry"><a href="#analysis" class="button secondary">✦ Ανάλυσε με AI</a><a href="#gazettes" class="text-link">Αναζήτησε ΦΕΚ →</a></div>
           <div class="search-examples"><span>Δοκίμασε:</span><button type="button" data-home-query="κλοπή">κλοπή</button><button type="button" data-home-query="4727/2020">4727/2020</button><button type="button" data-home-query="προσωπικά δεδομένα">προσωπικά δεδομένα</button><button class="text-link" type="button" data-home-query="">Όλοι οι νόμοι →</button></div>
 
@@ -120,11 +126,7 @@
           <div class="history-footer"><a class="button secondary" href="#history" data-view="library">Διάβασε από τα παλαιότερα →</a><a href="https://www.hellenicparliament.gr/Vouli-ton-Ellinon/To-Politevma/Syntagmatiki-Istoria/" target="_blank" rel="noopener noreferrer">Ιστορική τεκμηρίωση · Βουλή ↗</a></div>
           <p class="history-coverage">Επιλεγμένα τεκμήρια μιας συλλογής που επεκτείνεται. Κάθε εγγραφή δείχνει αν διαθέτει ελεγμένη μεταγραφή, απόσπασμα ή μόνο πρωτότυπο PDF.</p>
         </section>
-        <details class="filter-drawer"><summary>Όλες οι θεματικές ενότητες</summary><section class="home-topics" aria-labelledby="home-library-topics-title">
-          <div class="home-section-heading"><h2 id="home-library-topics-title">Θεματικές ενότητες της βιβλιοθήκης</h2></div>
-          <div id="home-topic-filters" class="topic-filters" role="group" aria-label="Θεματικές ενότητες της βιβλιοθήκης"></div>
-        </section>
-        </details>
+
         <section class="law-guide" aria-labelledby="law-guide-title">
           <div class="home-section-heading"><div><p class="eyebrow">ΕΝΑΣ ΜΙΚΡΟΣ ΟΔΗΓΟΣ ΑΝΑΓΝΩΣΗΣ</p><h2 id="law-guide-title">Πώς είναι δομημένος ένας νόμος;</h2></div><span class="guide-symbol" aria-hidden="true">§</span></div>
           <p class="guide-intro">Από το γενικό στο συγκεκριμένο: ο νόμος χωρίζεται σε άρθρα, που μπορεί να περιέχουν παραγράφους και περιπτώσεις. Σε μεγαλύτερα κείμενα, τα άρθρα οργανώνονται σε μέρη, τμήματα ή κεφάλαια.</p>
@@ -163,6 +165,17 @@
       <section id="stats" class="stats" aria-label="Στοιχεία βιβλιοθήκης" hidden></section>
       <section id="library-view" hidden>
         <div class="library-toolbar"><div class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="Αναζήτηση στη βιβλιοθήκη" placeholder="Λέξη στο κείμενο, τίτλος ή αριθμός νόμου" autocomplete="off"><kbd>/</kbd></div><button id="open-text" class="button secondary">Προσθήκη κειμένου</button></div>
+        <section class="topic-navigation library-topic-navigation" aria-labelledby="library-topic-heading">
+          <h3 id="library-topic-heading">Θεματικές ενότητες</h3>
+          <div id="topic-filters">
+            <div id="library-featured-topics" class="topic-filters" role="group" aria-label="Βασικές θεματικές ενότητες"></div>
+            <details id="library-all-topics" class="topic-more" hidden><summary>Όλα τα θέματα <span aria-hidden="true">+</span></summary><div id="library-extra-topics" class="topic-filters" role="group" aria-label="Περισσότερες θεματικές ενότητες"></div></details>
+            <div id="library-subtopics" class="topic-subtopics" hidden><span>Εξειδίκευση:</span><div id="library-subtopic-filters" class="topic-filters" role="group" aria-label="Ειδικότερες θεματικές"></div></div>
+          </div>
+          <section id="category-summary" class="category-summary" aria-labelledby="category-summary-title" hidden>
+            <h3 id="category-summary-title"></h3><p id="category-summary-text"></p>
+          </section>
+        </section>
         <details id="library-filters" class="filter-drawer"><summary id="filter-title">Σύνθετη αναζήτηση και φίλτρα</summary>
         <form id="advanced-search">
           <label>Ακριβής φράση<input name="phrase" maxlength="180" placeholder="π.χ. σπουδαίος λόγος"></label>
@@ -179,11 +192,7 @@
           <button type="button" class="button secondary" data-open-import>Εισαγωγή από τη Βουλή</button>
           <button type="button" class="button secondary" data-new-text>Προσθήκη κειμένου</button>
         </div>
-        <div id="topic-filters" class="topic-filters" role="group" aria-label="Φίλτρο θεματικής ενότητας"></div>
-        <section id="category-summary" class="category-summary" aria-labelledby="category-summary-title" hidden>
-          <h3 id="category-summary-title"></h3>
-          <p id="category-summary-text"></p>
-        </section>
+
         <div class="library-sort-row"><label for="library-document-type">Είδος τεκμηρίου</label><select id="library-document-type"><option value="">Όλα τα τεκμήρια</option><option value="law">Μόνο νόμοι (Ν.)</option></select><label for="library-sort">Σειρά εμφάνισης</label><select id="library-sort"><option value="recent">Πρόσφατες προσθήκες</option><option value="oldest">Παλαιότερα πρώτα</option></select></div>
         </details>
         <p id="search-context" class="search-context">Αναζήτηση στους τίτλους, στο αποθηκευμένο κείμενο και στις σημειώσεις. Δοκίμασε «κλοπή» ή «4727/2020».</p>

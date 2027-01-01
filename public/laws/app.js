@@ -241,13 +241,13 @@ async function loadList() {
   state.items = result.items;
   state.target = result.target;
   const filters = state.advanced;
-  $('#filter-title').textContent = ['Σύνθετη αναζήτηση και φίλτρα', state.category, state.type && 'Νόμοι', state.sort === 'oldest' && 'Παλαιότερα πρώτα',
+  $('#filter-title').textContent = ['Σύνθετη αναζήτηση και φίλτρα', state.category && topicTaxonomy.label(state.category), state.type && 'Νόμοι', state.sort === 'oldest' && 'Παλαιότερα πρώτα',
     filters.phrase && '«' + filters.phrase + '»', filters.exclude && 'Χωρίς ' + filters.exclude,
     (filters.yearFrom || filters.yearTo) && (filters.yearFrom || '…') + '–' + (filters.yearTo || '…'),
     filters.cites, filters.relation && advancedForm.querySelector('[value="' + filters.relation + '"]')?.textContent,
     filters.scope && 'Χωρίς σημειώσεις'].filter(Boolean).join(' · ');
   if (!state.selected && !location.hash.startsWith('#law=')) $('.list-panel').scrollTop = 0;
-  $('#search-context').textContent = state.q || state.category ? 'Αποτελέσματα' + (state.category ? ' στην ενότητα «' + state.category + '»' : '') + (state.q ? ' για «' + state.q + '»' : '') + '. Η αναζήτηση περιλαμβάνει το κείμενο και τις σημειώσεις.' : 'Αναζήτηση στους τίτλους, στο αποθηκευμένο κείμενο και στις σημειώσεις. Δοκίμασε «κλοπή» ή «4727/2020».';
+  $('#search-context').textContent = state.q || state.category ? 'Αποτελέσματα' + (state.category ? ' στην ενότητα «' + topicTaxonomy.label(state.category) + '»' : '') + (state.q ? ' για «' + state.q + '»' : '') + '. Η αναζήτηση περιλαμβάνει το κείμενο και τις σημειώσεις.' : 'Αναζήτηση στους τίτλους, στο αποθηκευμένο κείμενο και στις σημειώσεις. Δοκίμασε «κλοπή» ή «4727/2020».';
   $('#result-count').textContent = number(result.total) + (state.type === 'law' ? (result.total === 1 ? ' νόμος' : ' νόμοι') : (result.total === 1 ? ' έγγραφο' : ' έγγραφα'));
   $('#library-list-title').textContent = state.type === 'law' ? 'Οι νόμοι σου' : 'Τα έγγραφά σου';
   $('#document-list').innerHTML = result.items.length ? result.items.map(doc => {
@@ -840,12 +840,28 @@ function renderStarterTopics(doc) {
 }
 
 function renderFilters() {
-  const categories = ['', ...new Set(Object.values(state.guides).map(guide => guide.category))];
-  $('#topic-filters').innerHTML = categories.map(category => '<button class="topic-filter' + (state.category === category ? ' active' : '') + '" data-category="' + esc(category) + '" aria-pressed="' + (state.category === category) + '">' + esc(category || 'Όλα τα θέματα') + '</button>').join('');
-  $('#home-topic-filters').innerHTML = categories.filter(Boolean).map(category => '<button class="topic-filter" type="button" data-home-category="' + esc(category) + '">' + esc(category) + ' <span aria-hidden="true">↗</span></button>').join('');
+  const categories = [...new Set(Object.values(state.guides).map(guide => guide.category))];
+  const groups = topicTaxonomy.available(categories);
+  const featured = groups.filter(group => group.featured), extra = groups.filter(group => !group.featured);
+  const selected = groups.find(group => group.key === state.category || group.categories.includes(state.category));
+  const chip = (key, label, home = false, parent = false) => {
+    const pressed = !home && state.category === key;
+    return '<button type="button" class="topic-filter' + (pressed ? ' active' : parent ? ' parent-active' : '') + '" ' + (home ? 'data-home-category' : 'data-category') + '="' + esc(key) + '"' + (home ? '' : ' aria-pressed="' + pressed + '"') + '>' + esc(label) + '</button>';
+  };
+  const groupChips = (list, home) => list.map(group => chip(group.key, group.label, home, !home && selected?.key === group.key && state.category !== group.key)).join('');
+  $('#home-topic-filters').innerHTML = groupChips(featured, true);
+  $('#home-extra-topics').innerHTML = groupChips(extra, true);
+  $('#home-all-topics').hidden = !extra.length;
+  $('#library-featured-topics').innerHTML = chip('', 'Όλα') + groupChips(featured, false);
+  $('#library-extra-topics').innerHTML = groupChips(extra, false);
+  $('#library-all-topics').hidden = !extra.length;
+  if (selected && !selected.featured) $('#library-all-topics').open = true;
+  const subtopics = selected?.categories || [];
+  $('#library-subtopics').hidden = subtopics.length < 2;
+  $('#library-subtopic-filters').innerHTML = subtopics.length < 2 ? '' : subtopics.map(category => chip(category, category)).join('');
   const summary = categorySummaries.get(state.category);
   $('#category-summary').hidden = !summary;
-  $('#category-summary-title').textContent = state.category;
+  $('#category-summary-title').textContent = topicTaxonomy.label(state.category);
   $('#category-summary-text').textContent = summary || '';
 }
 
@@ -890,7 +906,7 @@ function renderTopicMatches() {
   const words = foldQuery(state.q).replace(/κ\.ο\.κ\.?/g, 'κοκ').match(/[\p{L}\p{N}/]+/gu) || [];
   const hasSearch = words.some(word => word.length > 1);
   const matches = (state.category || hasSearch) ? topicGuides.filter(guide => {
-    if (state.category && guide.category !== state.category) return false;
+    if (state.category && !topicTaxonomy.matchingCategories(state.category).includes(guide.category)) return false;
     const searchable = foldQuery(`${guide.title} ${guide.summary} ${guide.keywords}`);
     return words.every(word => searchable.includes(word));
   }) : [];
@@ -1467,7 +1483,7 @@ document.addEventListener('click', async event => {
       heading.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
     if (button.hasAttribute('data-home-query')) await findLaws(button.dataset.homeQuery);
-    if (button.hasAttribute('data-home-category')) await findLaws('', button.dataset.homeCategory, button.dataset.homeCategory === 'Ιστορικές αφετηρίες' ? 'oldest' : 'recent');
+    if (button.hasAttribute('data-home-category')) await findLaws('', button.dataset.homeCategory, ['Ιστορικές αφετηρίες','topic:history'].includes(button.dataset.homeCategory) ? 'oldest' : 'recent');
     if (button.hasAttribute('data-category')) {
       if (!allowNavigation()) return;
       if (state.selected) { clearReader(); switchView('library'); }
@@ -1475,7 +1491,7 @@ document.addEventListener('click', async event => {
       state.category = button.dataset.category;
       state.page = 1;
       renderFilters();
-      $('#topic-filters [aria-pressed="true"]').focus({ preventScroll: true });
+      $('#topic-filters [aria-pressed="true"]')?.focus({ preventScroll: true });
       await loadList();
     }
     if (button.hasAttribute('data-reset-search')) {

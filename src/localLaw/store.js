@@ -412,7 +412,8 @@ class LawStore {
     const index = sourceOnly ? 'law_source_search' : 'law_search';
     let start = match ? 'CALL db.index.fulltext.queryNodes($index,$match) YIELD node AS d, score WHERE d.namespace=$ns AND d.imported=true' : 'MATCH (d:LegalDocument {namespace:$ns,imported:true})';
     if (target) start += ' AND (d.id=$exact OR EXISTS { MATCH (d)-[:HAS_REFERENCE]->(:LegalReference)-[:TARGETS]->(:LegalEntity {namespace:$ns,id:$exact}) } OR d.source_search_text =~ $citation)';
-    const categoryIds = Object.entries(require('../../config/law-collection.json')).filter(([, guide]) => guide.category === category).map(([id]) => id);
+    const selectedCategories = require('../../public/laws/topicTaxonomy').matchingCategories(category);
+    const categoryIds = Object.entries(require('../../config/law-collection.json')).filter(([, guide]) => selectedCategories.includes(guide.category)).map(([id]) => id);
     if (category) start += (match ? ' AND' : ' WHERE') + ' d.id IN $categoryIds';
     if (type === 'law') start += (match || category ? ' AND' : ' WHERE') + " d.id STARTS WITH 'law:'";
     const filters = [];

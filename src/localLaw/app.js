@@ -142,6 +142,7 @@ function createLawApp({ storeOptions = {}, getWorkerStatus = () => ({ enabled: f
         json(res, 200, await store.list({
           q: url.searchParams.get('q'), page: url.searchParams.get('page'), category: url.searchParams.get('category'),
           sort: url.searchParams.get('sort'), type: url.searchParams.get('type') || '',
+          mode: url.searchParams.get('mode'),
           phrase: url.searchParams.get('phrase'), exclude: url.searchParams.get('exclude'),
           yearFrom: url.searchParams.get('yearFrom'), yearTo: url.searchParams.get('yearTo'),
           relation: url.searchParams.get('relation'), cites: url.searchParams.get('cites'),

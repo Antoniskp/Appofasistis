@@ -8,6 +8,7 @@ const { parseGreekLegalCitations, scopeNumberedCodeCitation } = require('../lega
 const { parseCodeReferences } = require('../legal/codeReferences');
 const { lawTarget, checkMarks, historyFor, savedText } = require('./reading');
 const consolidation = require('./consolidation');
+const { plan, rankProvision } = require('./relevance');
 
 const fold = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ');
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -390,7 +391,7 @@ class LawStore {
   }
 
   async list({ q = '', page = 1, category = '', sort = 'recent', type = '', sourceOnly = false,
-    phrase, exclude, yearFrom, yearTo, relation, cites } = {}) {
+    phrase, exclude, yearFrom, yearTo, relation, cites, mode } = {}) {
     if (!['', 'law'].includes(type)) throw fail('Unknown document type.', 400);
     if ([yearFrom, yearTo].some(y => y && !/^[1-9]\d{3}$/.test(y)) || (yearFrom && yearTo && yearFrom > yearTo))
       throw fail('Έλεγξε το εύρος των ετών.', 400);
@@ -407,9 +408,10 @@ class LawStore {
     }
     const excluded = words(exclude);
     if (excluded.length && !clauses.length) clauses.push('*:*');
-    const match = clauses.concat(excluded.map(word => 'NOT ' + word + '*')).join(' AND ');
+    const relevance = mode === 'relevant' && !target && !phrase && !exclude && !yearFrom && !yearTo && !relation && !cites && !/["/]/.test(String(q)) && !/\bAND\b/.test(String(q)) ? plan(q) : null;
+    const match = relevance?.match || clauses.concat(excluded.map(word => 'NOT ' + word + '*')).join(' AND ');
     const offset = (Math.max(1, parseInt(page, 10) || 1) - 1) * 30;
-    const index = sourceOnly ? 'law_source_search' : 'law_search';
+    const index = (sourceOnly || relevance) ? 'law_source_search' : 'law_search';
     let start = match ? 'CALL db.index.fulltext.queryNodes($index,$match) YIELD node AS d, score WHERE d.namespace=$ns AND d.imported=true' : 'MATCH (d:LegalDocument {namespace:$ns,imported:true})';
     if (target) start += ' AND (d.id=$exact OR EXISTS { MATCH (d)-[:HAS_REFERENCE]->(:LegalReference)-[:TARGETS]->(:LegalEntity {namespace:$ns,id:$exact}) } OR d.source_search_text =~ $citation)';
     const selectedCategories = require('../../public/laws/topicTaxonomy').matchingCategories(category);
@@ -434,6 +436,26 @@ class LawStore {
         yearFrom: String(yearFrom || '1000'), yearTo: String(yearTo || '9998'),
         relation, legacyRelation: '"relation_type":"' + relation + '"', cited: cited?.id, unit, child: unit + ':paragraph:',
         citation: target ? '(?s).*?(?<![0-9])' + target.number + '\\s*/\\s*' + target.year + '(?![0-9]).*' : '' };
+      if (relevance) {
+        const key = JSON.stringify([relevance.match,category,type,sort]);
+        this.relevanceCache ||= new Map();
+        const cached = this.relevanceCache.get(key);
+        if (cached?.until > Date.now()) return { ...cached.result,items:cached.items.slice(offset,offset+30),page:offset/30+1 };
+        const rows = await tx.run(start + ` WITH d MATCH (d)-[:HAS_UNIT]->(u:LegalUnit {active:true})
+          WHERE u.payload CONTAINS '"parent_id":null' AND u.payload =~ $pattern
+          RETURN d { .id,.title,.text_kind,.imported_at,.updated_at,metadata:d.catalogue_metadata } AS document,u.payload AS unit`,
+          { ...params, pattern:relevance.pattern });
+        const items = rows.records.flatMap(row => {
+          const doc = this.summary(row.get('document'));
+          const provision = rankProvision(parse(row.get('unit')),doc,relevance);
+          return provision ? [{...doc, provision}] : [];
+        });
+        items.sort((a,b) => Number(b.provision.relevance==='direct')-Number(a.provision.relevance==='direct') || b.provision.score-a.provision.score || (sort === 'oldest' ? String(a.law_year||'9999').localeCompare(String(b.law_year||'9999')) : String(b.law_year||'').localeCompare(String(a.law_year||''))) || a.canonical_id.localeCompare(b.canonical_id) || a.provision.article.localeCompare(b.provision.article,'el',{numeric:true}));
+        const result = { total:items.length,target:null,pageSize:30,mode:'relevant',direct:items.filter(i=>i.provision.relevance==='direct').length };
+        this.relevanceCache.set(key,{ until:Date.now()+30000,items,result });
+        if(this.relevanceCache.size>20) this.relevanceCache.delete(this.relevanceCache.keys().next().value);
+        return { ...result,items:items.slice(offset,offset+30),page:offset/30+1 };
+      }
       const total = (await tx.run(start + ' RETURN count(d) AS n', params)).records[0].get('n');
       const ordering = (target ? 'CASE WHEN d.id=$exact THEN 0 ELSE 1 END,' : '') +
         (sort === 'oldest' ? 'd.chronology_key ASC,d.id' : (match ? 'score DESC,' : '') + 'd.updated_at DESC,d.id');

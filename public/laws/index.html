@@ -66,6 +66,11 @@
             <button class="button primary" type="submit">Αναζήτηση <span aria-hidden="true">→</span></button>
           </form>
           <p id="home-search-help" class="finder-help">Αναζήτηση στο διαθέσιμο κείμενο, στον τίτλο και στον αριθμό του νόμου. Δες την επίσημη πηγή πριν αξιολογήσεις μια αλλαγή.</p>
+          <section class="keyword-navigation" aria-labelledby="keyword-title">
+            <h3 id="keyword-title">Λέξεις-κλειδιά <span>· σχετικές διατάξεις</span></h3>
+            <div class="keyword-chips" id="home-keywords" role="group" aria-label="Ενδεικτικές λέξεις-κλειδιά"><button type="button" class="keyword-chip" data-home-query="οδήγηση">Οδήγηση</button><button type="button" class="keyword-chip" data-home-query="κλοπή">Κλοπή</button><button type="button" class="keyword-chip" data-home-query="ανθρωποκτονία" title="Αναζήτηση: ανθρωποκτονία" aria-label="Φόνος (νομικός όρος: ανθρωποκτονία)">Φόνος</button><button type="button" class="keyword-chip" data-home-query="ναρκωτικά">Ναρκωτικά</button><button type="button" class="keyword-chip" data-home-query="προδοσία">Προδοσία</button><button type="button" class="keyword-chip" data-home-query="εμπόριο">Εμπόριο</button><button type="button" class="keyword-chip" data-home-query="πλειστηριασμοί">Πλειστηριασμοί</button><button type="button" class="keyword-chip" data-home-query="ενοίκιο">Ενοίκιο</button></div>
+            <details class="keyword-more" id="home-keyword-more"><summary>Περισσότερες λέξεις <span aria-hidden="true">+</span></summary><div class="keyword-chips" role="group" aria-label="Επιπλέον λέξεις-κλειδιά"><button type="button" class="keyword-chip" data-home-query="απόλυση" title="Απόλυση από την εργασία">Απόλυση</button><button type="button" class="keyword-chip" data-home-query="διαζύγιο">Διαζύγιο</button><button type="button" class="keyword-chip" data-home-query="τροχαίο" title="Τροχαίο ατύχημα">Τροχαίο</button><button type="button" class="keyword-chip" data-home-query="αποζημίωση">Αποζημίωση</button><button type="button" class="keyword-chip" data-home-query="χρέη">Χρέη</button><button type="button" class="keyword-chip" data-home-query="μισθός">Μισθός</button><button type="button" class="keyword-chip" data-home-query="προσωπικά δεδομένα">Προσωπικά δεδομένα</button><button type="button" class="keyword-chip" data-home-query="φοροδιαφυγή">Φοροδιαφυγή</button><button type="button" class="keyword-chip" data-home-query="δωροδοκία">Δωροδοκία</button><button type="button" class="keyword-chip" data-home-query="δημόσιες συμβάσεις">Δημόσιες συμβάσεις</button></div></details>
+          </section>
           <section class="topic-navigation home-topic-navigation" aria-labelledby="home-library-topics-title">
             <h3 id="home-library-topics-title">Περιήγηση ανά θέμα</h3>
             <div id="home-topic-filters" class="topic-filters" role="group" aria-label="Βασικές θεματικές ενότητες"></div>
@@ -73,7 +78,7 @@
             <p class="topic-navigation-note">Επιλεγμένα θεματικά τεκμήρια. Η αναζήτηση καλύπτει ολόκληρη τη βιβλιοθήκη.</p>
           </section>
           <div class="reform-entry"><a href="#analysis" class="button secondary">✦ Ανάλυσε με AI</a><a href="#gazettes" class="text-link">Αναζήτησε ΦΕΚ →</a></div>
-          <div class="search-examples"><span>Δοκίμασε:</span><button type="button" data-home-query="κλοπή">κλοπή</button><button type="button" data-home-query="4727/2020">4727/2020</button><button type="button" data-home-query="προσωπικά δεδομένα">προσωπικά δεδομένα</button><button class="text-link" type="button" data-home-query="">Όλοι οι νόμοι →</button></div>
+          <div class="search-examples"><span>Απευθείας σε νόμο:</span><button type="button" data-home-query="4727/2020">4727/2020</button><button class="text-link" type="button" data-home-query="">Όλη η βιβλιοθήκη →</button></div>
 
         </section>
         <div id="home-suggestions" class="suggestions" aria-live="polite" hidden></div>
@@ -165,7 +170,12 @@
       <section id="stats" class="stats" aria-label="Στοιχεία βιβλιοθήκης" hidden></section>
       <section id="library-view" hidden>
         <div class="library-toolbar"><div class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="Αναζήτηση στη βιβλιοθήκη" placeholder="Λέξη στο κείμενο, τίτλος ή αριθμός νόμου" autocomplete="off"><kbd>/</kbd></div><button id="open-text" class="button secondary">Προσθήκη κειμένου</button></div>
-        <section class="topic-navigation library-topic-navigation" aria-labelledby="library-topic-heading">
+        <div id="search-mode" class="search-mode" role="group" aria-label="Τρόπος αναζήτησης" hidden>
+          <button type="button" data-search-mode="relevant" aria-pressed="true">Σχετικές διατάξεις</button>
+          <button type="button" data-search-mode="all" aria-pressed="false">Όλες οι αναφορές</button>
+          <button type="button" id="search-topic-toggle" data-search-topics aria-expanded="false" aria-controls="library-topic-panel">Θέματα ▾</button>
+        </div>
+        <section id="library-topic-panel" class="topic-navigation library-topic-navigation" aria-labelledby="library-topic-heading">
           <h3 id="library-topic-heading">Θεματικές ενότητες</h3>
           <div id="topic-filters">
             <div id="library-featured-topics" class="topic-filters" role="group" aria-label="Βασικές θεματικές ενότητες"></div>

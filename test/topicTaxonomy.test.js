@@ -19,3 +19,13 @@ test('Homepage chips sit immediately after search, and library supports narrower
   state.category='Προστασία καταναλωτή';vm.runInContext('renderFilters()',context);assert.match($('#library-subtopic-filters').innerHTML,/data-category="Προστασία καταναλωτή" aria-pressed="true"/);
   state.category='topic:history';vm.runInContext('renderFilters()',context);assert.equal($('#library-all-topics').open,true);assert.equal($('#library-subtopics').hidden,true);
 });
+
+test('Quick keyword search is distinct from topic filters and uses legal terminology for homicide',()=>{
+  const html=fs.readFileSync(path.resolve(__dirname,'../public/laws/index.html'),'utf8');
+  const quick=html.slice(html.indexOf('id="home-keywords"'),html.indexOf('id="home-keyword-more"'));
+  assert.equal((quick.match(/data-home-query=/g)||[]).length,8);
+  for(const q of ['οδήγηση','κλοπή','ανθρωποκτονία','ναρκωτικά','προδοσία','εμπόριο','πλειστηριασμοί','ενοίκιο']) assert.ok(quick.includes('data-home-query="'+q+'"'));
+  assert.match(quick,/data-home-query="ανθρωποκτονία"[^>]*>Φόνος<\/button>/);
+  assert.ok(html.indexOf('id="home-keywords"')<html.indexOf('id="home-topic-filters"'));
+  assert.match(html,/data-home-query="4727\/2020"/);
+});

@@ -9,7 +9,7 @@ if (isLocal) {
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const date = value => value ? new Date(value).toLocaleString('el-GR', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const number = value => Number(value || 0).toLocaleString('el-GR');
-const state = { page: 1, q: '', category: '', type: '', sort: 'recent', guides: {}, items: [], selected: null, tab: 'overview', loading: 0, loadingDoc: 0, importing: false, dirty: false, jobs: [], focusArticle: null, focusParagraph: null, readerQuery: '' };
+const state = { page: 1, mode: 'relevant', q: '', category: '', type: '', sort: 'recent', guides: {}, items: [], selected: null, tab: 'overview', loading: 0, loadingDoc: 0, importing: false, dirty: false, jobs: [], focusArticle: null, focusParagraph: null, readerQuery: '' };
 const safeUrl = value => { try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.href : ''; } catch { return ''; } };
 const citation = doc => doc.citation_label || (doc.law_number ? 'Ν. ' + doc.law_number + '/' + (doc.law_year || '—') : 'Κοινοβουλευτικό έγγραφο');
 const primaryNumber = unit => unit.navigation_number || unit.article_number || (!unit.parent_id ? unit.paragraph_number : null);
@@ -236,10 +236,31 @@ function excerptQuery() {
 async function loadList() {
   renderTopicMatches();
   const version = ++state.loading;
-  const result = await api('documents?' + new URLSearchParams({ q: state.q, page: state.page, category: state.category, sort: state.sort, type: state.type, ...state.advanced }));
+  const simpleQuery = state.q.trim() && /\p{L}/u.test(state.q) && !/["/]/.test(state.q) && !/\bAND\b/.test(state.q) && state.q.trim().length <= 100 && state.q.trim().split(/\s+/).length <= 5 && (foldQuery(state.q).match(/[\p{L}\p{N}]+/gu)||[]).every(w=>w.length>=3) && !Object.keys(state.advanced).length;
+  $('#search-mode').hidden = !simpleQuery;
+  $('#library-topic-panel').hidden = Boolean(simpleQuery && !state.category && !state.topicPanelOpen);
+  $('#search-topic-toggle').setAttribute('aria-expanded', String(!$('#library-topic-panel').hidden));
+  document.querySelectorAll('#search-mode [data-search-mode]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.searchMode===state.mode)));
+  $('#result-count').textContent = 'Αναζήτηση…';
+  $('#document-list').setAttribute('aria-busy','true');
+  $('#document-list').innerHTML = '<div class="empty-list">Αναζήτηση στο διαθέσιμο κείμενο…</div>';
+  let result;
+  try { result = await api('documents?' + new URLSearchParams({ q: state.q, page: state.page, category: state.category, sort: state.sort, type: state.type, ...state.advanced, mode: simpleQuery ? state.mode : 'all' })); }
+  catch (error) {
+    if (version !== state.loading) return;
+    $('#document-list').removeAttribute('aria-busy');
+    $('#result-count').textContent = 'Μη διαθέσιμα αποτελέσματα';
+    $('#document-list').innerHTML = '<div class="empty-list">Η αναζήτηση δεν ολοκληρώθηκε. ' + (simpleQuery ? '<button class="text-link" data-search-mode="all">Δες όλες τις αναφορές</button>' : 'Δοκίμασε ξανά.') + '</div>';
+    throw error;
+  }
   if (version !== state.loading) return;
   state.items = result.items;
   state.target = result.target;
+  const relevant = result.mode === 'relevant';
+  $('#document-list').removeAttribute('aria-busy');
+  $('#library-layout').classList.toggle('relevance-mode',relevant);
+  $('#search-mode').hidden = !simpleQuery || Boolean(result.target);
+  document.querySelectorAll('[data-search-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.searchMode === state.mode)));
   const filters = state.advanced;
   $('#filter-title').textContent = ['Σύνθετη αναζήτηση και φίλτρα', state.category && topicTaxonomy.label(state.category), state.type && 'Νόμοι', state.sort === 'oldest' && 'Παλαιότερα πρώτα',
     filters.phrase && '«' + filters.phrase + '»', filters.exclude && 'Χωρίς ' + filters.exclude,
@@ -260,7 +281,19 @@ async function loadList() {
     $('#search-context').textContent = 'Αποτελέσματα με σύνθετα φίλτρα' + (state.q ? ' για «' + state.q + '»' : '') + '.';
     if (!result.items.length) $('#document-list').innerHTML = '<div class="empty-list">Δεν βρέθηκαν έγγραφα. <button class="text-link" data-reset-search>Καθαρισμός όλων των φίλτρων</button></div>';
   }
-  showPassages(result, version);
+  if (relevant) {
+    $('#search-context').textContent = 'Προτεινόμενη συνάφεια για «' + state.q + '» · τίτλοι, νομικοί όροι και συμφραζόμενα του αποθηκευμένου κειμένου. Όχι βεβαίωση ισχύος ή νομική γνωμοδότηση.';
+    $('#result-count').textContent = number(result.total) + (result.total === 1 ? ' διάταξη' : ' διατάξεις');
+    $('#library-list-title').textContent = 'Σχετικές διατάξεις';
+    $('#document-list').innerHTML = result.items.length ? result.items.map(doc => {
+      const p = doc.provision;
+      return '<button class="doc-card provision-result" data-doc="' + esc(doc.canonical_id) + '" data-target-article="' + esc(p.article) + '" data-target-unit="' + esc(p.unit) + '"><span class="relevance-label ' + (p.relevance === 'direct' ? 'direct' : 'related') + '">' + (p.relevance === 'direct' ? 'Άμεση συνάφεια' : 'Πιθανή σχετική διάταξη') + '</span><span class="citation">' + esc(citation(doc)) + ' · ' + esc(p.label) + '</span><h3>' + esc(p.title) + '</h3><span class="meta">' + esc(state.guides[doc.canonical_id]?.short_title || doc.title) + '</span><span class="excerpt">' + esc(p.excerpt) + '</span><span class="relevance-reason">' + esc(p.reason) + '</span><span class="meta">' + (p.sourcePage ? 'Σελίδα PDF ' + esc(p.sourcePage) + ' · ' : '') + 'Αρχικό κείμενο · διάβασε τη διάταξη →</span></button>';
+    }).join('') : '<div class="empty-list"><h3>Δεν εντοπίστηκαν διατάξεις με αρκετή συνάφεια.</h3><p>Δεν σημαίνει ότι δεν υπάρχουν. Έλεγξε όλες τις αναφορές ή χρησιμοποίησε άλλον όρο.</p><button class="button secondary" data-search-mode="all">Όλες οι αναφορές →</button></div>';
+    passageObserver?.disconnect();
+  } else {
+    if (simpleQuery && !result.target) $('#search-context').textContent = 'Όλες οι αναφορές για «' + state.q + '», ακόμη και οι περιστασιακές.';
+    showPassages(result, version);
+  }
   $('#pagination').innerHTML = result.total > 30 ? '<button class="button secondary small" data-page="' + (state.page - 1) + '" ' + (state.page <= 1 ? 'disabled' : '') + '>←</button><span class="muted">' + state.page + ' / ' + Math.ceil(result.total / 30) + '</span><button class="button secondary small" data-page="' + (state.page + 1) + '" ' + (state.page * 30 >= result.total ? 'disabled' : '') + '>→</button>' : '';
 }
 
@@ -926,6 +959,8 @@ function setLibrarySearch(q, category, sort, type) {
   state.type = type;
   $('#library-document-type').value = type;
   state.q = q.trim();
+  state.mode = 'relevant';
+  state.topicPanelOpen = false;
   state.category = category;
   state.sort = sort;
   $('#library-sort').value = state.sort;
@@ -1482,6 +1517,22 @@ document.addEventListener('click', async event => {
       heading.focus({ preventScroll: true });
       heading.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
+    if (button.hasAttribute('data-search-topics')) {
+      state.topicPanelOpen = $('#library-topic-panel').hidden;
+      $('#library-topic-panel').hidden = !state.topicPanelOpen;
+      button.setAttribute('aria-expanded',String(state.topicPanelOpen));
+      return;
+    }
+    if (button.dataset.searchMode) {
+      if (!allowNavigation()) return;
+      clearTimeout(searchTimer);
+      if (state.selected) { clearReader(); switchView('library'); }
+      state.mode = button.dataset.searchMode;
+      state.page = 1;
+      await loadList();
+      history.replaceState({ search: searchState() }, '', location.hash);
+      return;
+    }
     if (button.hasAttribute('data-home-query')) await findLaws(button.dataset.homeQuery);
     if (button.hasAttribute('data-home-category')) await findLaws('', button.dataset.homeCategory, ['Ιστορικές αφετηρίες','topic:history'].includes(button.dataset.homeCategory) ? 'oldest' : 'recent');
     if (button.hasAttribute('data-category')) {
@@ -1497,7 +1548,7 @@ document.addEventListener('click', async event => {
     if (button.hasAttribute('data-reset-search')) {
       clearTimeout(searchTimer);
       restoreAdvanced();
-      state.q = ''; state.category = ''; state.type = ''; state.page = 1;
+      state.q = ''; state.mode = 'relevant'; state.category = ''; state.type = ''; state.page = 1;
       $('#library-document-type').value = '';
       switchView('library');
       $('#search').value = '';
@@ -1735,9 +1786,10 @@ $('#search').addEventListener('input', event => {
     history.pushState(null, '', '#library');
   }
   state.q = event.target.value;
+  state.topicPanelOpen = false;
   state.page = 1;
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => loadList().catch(error => notice(error.message, true)), 220);
+  searchTimer = setTimeout(() => loadList().catch(error => notice(error.message, true)), 500);
 });
 window.addEventListener('keydown', event => {
   if (event.target.matches('[role="tab"]') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -1830,13 +1882,14 @@ async function init() {
 // Preserve search and scroll context locally, without putting private queries in links.
 history.scrollRestoration = 'manual';
 function searchState() {
-  const { q, category, sort, type, page } = state;
-  return { q, category, sort, type, page, advanced: state.advanced };
+  const { q, category, sort, type, page, mode } = state;
+  return { q, category, sort, type, page, mode, advanced: state.advanced };
 }
 function applySearch(saved) {
   setLibrarySearch(saved.q, saved.category, saved.sort, saved.type);
   restoreAdvanced(saved.advanced);
   state.page = saved.page;
+  state.mode = saved.mode || 'relevant';
 }
 function rememberPosition() {
   history.replaceState({ search: searchState(), position: window.scrollY, list: $('.list-panel').scrollTop,
